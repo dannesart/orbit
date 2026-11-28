@@ -150,25 +150,83 @@ export interface FunctionSpec {
 /** The operations one Transform version owns, by exact identifier. Frozen, with no prototype. */
 export type FunctionTable = { readonly [fn: string]: FunctionSpec }
 
-/** A function table: each spec and its parameter list frozen, the table frozen and without a prototype (nothing inherited can be found in it). */
+/** One operation, frozen with its parameter list, once: tables that share it share exactly this object. */
+const operation = (spec: FunctionSpec): FunctionSpec => Object.freeze({ params: Object.freeze([...spec.params]), returns: spec.returns, apply: spec.apply })
+
+/** A function table of frozen operations (operation): the table frozen and without a prototype, so nothing inherited can be found in it. */
 function functionTable(specs: Record<string, FunctionSpec>): FunctionTable {
   const table = Object.create(null) as Record<string, FunctionSpec>
   for (const [fn, spec] of Object.entries(specs)) {
-    table[fn] = Object.freeze({ params: Object.freeze([...spec.params]), returns: spec.returns, apply: spec.apply })
+    if (!Object.isFrozen(spec) || !Object.isFrozen(spec.params)) throw new Error(`The operation ${fn} must be frozen`)
+    table[fn] = spec
   }
   return Object.freeze(table)
 }
 
 /** Removes whitespace from both ends (JavaScript's trim: Unicode White_Space and line terminators). */
-const trim: FunctionSpec = { params: ['string'], returns: 'string', apply: ([text]) => (text as string).trim() }
+const trim = operation({ params: ['string'], returns: 'string', apply: ([text]) => (text as string).trim() })
 /** Joins strings, with `separator` between each two. */
-const join: FunctionSpec = { params: ['string[]', 'string'], returns: 'string', apply: ([items, separator]) => (items as string[]).join(separator as string) }
+const join = operation({ params: ['string[]', 'string'], returns: 'string', apply: ([items, separator]) => (items as string[]).join(separator as string) })
 
 /**
  * The operations Orbit.Transform v1 was published with, and exactly those of v2 and v3 too: trim and
  * join. Never extended: a version that does more has a table of its own.
  */
 export const FUNCTIONS_V1: FunctionTable = functionTable({ trim, join })
+
+/**
+ * The first character of a text: its first Unicode code point after NFC normalization, or empty
+ * text for empty text. NFC first, so a letter written as a base and a combining mark that has a
+ * composed form ("A" + U+030A) gives that one composed letter ("Å"), exactly as when it was written
+ * composed; and by code point, so a character outside the Basic Multilingual Plane ("𝒜", an emoji) is
+ * never split into half a surrogate pair. Only the first character is normalized: what's returned
+ * is NFC even if the text wasn't.
+ *
+ * A code point isn't always what a reader sees as one character (an extended grapheme cluster): a
+ * letter with a combining mark that has no composed form keeps only its base ("q" + U+0307 gives
+ * "q"), an emoji sequence keeps only its first code point (a family emoji gives its first person;
+ * a flag gives its first regional indicator), and in scripts such as Devanagari a conjunct gives its
+ * first consonant. Grapheme clusters were decided against: their segmentation rules change between
+ * Unicode versions and depend on the runtime's ICU data (Intl.Segmenter), which this never consults.
+ *
+ * NFC uses the runtime's Unicode data too (String.prototype.normalize). Unicode's normalization
+ * stability policy keeps the result identical for text whose characters every runtime involved
+ * knows; text with characters newer than a runtime's Unicode version may normalize differently there
+ * (an unknown combining mark isn't reordered or composed). So the result is deterministic within one
+ * runtime, and across runtimes for characters they all know: no stronger claim is made.
+ *
+ * A text that isn't well-formed UTF-16 (a lone surrogate, which JSON can carry) is handled as it is:
+ * a lone surrogate first gives that lone surrogate.
+ */
+function firstCharacterOf(text: string): string {
+  const first = text.normalize('NFC').codePointAt(0)
+  return first === undefined ? '' : String.fromCodePoint(first)
+}
+
+/**
+ * Text in upper case, or in lower case: JavaScript's toUpperCase and toLowerCase, Unicode's default
+ * case mappings, never a locale's (no Turkish dotted or dotless i, whatever the runtime's locale).
+ * Full mappings, so the text may grow ("ß" → "SS", "ŉ" → "ʼN", "İ" lower-cased → "i̇", two code
+ * points) and lower-casing Σ depends on its place in a word (Final_Sigma: "ΟΔΟΣ" → "οδος"). No
+ * normalization: text in one normal form may come back in another. The mappings are those of the
+ * Unicode version the JavaScript runtime implements; they change rarely, but a runtime with older
+ * Unicode data may map a newly added character differently (or not at all).
+ */
+const uppercase = operation({ params: ['string'], returns: 'string', apply: ([text]) => (text as string).toUpperCase() })
+const lowercase = operation({ params: ['string'], returns: 'string', apply: ([text]) => (text as string).toLowerCase() })
+
+/**
+ * The operations of Orbit.Transform v4 (provisional): v1's (trim, join), and firstCharacter,
+ * uppercase and lowercase. Each takes text and gives text, and is defined for every text (empty
+ * included), so composing them in any order the types allow can't fail. Order is meaning:
+ * uppercase(firstCharacter("ßa")) is "SS", firstCharacter(uppercase("ßa")) is "S".
+ */
+export const FUNCTIONS_V4: FunctionTable = functionTable({
+  trim, join,
+  firstCharacter: operation({ params: ['string'], returns: 'string', apply: ([text]) => firstCharacterOf(text as string) }),
+  uppercase,
+  lowercase,
+})
 
 /**
  * The function an identifier names in a version's table, or null: only an own entry with exactly

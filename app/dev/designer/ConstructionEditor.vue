@@ -23,7 +23,7 @@ import { type Path, type Presence, notGuaranteed, objectPaths } from '#shared/fe
 import NameText from './NameText.vue'
 import type { DraftProperty, Piece } from './parts'
 import { type Example, friendlyIssue } from './preview'
-import { FLAT, GUARANTEED, READING, type ReviewIssue, absenceWords } from './reading'
+import { FLAT, GUARANTEED, READING, type ReviewIssue, absenceWords, featureOf } from './reading'
 import { type OutputNode, type OutputStatus, OUTPUT_MARK, howWords } from './studio'
 
 type Construct = Extract<Piece, { kind: 'construct' }>
@@ -123,7 +123,7 @@ function setChild(name: string, next: Piece | null) {
 const extras = computed(() => (built.value?.properties ?? []).filter((p) => !fields.value?.some((f) => f.name === p.name)))
 const same = (a: Path, b: Path) => a.length === b.length && a.every((x, i) => x === b[i])
 /** Problems about exactly this place: the object itself, its presence, or a property of it that has no value. */
-const here = (at: Path) => props.issues.filter((i) => same(i.path, at)).map(friendlyIssue)
+const here = (at: Path) => props.issues.filter((i) => same(i.path, at)).map((i) => friendlyIssue(i, featureOf(reading.value)))
 const own = computed(() => [...here(props.path), ...here([...props.path, 'presence'])])
 const typeWords: Record<string, string> = { string: 'text', number: 'number', boolean: 'yes or no', object: 'object', reference: 'Definition' }
 const segment = 'rounded-full px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'

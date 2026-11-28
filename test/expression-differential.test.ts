@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Data, type DefinitionVersion, type Field, deepFreeze, refOf } from '../shared/features/definitions'
-import { type MappingFeature, invoke, mappingCompatibility, orbitTransformV1, orbitTransformV2, orbitTransformV3, resolverIn, transformData } from '../shared/features/features'
+import { type MappingFeature, invoke, mappingCompatibility, orbitTransformV1, orbitTransformV2, orbitTransformV3, orbitTransformV4, resolverIn, transformData } from '../shared/features/features'
 import type { Expression, Mapping } from '../shared/features/mappings'
 import { checkWith, readingOf } from '../app/dev/designer/reading'
 import { previewOutput, previewSource } from '../app/dev/designer/preview'
@@ -115,39 +115,47 @@ const shape = (p: ReturnType<typeof previewSource>) => ('problems' in p ? { prob
 /** A problem's facts, never its words. */
 const facts = (p: { kind: string; category: string; at: unknown; index: unknown; issue?: unknown; reason?: unknown }) => ({ kind: p.kind, category: p.category, at: p.at, index: p.index, issue: p.issue, reason: p.reason })
 
-function observe() {
-  const expressions: Record<string, unknown> = {}
-  for (const feature of VERSIONS) {
-    const reading = readingOf(feature, resolve)
-    for (const ctx of CONTEXTS) {
-      for (const [label, source] of Object.entries(ctx.expressions)) {
-        const properties = [{ name: 'value', source: source as Expression }]
-        const compatibility = OUTPUTS.map((o) => attempt(() => mappingCompatibility(feature, { properties }, ctx.input, o, resolve)))
-        const accepted = Array.isArray(compatibility[0]) && compatibility[0].length === 0
-        expressions[`v${feature.version} ${ctx.name} ${label}`] = {
-          compatibility,
-          checked: attempt(() => checkWith(reading, properties, ctx.input)),
-          runs: accepted ? ctx.records.map((data) => attempt(() => transformData(feature, properties, data))) : null,
-          previews: ctx.records.map((data) => attempt(() => shape(previewSource(source as Expression, ctx.input, { data }, reading)))),
-        }
+/** What one version does with every corpus expression: its checks, the Designer's check, its run where it accepts, the preview. */
+function observeExpressions(feature: MappingFeature, into: Record<string, unknown>, keyVersion = feature.version) {
+  const reading = readingOf(feature, resolve)
+  for (const ctx of CONTEXTS) {
+    for (const [label, source] of Object.entries(ctx.expressions)) {
+      const properties = [{ name: 'value', source: source as Expression }]
+      const compatibility = OUTPUTS.map((o) => attempt(() => mappingCompatibility(feature, { properties }, ctx.input, o, resolve)))
+      const accepted = Array.isArray(compatibility[0]) && compatibility[0].length === 0
+      into[`v${keyVersion} ${ctx.name} ${label}`] = {
+        compatibility,
+        checked: attempt(() => checkWith(reading, properties, ctx.input)),
+        runs: accepted ? ctx.records.map((data) => attempt(() => transformData(feature, properties, data))) : null,
+        previews: ctx.records.map((data) => attempt(() => shape(previewSource(source as Expression, ctx.input, { data }, reading)))),
       }
     }
   }
+}
 
-  const mappings: Record<string, unknown> = {}
+/** What one version does with the playground's Mappings: invoked through the boundary, and previewed. */
+function observeMappings(feature: MappingFeature, into: Record<string, unknown>, keyVersion = feature.version) {
   const catalog = { definitions: DEFINITIONS, records: [], mappings: MAPPINGS.map((m) => m.mapping) }
+  const reading = readingOf(feature, resolverIn(DEFINITIONS, WORKSPACE))
+  for (const { mapping, input, target, records } of MAPPINGS) {
+    into[`v${keyVersion} ${mapping.id}`] = records.map((data) => {
+      const result = invoke(catalog, { workspaceId: WORKSPACE, feature, input: { definition: refOf(input), data }, mapping: { id: mapping.id, version: mapping.version } })
+      const preview = previewOutput(mapping.properties, input, target, { data }, reading)
+      return {
+        // The Feature that ran is in the evidence, not the outcome: outcomes compare across versions.
+        outcome: result.evidence.outcome, output: result.output?.data,
+        preview: { kind: preview.kind, refused: preview.refused.length, fits: preview.fits && preview.fits.issues.length, values: preview.values.map(shape) },
+      }
+    })
+  }
+}
+
+function observe() {
+  const expressions: Record<string, unknown> = {}
+  const mappings: Record<string, unknown> = {}
   for (const feature of VERSIONS) {
-    const reading = readingOf(feature, resolverIn(DEFINITIONS, WORKSPACE))
-    for (const { mapping, input, target, records } of MAPPINGS) {
-      mappings[`v${feature.version} ${mapping.id}`] = records.map((data) => {
-        const result = invoke(catalog, { workspaceId: WORKSPACE, feature, input: { definition: refOf(input), data }, mapping: { id: mapping.id, version: mapping.version } })
-        const preview = previewOutput(mapping.properties, input, target, { data }, reading)
-        return {
-          outcome: result.evidence.outcome, output: result.output?.data,
-          preview: { kind: preview.kind, refused: preview.refused.length, fits: preview.fits && preview.fits.issues.length, values: preview.values.map(shape) },
-        }
-      })
-    }
+    observeExpressions(feature, expressions)
+    observeMappings(feature, mappings)
   }
 
   const apply: Record<string, unknown> = {}
@@ -181,6 +189,28 @@ describe('v1, v2 and v3 are exactly as they were before each version owned its o
     expect(outcomes.filter((o) => o.runs).length).toBeGreaterThan(50)
     expect(outcomes.filter((o) => !o.runs).length).toBeGreaterThan(100)
     expect(new Set(Object.values(golden.apply as Record<string, { state: string }>).map((a) => a.state)).size).toBe(6)
+  })
+
+  it('v4 does exactly what v3 did with everything that doesn’t use its new operations', () => {
+    const NEW = /"fn":"(firstCharacter|uppercase|lowercase)"/
+    const expressions: Record<string, unknown> = {}
+    observeExpressions(orbitTransformV4, expressions, 3)
+    const sources = Object.fromEntries(CONTEXTS.flatMap((ctx) => Object.entries(ctx.expressions).map(([label, source]) => [`v3 ${ctx.name} ${label}`, JSON.stringify(source) ?? ''])))
+    const same = Object.keys(expressions).filter((k) => !NEW.test(sources[k]!))
+    expect(same.length).toBeGreaterThan(100)
+    expect(same.filter((k) => JSON.stringify(plain(expressions[k])) !== JSON.stringify(golden.expressions[k]))).toEqual([])
+    // And those that do use them: refused by v3 (as recorded), accepted or refused by v4 on their own merits.
+    const changed = Object.keys(expressions).filter((k) => NEW.test(sources[k]!))
+    expect(changed.length).toBeGreaterThan(5)
+    for (const k of changed) expect(JSON.stringify(golden.expressions[k]), k).toContain('unknown_function')
+
+    const mappings: Record<string, unknown> = {}
+    observeMappings(orbitTransformV4, mappings, 3)
+    for (const { mapping } of MAPPINGS) {
+      const k = `v3 ${mapping.id}`
+      if (NEW.test(JSON.stringify(mapping.properties))) expect(JSON.stringify(plain(mappings[k])), k).not.toBe(JSON.stringify(golden.mappings[k]))
+      else expect(plain(mappings[k]), k).toEqual(golden.mappings[k])
+    }
   })
 
   for (const part of ['expressions', 'mappings', 'apply'] as const) {

@@ -45,8 +45,8 @@ const large = (seen: unknown) => typeof seen === 'object' && seen !== null && Ob
     </div>
     <template v-if="step">
       <p v-if="explanation" class="mt-2 text-sm text-slate-700">{{ explanation }}</p>
-      <ul v-if="outcomeIssues(step.evidence.outcome).length" class="mt-2 list-disc pl-5 text-sm text-red-700">
-        <li v-for="issue in outcomeIssues(step.evidence.outcome)" :key="issue">{{ issue }}</li>
+      <ul v-if="outcomeIssues(step.evidence.outcome, step.evidence.feature).length" class="mt-2 list-disc pl-5 text-sm text-red-700">
+        <li v-for="issue in outcomeIssues(step.evidence.outcome, step.evidence.feature)" :key="issue">{{ issue }}</li>
       </ul>
       <div v-for="(seen, i) in step.observations" :key="i" class="mt-3" data-observation>
         <div class="flex items-center gap-2">

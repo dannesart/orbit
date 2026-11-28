@@ -3,6 +3,7 @@
 // kinds; its words are only how it's shown, made from those facts. Nothing anywhere decides what a
 // problem means by reading its words, so rewording never changes how a problem is classified.
 import type { PropertyPath } from '#shared/features/definitions'
+import { transformVersionsWith } from '#shared/features/features'
 import { type AnyMappingIssue, type MappingProperty, sourceAt, wellFormedSource } from '#shared/features/mappings'
 import type { ReviewIssue } from './reading'
 
@@ -50,13 +51,16 @@ export interface Problem {
  * source a version refuses as unsupported_source is incompatible only when it's a well-formed source
  * of a kind another version reads (a nested read, a construction or a copy, for a flat version);
  * anything malformed or unknown is invalid for every version. Under a nested version every capability
- * is known, so unsupported_source there is always malformed. `properties`: the Mapping the issue's
- * flat Path points into; without it nothing is assumed to be a capability.
+ * is known, so unsupported_source there is always malformed. A function the version doesn't have
+ * is incompatible when another Orbit.Transform version owns it (an operation of v4, for v3), and
+ * invalid when none does. `properties`: the Mapping the issue's flat Path points into; without it
+ * nothing is assumed to be a capability.
  */
 export function categoryOf(issue: ReviewIssue | AnyMappingIssue, properties: readonly MappingProperty[] = []): ProblemCategory {
   switch (issue.problem) {
     case 'missing_output_property': return 'unfinished'
     case 'absence_unsupported': return 'incompatible'
+    case 'unknown_function': return transformVersionsWith(issue.fn).length ? 'incompatible' : 'invalid'
     case 'unsupported_source':
       if ('at' in issue) return 'invalid'
       return wellFormedSource(sourceAt(properties, issue.path)) ? 'incompatible' : 'invalid'

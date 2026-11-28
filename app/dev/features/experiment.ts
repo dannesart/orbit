@@ -10,7 +10,7 @@ import {
   type AnyMappingIssue, type ArgumentType, type Expression, type Mapping, type MappingIssue, type MappingProblemLocation, type MappingProperty, type Path, checkMapping,
 } from '#shared/features/mappings'
 import {
-  type Catalog, type FeatureRef, type InvocationResult, type MappingFeature, type Outcome, type PassThroughFeature, invoke, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3,
+  type Catalog, type FeatureRef, type InvocationResult, type MappingFeature, type Outcome, type PassThroughFeature, invoke, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3, transformVersionsWith,
 } from '#shared/features/features'
 import { ADDRESS_V1, REALISTIC_DEFINITIONS } from './realistic'
 
@@ -216,12 +216,32 @@ export const formatLocation = (at: MappingProblemLocation): string =>
 /** Optional properties a source depends on: names (flat versions) or full paths (nested ones). */
 const optionalWords = (optional: readonly (string | readonly string[])[]) => optional.map((o) => (typeof o === 'string' ? o : propertyPathWords(o))).join(', ')
 
-export function describeMappingIssue(issue: AnyMappingIssue): string {
+/** A Feature version in a sentence: "Transform v3", or its identity when it isn't Orbit's Transform. */
+const versionWords = (f: FeatureRef) => (f.id === 'orbit.transform' ? `Transform v${f.version}` : `${f.id} v${f.version}`)
+
+/**
+ * A function identifier the checking version doesn't own, in words that name that version, and the
+ * versions that do own it when there are any: an operation another version has is a capability this
+ * one lacks, not a mistake. Without the version (nothing to name), it says so plainly.
+ */
+function unknownFunctionWords(fn: string, feature?: FeatureRef): string {
+  if (!feature) return `This Transform version has no function “${fn}”.`
+  const owners = transformVersionsWith(fn).filter((v) => v.version !== feature.version || v.id !== feature.id)
+  if (!owners.length) return `${versionWords(feature)} has no function “${fn}”, and no version of Orbit.Transform has one.`
+  const names = owners.map((v) => `${versionWords(v)}${v.provisional ? ' (provisional)' : ''}`)
+  return `${versionWords(feature)} doesn’t support the function “${fn}”. ${names.join(', ')} ${owners.length === 1 ? 'has' : 'have'} it.`
+}
+
+/**
+ * A Mapping problem in words. `feature`: the Feature version whose check found it, so a problem that
+ * depends on the version (a function it doesn't have) can name it.
+ */
+export function describeMappingIssue(issue: AnyMappingIssue, feature?: FeatureRef): string {
   switch (issue.problem) {
     case 'empty_name': return 'Give this property a name.'
     case 'duplicate_name': return 'Another property already has this name.'
     case 'unknown_property': return `The input has no property “${issue.name}”.`
-    case 'unknown_function': return `Orbit has no function “${issue.fn}”.`
+    case 'unknown_function': return unknownFunctionWords(issue.fn, feature)
     case 'argument_count': return `${issue.fn} takes ${issue.expected} arguments, not ${issue.actual}.`
     case 'argument_type': return `${issue.fn} needs ${kindWords[issue.expected]} here, not ${kindWords[issue.actual]}.`
     case 'list_item_type': return `Only strings can be joined; this is ${kindWords[issue.actual]}.`
@@ -289,9 +309,10 @@ export function describeDefinitionIssue(issue: DefinitionIssue, label: (ref: Def
   }
 }
 
-export const outcomeIssues = (outcome: Outcome): string[] => {
+/** An outcome's issues in words. `feature`: the Feature version the evidence names, the one that refused. */
+export const outcomeIssues = (outcome: Outcome, feature?: FeatureRef): string[] => {
   if (!('issues' in outcome)) return []
-  if (outcome.reason === 'invalid_mapping') return outcome.issues.map((i) => `${'at' in i ? formatLocation(i.at) : formatPath(i.path)}: ${describeMappingIssue(i)}`)
+  if (outcome.reason === 'invalid_mapping') return outcome.issues.map((i) => `${'at' in i ? formatLocation(i.at) : formatPath(i.path)}: ${describeMappingIssue(i, feature)}`)
   if (outcome.reason === 'invalid_contract') return outcome.issues.map((i) => describeDefinitionIssue(i))
   return outcome.issues.map(describeIssue)
 }
@@ -310,7 +331,7 @@ export function mappingHints(properties: readonly MappingProperty[], input: Defi
     if (property.name && names.filter((n) => n === property.name).length > 1) own.push({ problem: 'duplicate_name', path: [property.name] })
     const expected: PropertyType | null = target.fields.find((f) => f.name === property.name)?.type ?? null
     const where = (i: MappingIssue) => (i.path.length > 1 ? `${formatPath(i.path.slice(1))}: ` : '')
-    return { type: types[0] ?? null, expected, issues: own.map((i) => where(i) + describeMappingIssue(i)) }
+    return { type: types[0] ?? null, expected, issues: own.map((i) => where(i) + describeMappingIssue(i, orbitTransformV2)) }
   })
   const missing = target.fields.filter((f) => !names.includes(f.name))
   return { rows, missing }

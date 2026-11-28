@@ -62,7 +62,7 @@ export function propertyRows(draft: TransformDraft, review: DraftReview, preview
     // What this Transform version can't make says so, whatever was mapped to it.
     const summary = piece && f.state !== 'unsupported' ? describeSource(fromPiece(piece)) : stateWords[f.state]
     const inside = f.index >= 0 ? review.issues[f.index]?.[0] : undefined
-    const problem = f.state === 'problem' ? (f.problems[0] ?? (inside ? friendlyIssue(inside) : '')) : ''
+    const problem = f.state === 'problem' ? (f.problems[0] ?? (inside ? friendlyIssue(inside, review.feature) : '')) : ''
     const example = hasExample && piece && f.state !== 'unsupported' ? exampleOf(preview!.output.values[f.index]) : null
     const type = typeWords[f.expected]
     const shown = `${f.name || '(no name)'}, ${type}, ${stateWords[f.state]}${piece && f.state !== 'unsupported' ? `: ${summary}` : ''}.${problem ? ` ${problem}` : ''}${example ? ` ${exampleWords(example)}, not executed.` : ''}`

@@ -7,6 +7,7 @@
 import { type Data, type DefinitionVersion, type FieldType, type PropertyPath, type PropertyType, type Resolve, type Scalar, checkContract, frozenCopy, kindOf, propertyPathWords, validate } from '#shared/features/definitions'
 import { type Expression, type LocatedMappingIssue, type MappingProperty, checkNestedMapping } from '#shared/features/mappings'
 import { contractCompatibility, mappingCompatibility, transformData } from '#shared/features/features'
+import type { FeatureRef } from '#shared/features/features'
 import { type Problem, categoryOf } from './problems'
 import { FLAT, type Reading, type ReviewIssue, checkWith, featureOf, presentIn } from './reading'
 import { definitionLabel, describeIssue, describeMappingIssue, parseRecordData } from '../features/experiment'
@@ -30,13 +31,16 @@ export function exampleFrom(recordText: string, input: DefinitionVersion, resolv
 
 const typeWords: Record<string, string> = { string: 'text', number: 'a number', boolean: 'yes or no', object: 'an object', 'string[]': 'a list', invalid: 'something invalid' }
 
-/** A Mapping problem in plain words. Where it is comes from where it's shown, not from a path. */
-export function friendlyIssue(issue: ReviewIssue): string {
+/**
+ * A Mapping problem in plain words. Where it is comes from where it's shown, not from a path.
+ * `feature`: the Transform version whose check found it, so a version-dependent problem names it.
+ */
+export function friendlyIssue(issue: ReviewIssue, feature?: FeatureRef): string {
   switch (issue.problem) {
     case 'unknown_property': return `The input has no field “${issue.name}”.`
     case 'list_item_type': return `Only text can be combined. This is ${typeWords[issue.actual]}.`
-    case 'argument_type': return issue.fn === 'trim' ? `Spaces can only be removed from text, not from ${typeWords[issue.actual]}.` : describeMappingIssue(issue)
-    default: return describeMappingIssue(issue)
+    case 'argument_type': return issue.fn === 'trim' ? `Spaces can only be removed from text, not from ${typeWords[issue.actual]}.` : describeMappingIssue(issue, feature)
+    default: return describeMappingIssue(issue, feature)
   }
 }
 
@@ -54,7 +58,7 @@ export type ValuePreview =
 /** What one source makes from the example, or why that can't be shown. */
 export function previewSource(source: Expression, input: DefinitionVersion, example: Example, reading: Reading = FLAT): ValuePreview {
   const { issues, absent } = checkWith(reading, [{ name: 'preview', source }], input)
-  if (issues.length) return { problems: issues.map(friendlyIssue) }
+  if (issues.length) return { problems: issues.map((i) => friendlyIssue(i, featureOf(reading))) }
   if (!('data' in example)) return { noExample: true }
   // The step's Transform version's own run, on this one property: the same result, the same absence,
   // nothing around it (no boundary, no evidence). Only reached for what that version accepts.
@@ -124,6 +128,8 @@ export interface DraftReview {
    * Mapping is complete or applicable, whatever is mapped.
    */
   readonly unsupported: string | null
+  /** The Transform version whose rules this review applied (absent when nothing was reviewed): what version-dependent words name. */
+  readonly feature?: FeatureRef
 }
 
 /**
@@ -154,7 +160,10 @@ export function reviewDraft(properties: readonly MappingProperty[], input: Defin
 
   // Checked against the target too, as the boundary checks it: a required property fed by an
   // optional input is refused (may_be_absent).
-  const checked = properties.map((p) => checkWith(support?.reading ?? FLAT, [p], input, target))
+  // The version whose rules apply, and whose name version-dependent words use.
+  const reading = support?.reading ?? FLAT
+  const feature = featureOf(reading)
+  const checked = properties.map((p) => checkWith(reading, [p], input, target))
   const issues = checked.map((c) => c.issues)
   const firstIndex = (name: string) => properties.findIndex((p) => p.name === name)
   // Every problem as a fact (problems.ts): its kind, category and place. The words below are made
@@ -165,7 +174,7 @@ export function reviewDraft(properties: readonly MappingProperty[], input: Defin
   // have, names unique) is the domain's rule, asked of the whole Mapping at once: never a rule of the
   // Designer's. Transform v3's boundary refuses an incomplete Mapping by exactly this check; v1 and v2
   // only find out by validating what ran, so for them the Designer asks the same rule earlier.
-  const top = completeness(properties, input, target, support?.reading ?? FLAT)
+  const top = completeness(properties, input, target, reading)
   const at = (problem: LocatedMappingIssue['problem'], name: string) => top.find((i) => i.problem === problem && i.at.output[0] === name)
 
   if (unsupported) add({ kind: 'unsupported_contract', category: 'incompatible', at: null, index: null, words: unsupported })
@@ -189,7 +198,7 @@ export function reviewDraft(properties: readonly MappingProperty[], input: Defin
     // property in there that nothing makes yet is unfinished work, like one of the output's own.
     for (const i of issues[index]!) {
       const place = 'at' in i ? i.at.output : [field.name]
-      const short = friendlyIssue(i)
+      const short = friendlyIssue(i, feature)
       const unmade = 'at' in i && i.problem === 'missing_output_property'
       add({ kind: unmade ? 'not_made' : 'mapping', category: categoryOf(i, [properties[index]!]), at: place, index, issue: i, words: `${propertyPathWords(place)}: ${short}`, short: unmade ? 'Needs a value' : short })
     }
@@ -215,6 +224,7 @@ export function reviewDraft(properties: readonly MappingProperty[], input: Defin
     missing: unfinished.map((f) => propertyPathWords(f.at!)),
     errors: findings.filter((f) => f.category !== 'unfinished').map((f) => f.words),
     unsupported,
+    feature: { id: feature.id, version: feature.version },
   }
 }
 
@@ -296,7 +306,7 @@ export function previewOutput(properties: readonly MappingProperty[], input: Def
   if (checkContract(input, reading.resolve).length || checkContract(target, reading.resolve).length) return illustration()
   if (contractCompatibility(feature, input, 'input').length || contractCompatibility(feature, target, 'output').length) return illustration()
   const refused = mappingCompatibility(feature, { properties }, input, target, reading.resolve)
-  if (refused.length) return illustration(refused.map(describeMappingIssue))
+  if (refused.length) return illustration(refused.map((i) => describeMappingIssue(i, feature)))
   if (!values.every((v) => 'value' in v || 'absent' in v || 'object' in v) || !('data' in example)) return illustration()
   // The whole object, as the step's Transform version's own run makes it.
   let output: Data

@@ -176,7 +176,7 @@ export function outputTree(target: DefinitionVersion, properties: readonly Draft
     const field = target.fields.find((x) => x.name === f.name)!
     const piece = f.index >= 0 && f.state !== 'unsupported' ? properties[f.index]!.piece : null
     const issues = f.index >= 0 ? review.issues[f.index] ?? [] : []
-    const located = (path: PropertyPath) => issues.filter((i) => ('at' in i ? same(i.at.output, path) : path.length === 1)).map(friendlyIssue)
+    const located = (path: PropertyPath) => issues.filter((i) => ('at' in i ? same(i.at.output, path) : path.length === 1)).map((i) => friendlyIssue(i, review.feature))
     const node = (field: Field, path: PropertyPath, piece: Piece | null, level: number, top: OutputStatus | null): OutputNode => {
       const here = located(path)
       const status: OutputStatus = top ?? (here.length && piece ? 'problem' : !piece ? (field.optional === true ? 'left_out' : 'not_mapped') : 'mapped')

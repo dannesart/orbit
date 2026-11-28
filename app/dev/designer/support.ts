@@ -33,7 +33,7 @@ export function boundaryFindings(feature: MappingFeature, properties: readonly M
     const found = 'at' in issue ? -1 : propertyIndexAt(properties, issue.path)
     const index = found >= 0 ? found : null
     const at = 'at' in issue ? (issue.at.output.length ? issue.at.output : null) : index !== null && properties[index]!.name ? [properties[index]!.name] : null
-    const words = describeMappingIssue(issue)
+    const words = describeMappingIssue(issue, feature)
     return { kind: 'refused', category: categoryOf(issue, properties), at, index, issue, words, short: words }
   })
 }

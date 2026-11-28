@@ -15,7 +15,7 @@ import ValueSlot from './ValueSlot.vue'
 import type { TransformDraft } from './config'
 import { type Piece, fromPiece, removeAt, replaceAt } from './parts'
 import { type DraftReview, type Example, type FieldReview, friendlyIssue } from './preview'
-import { FLAT, GUARANTEED, READING } from './reading'
+import { FLAT, GUARANTEED, READING, featureOf } from './reading'
 import { scopeAt, setAt } from './scope'
 import type { OutputNode } from './studio'
 
@@ -64,7 +64,7 @@ const nested = computed(() => props.path.length > 1)
 const name = computed(() => props.path.join(' › '))
 const samePath = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i])
 /** A nested value nothing makes yet: what the check says about exactly this place. */
-const waiting = computed(() => (nested.value && !isObject.value && !piece.value ? issues.value.filter((i) => samePath(i.path, props.path)).map(friendlyIssue) : []))
+const waiting = computed(() => (nested.value && !isObject.value && !piece.value ? issues.value.filter((i) => samePath(i.path, props.path)).map((i) => friendlyIssue(i, featureOf(reading.value))) : []))
 </script>
 
 <template>

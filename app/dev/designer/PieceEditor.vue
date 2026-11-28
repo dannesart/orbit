@@ -11,7 +11,7 @@ import ShownText from './ShownText.vue'
 import ValuePicker from './ValuePicker.vue'
 import { type Piece, fromPiece, insertAt, move, ownIssues, partPaths, removeAt, replaceAt, replaceValue, representable, toPiece } from './parts'
 import { type Example, friendlyIssue, previewSource, visibleSegments, whitespaceNote } from './preview'
-import { FLAT, READING, type ReviewIssue } from './reading'
+import { FLAT, READING, type ReviewIssue, featureOf } from './reading'
 import { describeSource } from './summary'
 
 const props = defineProps<{
@@ -39,7 +39,7 @@ const focus = (selector: string) => nextTick(() => root.value?.querySelector<HTM
 const reading = inject(READING, ref(FLAT))
 const result = computed(() => previewSource(fromPiece(props.piece), props.input, props.example, reading.value))
 const before = computed(() => ('trim' in props.piece && props.piece.trim ? previewSource(fromPiece({ ...props.piece, trim: false }), props.input, props.example, reading.value) : null))
-const own = computed(() => ownIssues(props.piece, props.path, props.issues).map(friendlyIssue))
+const own = computed(() => ownIssues(props.piece, props.path, props.issues).map((i) => friendlyIssue(i, featureOf(reading.value))))
 const inputLabel = computed(() => definitionLabel(props.input))
 
 // Changing which value this is (keeps "Remove spaces").

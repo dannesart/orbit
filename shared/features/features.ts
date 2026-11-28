@@ -2,7 +2,7 @@ import {
   type Data, type DefinitionIssue, type DefinitionRef, type DefinitionVersion, type Issue, type PropertyPath, type Resolve, type Value, type WorkspaceRecord,
   checkContract, frozenCopy, localObjectPaths, refOf, referencePaths, sameData, sameDefinition, validate, visibleIn,
 } from './definitions'
-import { type AnyMappingIssue, type FunctionTable, type Mapping, FUNCTIONS_V1, checkMapping, checkNestedMapping, evaluate, evaluatePresent } from './mappings'
+import { type AnyMappingIssue, type FunctionTable, type Mapping, FUNCTIONS_V1, FUNCTIONS_V4, checkMapping, checkNestedMapping, evaluate, evaluatePresent, functionIn } from './mappings'
 
 /**
  * Features perform work; Orbit's execution boundary (invoke) does everything around them.
@@ -229,6 +229,34 @@ export const orbitTransformV3: MappingFeature = Object.freeze<MappingFeature>({
   references: 'supported',
   run: buildPresent,
 })
+
+/**
+ * Orbit.Transform v4 (provisional): v3, plus text operations. Everything v3 has (nested reads, built
+ * objects with presence and presence guarantees, whole-value copies, absence, composed contracts on
+ * both sides), and its own operations (FUNCTIONS_V4): v1's trim and join, and firstCharacter,
+ * uppercase and lowercase, composed freely within the typed call tree. Absence and guarantees are
+ * unchanged: a call reads what its arguments read, so it may be absent exactly when one of them may.
+ * Every Mapping v3 accepts, v4 accepts and runs to exactly the same result; v1, v2 and v3 refuse the
+ * new operations before running (unknown_function). Still being built here: see "Provisional versions".
+ */
+export const orbitTransformV4: MappingFeature = Object.freeze<MappingFeature>({
+  id: 'orbit.transform',
+  version: 4,
+  provisional: true,
+  contract: 'mapping',
+  absence: 'omitted',
+  sources: 'nested',
+  functions: FUNCTIONS_V4,
+  localObjects: 'supported',
+  references: 'supported',
+  run: buildWith(FUNCTIONS_V4),
+})
+
+/** Every Orbit.Transform version, oldest first: for saying which versions own an operation, never for choosing one. */
+export const TRANSFORM_VERSIONS: readonly MappingFeature[] = Object.freeze([orbitTransformV1, orbitTransformV2, orbitTransformV3, orbitTransformV4])
+
+/** The Orbit.Transform versions that own an operation (exact identifier, own entries only): none for an identifier no version has. */
+export const transformVersionsWith = (fn: unknown): readonly MappingFeature[] => TRANSFORM_VERSIONS.filter((v) => functionIn(v.functions, fn))
 
 /**
  * Whether this Feature version accepts a Definition as one of its contracts: the local objects and
