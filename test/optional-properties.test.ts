@@ -3,7 +3,7 @@
 // is invented in its place. Checked through Orbit's own validate, checkMapping and invoke.
 import { describe, expect, it } from 'vitest'
 import { type Data, type DefinitionVersion, defineVersion, validate } from '../shared/features/definitions'
-import { type Expression, type Mapping, checkMapping, evaluatePresent } from '../shared/features/mappings'
+import { type Expression, type Mapping, checkMapping, evaluatePresent, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { type Catalog, invoke, orbitTransformV2 } from '../shared/features/features'
 import { addField, addVersion, changesFrom, createDefinition, draftFrom, fieldsOf, moveField, updateField, versionLike } from '../app/dev/definitions/model'
 
@@ -117,20 +117,20 @@ describe('Transforms with optional properties', () => {
     expect(absent.evidence.outcome).toEqual({ kind: 'succeeded' })
     expect(absent.output!.data).toEqual({ greeting: 'Ada' })
     // Inside a function too: the whole value is absent, not joined around a hole.
-    expect(evaluatePresent(join([prop('name'), prop('nickname')]), { name: 'Ada', age: 36 })).toEqual({ present: false })
-    expect(evaluatePresent(join([prop('name'), prop('nickname')]), { name: 'Ada', age: 36, nickname: '' })).toEqual({ present: true, value: 'Ada ' })
+    expect(evaluatePresent(join([prop('name'), prop('nickname')]), { name: 'Ada', age: 36 }, FUNCTIONS_V1)).toEqual({ present: false })
+    expect(evaluatePresent(join([prop('name'), prop('nickname')]), { name: 'Ada', age: 36, nickname: '' }, FUNCTIONS_V1)).toEqual({ present: true, value: 'Ada ' })
   })
 
   it('refuses, before running, to feed a required output from an optional input: there is no fallback', () => {
     const m = mapping([{ name: 'greeting', source: join([prop('name'), prop('nickname')]) }])
-    expect(checkMapping(m, CONTACT, CARD).issues).toEqual([{ problem: 'may_be_absent', path: ['greeting'], optional: ['nickname'] }])
+    expect(checkMapping(m, CONTACT, CARD, { functions: FUNCTIONS_V1 }).issues).toEqual([{ problem: 'may_be_absent', path: ['greeting'], optional: ['nickname'] }])
     // Refused even when this particular input happens to have it: it can't be assumed to exist.
     const result = run(m, { name: 'Ada', age: 36, nickname: 'Countess' })
     expect(result.evidence.outcome).toMatchObject({ kind: 'not_attempted', reason: 'invalid_mapping' })
     expect(result.output).toBeUndefined()
     // Without the output Definition (e.g. one property previewed on its own) there's nothing to refuse.
-    expect(checkMapping(m, CONTACT).issues).toEqual([])
-    expect(checkMapping(m, CONTACT).absent).toEqual([['nickname']])
+    expect(checkMapping(m, CONTACT, undefined, { functions: FUNCTIONS_V1 }).issues).toEqual([])
+    expect(checkMapping(m, CONTACT, undefined, { functions: FUNCTIONS_V1 }).absent).toEqual([['nickname']])
   })
 
   it('keeps false and zero from an optional input as values', () => {

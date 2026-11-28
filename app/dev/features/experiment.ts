@@ -304,7 +304,8 @@ export const outcomeIssues = (outcome: Outcome): string[] => {
 export function mappingHints(properties: readonly MappingProperty[], input: DefinitionVersion, target: DefinitionVersion) {
   const names = properties.map((p) => p.name)
   const rows = properties.map((property) => {
-    const { issues, types } = checkMapping({ properties: [property] }, input)
+    // The playground runs these with Transform v2 (runExperiment), so they're checked with its operations.
+    const { issues, types } = checkMapping({ properties: [property] }, input, undefined, { functions: orbitTransformV2.functions })
     const own = [...issues]
     if (property.name && names.filter((n) => n === property.name).length > 1) own.push({ problem: 'duplicate_name', path: [property.name] })
     const expected: PropertyType | null = target.fields.find((f) => f.name === property.name)?.type ?? null

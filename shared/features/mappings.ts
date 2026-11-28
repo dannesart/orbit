@@ -9,9 +9,17 @@ import {
  * A Mapping is a list of output properties, each with a name and a source. A source is a small,
  * closed expression tree: a literal, a property of the incoming value, or a call to one of a
  * fixed set of functions. It is data, never code: nothing is parsed from text and nothing is
- * evaluated as JavaScript. Adding a function means adding one entry to FUNCTIONS (its parameter
- * types, its result type and what it does); the tree, the checks and the Transform Feature stay
- * as they are.
+ * evaluated as JavaScript.
+ *
+ * Functions belong to Transform versions. There is no global set of functions: each Transform
+ * version owns exactly the operations it was made with (MappingFeature['functions'], a
+ * FunctionTable), and checking and evaluating a source always takes that table explicitly, so a
+ * version can neither accept nor run an operation it doesn't own. A table, each function in it and
+ * each function's parameter list are frozen; lookup is by an own, exact identifier only (functionIn),
+ * never through anything an object inherits. A published version's table is never changed: a new
+ * operation means a new table for a new version, while the tree and the checks stay as they are.
+ * A function identifier a version doesn't own is refused before anything runs (unknown_function),
+ * whether some other version owns it or none does.
  *
  * A Mapping belongs to a workspace, names exact input and output Definition versions, and is
  * immutable once made: changing it makes a new version (reviseMapping). The order of its output
@@ -127,22 +135,48 @@ export type Argument = Expression | { readonly kind: 'list'; readonly items: rea
 /** What an argument can be: one value of a field type, or a list of strings. */
 export type ArgumentType = FieldType | 'string[]'
 
-interface FunctionSpec {
+/**
+ * One operation: its parameter types, in order, its result type and what it does. `apply` is only
+ * ever handed arguments of exactly those types (checked before running) and is total for them:
+ * it returns a value for every such argument and never throws. An operation that could fail for
+ * some values of its parameter types needs failure semantics this language doesn't have yet.
+ */
+export interface FunctionSpec {
   readonly params: readonly ArgumentType[]
   readonly returns: FieldType
   readonly apply: (args: readonly unknown[]) => Scalar
 }
 
-/** The functions a source may call. The only place their behaviour is defined. */
-export const FUNCTIONS = {
-  /** Removes whitespace from both ends. */
-  trim: { params: ['string'], returns: 'string', apply: ([text]) => (text as string).trim() },
-  /** Joins strings, with `separator` between each two. */
-  join: { params: ['string[]', 'string'], returns: 'string', apply: ([items, separator]) => (items as string[]).join(separator as string) },
-} as const satisfies Record<string, FunctionSpec>
+/** The operations one Transform version owns, by exact identifier. Frozen, with no prototype. */
+export type FunctionTable = { readonly [fn: string]: FunctionSpec }
 
-export type FunctionName = keyof typeof FUNCTIONS
-const functionSpec = (fn: string): FunctionSpec | null => (Object.hasOwn(FUNCTIONS, fn) ? FUNCTIONS[fn as FunctionName] : null)
+/** A function table: each spec and its parameter list frozen, the table frozen and without a prototype (nothing inherited can be found in it). */
+function functionTable(specs: Record<string, FunctionSpec>): FunctionTable {
+  const table = Object.create(null) as Record<string, FunctionSpec>
+  for (const [fn, spec] of Object.entries(specs)) {
+    table[fn] = Object.freeze({ params: Object.freeze([...spec.params]), returns: spec.returns, apply: spec.apply })
+  }
+  return Object.freeze(table)
+}
+
+/** Removes whitespace from both ends (JavaScript's trim: Unicode White_Space and line terminators). */
+const trim: FunctionSpec = { params: ['string'], returns: 'string', apply: ([text]) => (text as string).trim() }
+/** Joins strings, with `separator` between each two. */
+const join: FunctionSpec = { params: ['string[]', 'string'], returns: 'string', apply: ([items, separator]) => (items as string[]).join(separator as string) }
+
+/**
+ * The operations Orbit.Transform v1 was published with, and exactly those of v2 and v3 too: trim and
+ * join. Never extended: a version that does more has a table of its own.
+ */
+export const FUNCTIONS_V1: FunctionTable = functionTable({ trim, join })
+
+/**
+ * The function an identifier names in a version's table, or null: only an own entry with exactly
+ * that identifier (a string), never anything an object inherits ("toString", "__proto__", ...).
+ */
+export function functionIn(functions: FunctionTable, fn: unknown): FunctionSpec | null {
+  return typeof fn === 'string' && Object.hasOwn(functions, fn) ? functions[fn]! : null
+}
 
 export interface MappingProperty {
   readonly name: string
@@ -263,16 +297,17 @@ export type AnyMappingIssue = MappingIssue | LocatedMappingIssue
 /** `reads`: the optional input properties the argument depends on, by full path (absent if any of them is). */
 type Checked = { type: ArgumentType | 'invalid'; issues: FoundMappingIssue[]; reads: PropertyPath[] }
 
-/** What a check may accept: nested sources (and how references resolve for them), or flat ones only. */
+/** What a check may accept: nested sources (and how references resolve for them), or flat ones only, and the version's own operations. */
 interface Accepts {
   readonly nested: boolean
+  readonly functions: FunctionTable
   readonly resolve?: Resolve
   /** Only some of a Mapping's properties: the output's own completeness isn't judged (see above). */
   readonly partial?: boolean
 }
 
 /** Whether something is a source of a kind this language has, with each part of the shape that kind needs. */
-function wellFormed(arg: unknown, accepts: Accepts): arg is Argument {
+function wellFormed(arg: unknown, nested: boolean): arg is Argument {
   if (kindOf(arg) !== 'object') return false
   const a = arg as Record<string, unknown>
   switch (a.kind) {
@@ -281,7 +316,7 @@ function wellFormed(arg: unknown, accepts: Accepts): arg is Argument {
     case 'list': return Array.isArray(a.items)
     case 'call': return typeof a.fn === 'string' && Array.isArray(a.args)
     // Its shape is checked where it's resolved (malformed_path), so that problem can say so.
-    case 'path': return accepts.nested
+    case 'path': return nested
     default: return false
   }
 }
@@ -314,7 +349,7 @@ export function wellFormedSource(source: unknown): boolean {
   if (s.kind === 'path') return exactNames(s.path, 2)
   if (s.kind === 'copy') return exactNames(s.from, 0)
   if (s.kind === 'construct') return wellFormedConstruction(s as Extract<Expression, { kind: 'construct' }>)
-  return wellFormed(s, { nested: false })
+  return wellFormed(s, false)
 }
 
 /**
@@ -519,7 +554,7 @@ export function readablePaths(input: DefinitionVersion, resolve?: Resolve): Read
 function checkArgument(arg: Argument, input: DefinitionVersion, path: Path, accepts: Accepts): Checked {
   if (accepts.nested && isConstruction(arg)) return { type: 'invalid', issues: [{ problem: 'construction_in_expression', path }], reads: [] }
   if (accepts.nested && isCopy(arg)) return { type: 'invalid', issues: [{ problem: 'copy_in_expression', path }], reads: [] }
-  if (!wellFormed(arg, accepts)) return { type: 'invalid', issues: [{ problem: 'unsupported_source', path }], reads: [] }
+  if (!wellFormed(arg, accepts.nested)) return { type: 'invalid', issues: [{ problem: 'unsupported_source', path }], reads: [] }
   switch (arg.kind) {
     case 'construct': return { type: 'invalid', issues: [{ problem: 'construction_in_expression', path }], reads: [] }
     case 'copy': return { type: 'invalid', issues: [{ problem: 'copy_in_expression', path }], reads: [] }
@@ -554,7 +589,7 @@ function checkArgument(arg: Argument, input: DefinitionVersion, path: Path, acce
       return { type: issues.length ? 'invalid' : 'string[]', issues, reads: items.flatMap((c) => c.reads) }
     }
     case 'call': {
-      const spec = functionSpec(arg.fn)
+      const spec = functionIn(accepts.functions, arg.fn)
       if (!spec) return { type: 'invalid', issues: [{ problem: 'unknown_function', path, fn: arg.fn }], reads: [] }
       const here = [...path, arg.fn]
       if (arg.args.length !== spec.params.length) {
@@ -587,11 +622,13 @@ function checkSource(source: Expression, input: DefinitionVersion, path: Path, a
  * Transform runs. Given the `output` Definition, a required output property that may be absent is
  * refused too. `absence` is what the Feature version applying it does with an absent input
  * (MappingFeature['absence']): one without behaviour for it ('unsupported') can't take a source
- * that reads an optional property at all. Whether the result satisfies the target is a separate
- * question, answered by validating the output (the boundary never trusts a Feature's result).
+ * that reads an optional property at all. `functions` are the operations that version owns
+ * (MappingFeature['functions']): a call to anything else is refused (unknown_function). Whether the
+ * result satisfies the target is a separate question, answered by validating the output (the
+ * boundary never trusts a Feature's result).
  */
-export function checkMapping(mapping: Pick<Mapping, 'properties'>, input: DefinitionVersion, output?: DefinitionVersion, absence: 'unsupported' | 'omitted' = 'omitted') {
-  const { found, types, absent } = checkProperties(mapping, input, output, absence, { nested: false })
+export function checkMapping(mapping: Pick<Mapping, 'properties'>, input: DefinitionVersion, output: DefinitionVersion | undefined, options: { readonly absence?: 'unsupported' | 'omitted'; readonly functions: FunctionTable }) {
+  const { found, types, absent } = checkProperties(mapping, input, output, options.absence ?? 'omitted', { nested: false, functions: options.functions })
   // Flat sources read top-level properties only, so each optional one is named as it always was.
   const issues = found.map(({ issue }) => ('optional' in issue ? { ...issue, optional: issue.optional.map((p) => p[0]!) } : issue) as MappingIssue)
   return { issues, types, absent: absent.map((reads) => reads.map((p) => p[0]!)) }
@@ -600,10 +637,11 @@ export function checkMapping(mapping: Pick<Mapping, 'properties'>, input: Defini
 /**
  * checkMapping for a Feature version that reads nested sources (Transform v3): paths resolved
  * through the input contract with `resolve`, absence through every optional property along them,
- * problems located in two parts (the output property, and the place in its source).
+ * problems located in two parts (the output property, and the place in its source), calls checked
+ * against exactly that version's operations (`functions`).
  */
-export function checkNestedMapping(mapping: Pick<Mapping, 'properties'>, input: DefinitionVersion, output: DefinitionVersion | undefined, options: { absence?: 'unsupported' | 'omitted'; resolve?: Resolve; partial?: boolean } = {}) {
-  const { found, types, absent } = checkProperties(mapping, input, output, options.absence ?? 'omitted', { nested: true, resolve: options.resolve, partial: options.partial })
+export function checkNestedMapping(mapping: Pick<Mapping, 'properties'>, input: DefinitionVersion, output: DefinitionVersion | undefined, options: { readonly absence?: 'unsupported' | 'omitted'; readonly resolve?: Resolve; readonly partial?: boolean; readonly functions: FunctionTable }) {
+  const { found, types, absent } = checkProperties(mapping, input, output, options.absence ?? 'omitted', { nested: true, resolve: options.resolve, partial: options.partial, functions: options.functions })
   const issues = found.map(({ output, issue }): LocatedMappingIssue => {
     const { path, ...rest } = issue
     return { ...rest, at: { output, expression: path.slice(1) } } as LocatedMappingIssue
@@ -727,7 +765,7 @@ function checkProperties(mapping: Pick<Mapping, 'properties'>, input: Definition
   return { found, types, absent }
 }
 
-function evaluateArgument(arg: Argument, input: Data): Scalar | Scalar[] {
+function evaluateArgument(arg: Argument, input: Data, functions: FunctionTable): Scalar | Scalar[] {
   switch (arg.kind) {
     case 'literal':
       return arg.value
@@ -741,11 +779,12 @@ function evaluateArgument(arg: Argument, input: Data): Scalar | Scalar[] {
       return found.value as Scalar
     }
     case 'list':
-      return arg.items.map((item) => evaluateArgument(item, input) as Scalar)
+      return arg.items.map((item) => evaluateArgument(item, input, functions) as Scalar)
     case 'call': {
-      const spec = functionSpec(arg.fn)
-      if (!spec) throw new Error('A source calls a function Orbit does not have')
-      return spec.apply(arg.args.map((a) => evaluateArgument(a, input)))
+      // Only the running version's own operations: checked before running (unknown_function), and never found anywhere else.
+      const spec = functionIn(functions, arg.fn)
+      if (!spec) throw new Error('A source calls a function this Transform version does not have')
+      return spec.apply(arg.args.map((a) => evaluateArgument(a, input, functions)))
     }
     case 'construct':
       throw new Error('A construction is a property’s whole source, never a value inside one')
@@ -754,8 +793,11 @@ function evaluateArgument(arg: Argument, input: Data): Scalar | Scalar[] {
   }
 }
 
-/** A property's value for `input`. Only for Mappings checkMapping found sound, and complete input. */
-export const evaluate = (source: Expression, input: Data): Scalar => evaluateArgument(source, input) as Scalar
+/**
+ * A property's value for `input`, with the operations of the version running it (`functions`). Only
+ * for Mappings that version's check found sound, and complete input.
+ */
+export const evaluate = (source: Expression, input: Data, functions: FunctionTable): Scalar => evaluateArgument(source, input, functions) as Scalar
 
 /** Every input property a source reads, by full path, wherever it is in the tree. */
 function propertiesRead(arg: Argument): PropertyPath[] {
@@ -787,17 +829,18 @@ function valueAt(data: Data, path: PropertyPath): { readonly present: true; read
 
 /**
  * A property's value for `input`, or none when the source reads a property the input doesn't have
- * (an optional one, left out). Nothing is substituted: no empty text, zero, false or null.
+ * (an optional one, left out). Nothing is substituted: no empty text, zero, false or null. Calls use
+ * the operations of the version running it (`functions`).
  */
-export function evaluatePresent(source: Expression, input: Data): { readonly present: true; readonly value: Scalar | Data } | { readonly present: false } {
-  if (source.kind === 'construct') return construct(source, input)
+export function evaluatePresent(source: Expression, input: Data, functions: FunctionTable): { readonly present: true; readonly value: Scalar | Data } | { readonly present: false } {
+  if (source.kind === 'construct') return construct(source, input, functions)
   // A copy is the value as it is (validated input, never changed): the boundary hands on a private frozen copy of the result.
   if (source.kind === 'copy') {
     const found = valueAt(input, source.from)
     return found.present ? { present: true, value: found.value as Data } : { present: false }
   }
   if (propertiesRead(source).some((path) => !valueAt(input, path).present)) return { present: false }
-  return { present: true, value: evaluate(source, input) }
+  return { present: true, value: evaluate(source, input, functions) }
 }
 
 /**
@@ -805,11 +848,11 @@ export function evaluatePresent(source: Expression, input: Data): { readonly pre
  * its properties made as everywhere (left out when absent). Nothing is filled in, and an object
  * whose properties are all absent is still made ({}): only its condition leaves it out.
  */
-function construct(node: Extract<Expression, { kind: 'construct' }>, input: Data): { readonly present: true; readonly value: Data } | { readonly present: false } {
+function construct(node: Extract<Expression, { kind: 'construct' }>, input: Data, functions: FunctionTable): { readonly present: true; readonly value: Data } | { readonly present: false } {
   if (node.presence.when === 'present' && !valueAt(input, node.presence.source).present) return { present: false }
   const value: Record<string, Scalar | Data> = {}
   for (const p of node.properties) {
-    const made = evaluatePresent(p.source, input)
+    const made = evaluatePresent(p.source, input, functions)
     if (made.present) value[p.name] = made.value
   }
   return { present: true, value }

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type Data, deepFreeze } from '../shared/features/definitions'
-import { type Argument, type Expression, type Mapping, type MappingProperty, checkMapping } from '../shared/features/mappings'
+import { type Argument, type Expression, type Mapping, type MappingProperty, checkMapping, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { invoke, orbitConsole, orbitTransformV2 } from '../shared/features/features'
 import { A1, B1, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, RECORD_ID, WORKSPACE, runExperiment } from '../app/dev/features/experiment'
 import {
@@ -289,7 +289,7 @@ describe('Reviewing a draft against Definition B', () => {
 
   it('shows a problem at the part it’s about, not at the group around it', () => {
     const source = joined([prop('firstName'), { kind: 'literal', value: 7 }], '')
-    const issues = checkMapping({ properties: [{ name: 'fullName', source }] }, A1).issues
+    const issues = checkMapping({ properties: [{ name: 'fullName', source }] }, A1, undefined, { functions: FUNCTIONS_V1 }).issues
     const piece = toPiece(source)
     const [first, second] = partPaths(piece, ['fullName'])
     expect(ownIssues(piece, ['fullName'], issues)).toEqual([])

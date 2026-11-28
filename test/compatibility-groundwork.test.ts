@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { type Data, deepFreeze, refOf } from '../shared/features/definitions'
 import { type Catalog, type MappingFeature, invoke, orbitConsole, orbitTransformV1, orbitTransformV2 } from '../shared/features/features'
-import { type Expression, type ExpressionPath, type Mapping, type MappingProblemLocation, checkMapping, formatSource } from '../shared/features/mappings'
+import { type Expression, type ExpressionPath, type Mapping, type MappingProblemLocation, checkMapping, formatSource, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { A1, B1, CONSOLES, INITIAL_DATA, INITIAL_MAPPING, RECORD_ID, TRANSFORMS, WORKSPACE, describeMappingIssue, featureKey } from '../app/dev/features/experiment'
 import { INITIAL_CONNECTIONS, INITIAL_STEP_FEATURES, type StepFeatures, runFlow } from '../app/dev/designer/flow'
 import type { PropertyPath } from '../shared/features/definitions'
@@ -45,7 +45,7 @@ const UNSUPPORTED: [string, unknown, (string | number)[]][] = [
 describe('Transform v1 and v2 refuse sources they don’t have, before running', () => {
   for (const [what, source, path] of UNSUPPORTED) {
     it(`refuses ${what}, at exactly where it is, for both versions`, () => {
-      expect(() => checkMapping({ properties: [{ name: 'fullName', source: source as Expression }] }, A1, B1)).not.toThrow()
+      expect(() => checkMapping({ properties: [{ name: 'fullName', source: source as Expression }] }, A1, B1, { functions: FUNCTIONS_V1 })).not.toThrow()
       for (const version of [orbitTransformV1, orbitTransformV2]) {
         const { seen, feature } = watched(version)
         const result = transform(feature, withSource(source))
@@ -70,9 +70,9 @@ describe('Transform v1 and v2 refuse sources they don’t have, before running',
       expect(result.output!.data).toEqual({ fullName: 'Ada Lovelace' })
     }
     // Existing problems keep their representation.
-    expect(checkMapping({ properties: [{ name: 'fullName', source: { kind: 'property', name: 'middleName' } }] }, A1, B1).issues)
+    expect(checkMapping({ properties: [{ name: 'fullName', source: { kind: 'property', name: 'middleName' } }] }, A1, B1, { functions: FUNCTIONS_V1 }).issues)
       .toEqual([{ problem: 'unknown_property', path: ['fullName'], name: 'middleName' }])
-    expect(checkMapping({ properties: [{ name: 'fullName', source: { kind: 'call', fn: 'trim', args: [] } }] }, A1, B1).issues)
+    expect(checkMapping({ properties: [{ name: 'fullName', source: { kind: 'call', fn: 'trim', args: [] } }] }, A1, B1, { functions: FUNCTIONS_V1 }).issues)
       .toEqual([{ problem: 'argument_count', path: ['fullName', 'trim'], fn: 'trim', expected: 1, actual: 0 }])
   })
 })

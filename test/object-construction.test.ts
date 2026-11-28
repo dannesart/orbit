@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Data, type DefinitionVersion, type Field, defineVersion, refOf } from '../shared/features/definitions'
 import { type Catalog, invoke, mappingCompatibility, orbitTransformV1, orbitTransformV2, orbitTransformV3 } from '../shared/features/features'
-import { type Expression, type Mapping, type MappingProperty, type Presence, checkNestedMapping, evaluatePresent, sameMappingProperties } from '../shared/features/mappings'
+import { type Expression, type Mapping, type MappingProperty, type Presence, checkNestedMapping, evaluatePresent, sameMappingProperties, FUNCTIONS_V1 } from '../shared/features/mappings'
 
 const W = 'ws-build'
 const s = (name: string, optional = false): Field => (optional ? { name, type: 'string', optional: true } : { name, type: 'string' })
@@ -40,7 +40,7 @@ const FULL: Data = {
 }
 const BARE: Data = { name: 'Ada', home: { street: 'Ockham Park', city: 'Ockham' }, flags: { active: true, count: 1, note: 'n' } }
 
-const check = (properties: MappingProperty[], r = resolve) => checkNestedMapping({ properties }, INPUT, OUTPUT, { resolve: r }).issues
+const check = (properties: MappingProperty[], r = resolve) => checkNestedMapping({ properties }, INPUT, OUTPUT, { resolve: r, functions: FUNCTIONS_V1 }).issues
 const run = (properties: MappingProperty[], data: Data = FULL, definitions: DefinitionVersion[] = [INPUT, OUTPUT, ADDRESS], feature = orbitTransformV3) => {
   const mapping: Mapping = Object.freeze({ id: 'm', version: 1, workspaceId: W, from: refOf(INPUT), to: refOf(OUTPUT), properties })
   const catalog: Catalog = { definitions, records: [{ id: 'r', workspaceId: W, definition: refOf(INPUT), data }], mappings: [mapping] }
@@ -118,7 +118,7 @@ describe('Conditional availability', () => {
     ])
     // A required top-level property gets no guarantee either.
     const strict = defineVersion({ id: 'strict', version: 1, name: 'Strict', workspaceId: W, fields: [s('title')] })
-    expect(checkNestedMapping({ properties: [{ name: 'title', source: path('contact', 'email') }] }, INPUT, strict, { resolve }).issues)
+    expect(checkNestedMapping({ properties: [{ name: 'title', source: path('contact', 'email') }] }, INPUT, strict, { resolve, functions: FUNCTIONS_V1 }).issues)
       .toEqual([{ problem: 'may_be_absent', at: { output: ['title'], expression: [] }, optional: [['contact']] }])
   })
 
@@ -182,8 +182,8 @@ describe('Compatibility and history', () => {
   })
 
   it('evaluates as the Transform runs (one function for preview and execution)', () => {
-    expect(evaluatePresent(CONTACT.source, BARE)).toEqual({ present: false })
-    expect(evaluatePresent(CONTACT.source, FULL)).toEqual({ present: true, value: { Email: 'ada@example.com', Phone: '' } })
+    expect(evaluatePresent(CONTACT.source, BARE, FUNCTIONS_V1)).toEqual({ present: false })
+    expect(evaluatePresent(CONTACT.source, FULL, FUNCTIONS_V1)).toEqual({ present: true, value: { Email: 'ada@example.com', Phone: '' } })
   })
 })
 

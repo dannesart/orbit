@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Data, type DefinitionVersion, type Field, defineVersion, refOf } from '../shared/features/definitions'
 import { type Catalog, type MappingFeature, contractCompatibility, invoke, mappingCompatibility, orbitConsoleV2, orbitTransformV1, orbitTransformV2, orbitTransformV3 } from '../shared/features/features'
-import { type Expression, type Mapping, type MappingProperty, checkMapping, checkNestedMapping, evaluatePresent, readablePaths, resolvePath, sameMappingProperties } from '../shared/features/mappings'
+import { type Expression, type Mapping, type MappingProperty, checkMapping, checkNestedMapping, evaluatePresent, readablePaths, resolvePath, sameMappingProperties, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { A1, B1, INITIAL_DATA, INITIAL_MAPPING, RECORD_ID, WORKSPACE, describeOutcome, outcomeIssues } from '../app/dev/features/experiment'
 
 const W = WORKSPACE
@@ -44,7 +44,7 @@ const run = (feature: MappingFeature, properties: MappingProperty[], output: Def
   const catalog: Catalog = { definitions: [input, output, ...extra], records: [{ id: 'r', workspaceId: W, definition: refOf(input), data }], mappings: [mapping] }
   return invoke(catalog, { workspaceId: W, feature, input: { record: 'r' }, mapping: { id: 'm', version: 1 } })
 }
-const check = (properties: MappingProperty[], output?: DefinitionVersion, r = resolve) => checkNestedMapping({ properties }, PERSON, output, { resolve: r }).issues
+const check = (properties: MappingProperty[], output?: DefinitionVersion, r = resolve) => checkNestedMapping({ properties }, PERSON, output, { resolve: r, functions: FUNCTIONS_V1 }).issues
 
 describe('Transform v3 is declared for what it is', () => {
   it('is provisional, reads nested sources, and accepts composed contracts on both sides', () => {
@@ -166,8 +166,8 @@ describe('Types and absence from the resolved contract', () => {
 
   it('carries absence through functions as v2 does: one absent part leaves the whole value out', () => {
     const joined = { kind: 'call', fn: 'join', args: [{ kind: 'list', items: [prop('firstName'), { kind: 'call', fn: 'trim', args: [path('contact', 'email')] }] }, { kind: 'literal', value: ' ' }] } as Expression
-    expect(evaluatePresent(joined, BARE)).toEqual({ present: false })
-    expect(evaluatePresent(joined, FULL)).toEqual({ present: true, value: 'Ada ada@example.com' })
+    expect(evaluatePresent(joined, BARE, FUNCTIONS_V1)).toEqual({ present: false })
+    expect(evaluatePresent(joined, FULL, FUNCTIONS_V1)).toEqual({ present: true, value: 'Ada ada@example.com' })
     expect(check([{ name: 'a', source: joined }], out(s('a')))).toEqual([{ problem: 'may_be_absent', at: { output: ['a'], expression: [] }, optional: [['contact']] }])
   })
 
@@ -177,7 +177,7 @@ describe('Types and absence from the resolved contract', () => {
     expect(run(orbitTransformV3, properties, target).output!.data).toEqual({ on: false, n: 0, t: '' })
     expect(run(orbitTransformV3, properties, target, { ...FULL, contact: null } as unknown as Data).evidence.outcome)
       .toEqual({ kind: 'not_attempted', reason: 'invalid_input', issues: [{ problem: 'wrong_type', path: ['contact'], expected: 'object', actual: 'null' }] })
-    expect(() => evaluatePresent(path('contact', 'email'), { contact: null } as unknown as Data)).toThrow()
+    expect(() => evaluatePresent(path('contact', 'email'), { contact: null } as unknown as Data, FUNCTIONS_V1)).toThrow()
   })
 })
 
@@ -189,7 +189,7 @@ describe('Compatibility, before execution', () => {
       expect(run(f, properties, out(s('a'))).evidence.outcome).toMatchObject({ kind: 'not_attempted', reason: 'unsupported_contract', definition: { id: 'person', version: 1 } })
     }
     // On a flat input too, the nested source alone is refused.
-    expect(checkMapping({ properties }, A1, B1).issues).toEqual([{ problem: 'unsupported_source', path: ['a'] }])
+    expect(checkMapping({ properties }, A1, B1, { functions: FUNCTIONS_V1 }).issues).toEqual([{ problem: 'unsupported_source', path: ['a'] }])
   })
 
   it('at the top level too, a required object nothing builds is refused before running (Phase 4.4: completeness at every level)', () => {

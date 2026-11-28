@@ -2,7 +2,7 @@ import {
   type Data, type DefinitionIssue, type DefinitionRef, type DefinitionVersion, type Issue, type PropertyPath, type Resolve, type Value, type WorkspaceRecord,
   checkContract, frozenCopy, localObjectPaths, refOf, referencePaths, sameData, sameDefinition, validate, visibleIn,
 } from './definitions'
-import { type AnyMappingIssue, type Mapping, checkMapping, checkNestedMapping, evaluate, evaluatePresent } from './mappings'
+import { type AnyMappingIssue, type FunctionTable, type Mapping, FUNCTIONS_V1, checkMapping, checkNestedMapping, evaluate, evaluatePresent } from './mappings'
 
 /**
  * Features perform work; Orbit's execution boundary (invoke) does everything around them.
@@ -39,8 +39,8 @@ import { type AnyMappingIssue, type Mapping, checkMapping, checkNestedMapping, e
  *
  * Provisional versions. A Feature version still being built on an experimental branch is marked
  * `provisional`: it has never been published, so nothing outside the experiment invokes it, and its
- * capabilities may still grow there (Transform v3: nested reads and building objects now; copying
- * whole values in a later phase). Publishing it freezes it: the capabilities it has at that moment
+ * capabilities may still grow there, until its boundary is frozen (Transform v3's now is: nested
+ * reads, built objects and whole-value copies; Transform v4 adds text operations). Publishing it freezes it: the capabilities it has at that moment
  * become its behaviour for good, the mark is removed, and any later change is a new version. This is
  * no exception to "Feature versions guarantee behaviour": that guarantee starts at publication, and
  * a published version is never changed, provisional or not before.
@@ -107,6 +107,13 @@ export interface MappingFeature extends FeatureVersion {
    * parts (MappingProblemLocation).
    */
   readonly sources: 'flat' | 'nested'
+  /**
+   * The operations its sources may call, and the only ones it runs: its own frozen table (mappings.ts,
+   * "Functions belong to Transform versions"). Its check (mappingCompatibility) and its run use exactly
+   * this table, so it neither accepts nor runs an operation it doesn't own. Part of what the version
+   * guarantees: a published version's table never changes.
+   */
+  readonly functions: FunctionTable
   /** Pure: what it makes from the data, from the Mapping's properties alone (nothing else about the Mapping). */
   readonly run: (input: Data, mapping: Pick<Mapping, 'properties'>) => Data
 }
@@ -156,9 +163,10 @@ export const orbitTransformV1: MappingFeature = Object.freeze<MappingFeature>({
   contract: 'mapping',
   absence: 'unsupported',
   sources: 'flat',
+  functions: FUNCTIONS_V1,
   localObjects: 'unsupported',
   references: 'unsupported',
-  run: (input, mapping) => Object.fromEntries(mapping.properties.map((p) => [p.name, evaluate(p.source, input)])),
+  run: (input, mapping) => Object.fromEntries(mapping.properties.map((p) => [p.name, evaluate(p.source, input, FUNCTIONS_V1)])),
 })
 
 /**
@@ -173,22 +181,26 @@ export const orbitTransformV2: MappingFeature = Object.freeze<MappingFeature>({
   contract: 'mapping',
   absence: 'omitted',
   sources: 'flat',
+  functions: FUNCTIONS_V1,
   localObjects: 'unsupported',
   references: 'unsupported',
   run: (input, mapping) => buildPresent(input, mapping),
 })
 
 /**
- * What Transform v2 does, and v3 with it: each property from its source, left out when the source
- * reads something absent. The very same function for both: v3 adds what it may be handed (nested
- * sources, composed inputs), checked before running, not a different way of building.
+ * How Transform v2 and its successors build: each property from its source, left out when the
+ * source reads something absent, calls made with the given operations. One way of building for all
+ * of them: a later version adds what it may be handed (nested sources, composed inputs, more
+ * operations), checked before running, not a different way of building.
  */
-function buildPresent(input: Data, mapping: Pick<Mapping, 'properties'>): Data {
-  return Object.fromEntries(mapping.properties.flatMap((p) => {
-    const result = evaluatePresent(p.source, input)
+const buildWith = (functions: FunctionTable) => (input: Data, mapping: Pick<Mapping, 'properties'>): Data =>
+  Object.fromEntries(mapping.properties.flatMap((p) => {
+    const result = evaluatePresent(p.source, input, functions)
     return result.present ? [[p.name, result.value]] : []
   }))
-}
+
+/** What Transform v2 does, and v3 with it: the very same function for both, with v1's operations. */
+const buildPresent = buildWith(FUNCTIONS_V1)
 
 /**
  * Orbit.Transform v3 (provisional): v2, plus nested reads and built objects. Its Mappings may read
@@ -198,8 +210,12 @@ function buildPresent(input: Data, mapping: Pick<Mapping, 'properties'>): Data {
  * local objects and values of exactly referenced Definition versions, with explicit presence and
  * presence guarantees (mappings.ts). It accepts composed Definitions on both sides. Every flat
  * Mapping v2 accepts, v3 accepts and runs to exactly the same result (the same building function);
- * only how problems are located differs (in two parts). Still being built here: see "Provisional
- * versions" (whole-value copying is next).
+ * only how problems are located differs (in two parts). It also copies whole values of exactly the
+ * target's Definition version ({ kind: 'copy' }).
+ *
+ * Its capability boundary is frozen (Mission #39A): nested reads, built objects, whole-value copies
+ * and v1's operations (trim, join), nothing more. It is still unpublished (provisional), but it grows
+ * no further: new operations belong to Transform v4.
  */
 export const orbitTransformV3: MappingFeature = Object.freeze<MappingFeature>({
   id: 'orbit.transform',
@@ -208,6 +224,7 @@ export const orbitTransformV3: MappingFeature = Object.freeze<MappingFeature>({
   contract: 'mapping',
   absence: 'omitted',
   sources: 'nested',
+  functions: FUNCTIONS_V1,
   localObjects: 'supported',
   references: 'supported',
   run: buildPresent,
@@ -235,8 +252,8 @@ export function contractCompatibility(feature: Feature, definition: DefinitionVe
  */
 export function mappingCompatibility(feature: MappingFeature, mapping: Pick<Mapping, 'properties'>, input: DefinitionVersion, output: DefinitionVersion, resolve?: Resolve): readonly AnyMappingIssue[] {
   return feature.sources === 'nested'
-    ? checkNestedMapping(mapping, input, output, { absence: feature.absence, resolve }).issues
-    : checkMapping(mapping, input, output, feature.absence).issues
+    ? checkNestedMapping(mapping, input, output, { absence: feature.absence, resolve, functions: feature.functions }).issues
+    : checkMapping(mapping, input, output, { absence: feature.absence, functions: feature.functions }).issues
 }
 
 /**

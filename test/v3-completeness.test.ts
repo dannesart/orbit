@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { refOf } from '../shared/features/definitions'
 import { type MappingFeature, invoke, orbitTransformV1, orbitTransformV2, orbitTransformV3 } from '../shared/features/features'
-import { type Expression, type Mapping, type MappingProperty, checkNestedMapping } from '../shared/features/mappings'
+import { type Expression, type Mapping, type MappingProperty, checkNestedMapping, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { A1, APPLICANT, B1, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, PINS, RECORD_ID, WORKSPACE } from '../app/dev/features/experiment'
 
 const prop = (name: string): Expression => ({ kind: 'property', name })
@@ -38,7 +38,7 @@ describe('Completeness at every level', () => {
   })
 
   it('leaves the output’s own completeness to whoever has all its properties, when checking some on their own', () => {
-    expect(checkNestedMapping({ properties: [] }, A1, B1).issues).toEqual([{ problem: 'missing_output_property', at: at(['fullName']), name: 'fullName' }])
-    expect(checkNestedMapping({ properties: [] }, A1, B1, { partial: true }).issues).toEqual([])
+    expect(checkNestedMapping({ properties: [] }, A1, B1, { functions: FUNCTIONS_V1 }).issues).toEqual([{ problem: 'missing_output_property', at: at(['fullName']), name: 'fullName' }])
+    expect(checkNestedMapping({ properties: [] }, A1, B1, { partial: true, functions: FUNCTIONS_V1 }).issues).toEqual([])
   })
 })

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type Data, type DefinitionVersion, type Value, type WorkspaceRecord, defineVersion, sameData, validate,
 } from '../shared/features/definitions'
-import { type Expression, type Mapping, FUNCTIONS, checkMapping, evaluate, formatSource, reviseMapping } from '../shared/features/mappings'
+import { type Expression, type Mapping, FUNCTIONS_V1, checkMapping, evaluate, formatSource, reviseMapping } from '../shared/features/mappings'
 import {
   type Catalog, type InvocationResult, type MappingFeature, type PassThroughFeature, invoke, orbitConsole, orbitTransformV2,
 } from '../shared/features/features'
@@ -98,23 +98,23 @@ describe('Definitions', () => {
 
 describe('Mappings: a closed, declarative expression tree', () => {
   it('builds the owners’ example, nested functions included', () => {
-    expect(evaluate(FULL_NAME, ADA)).toBe('Ada Lovelace')
+    expect(evaluate(FULL_NAME, ADA, FUNCTIONS_V1)).toBe('Ada Lovelace')
     expect(formatSource(FULL_NAME)).toBe('join([trim(firstName), " ", lastName], "")')
     const deeper = trim(join([lit('  '), join([prop('lastName'), trim(prop('firstName'))], ', '), lit('  ')], ''))
-    expect(evaluate(deeper, ADA)).toBe('Lovelace, Ada')
-    expect(evaluate(join([], '-'), ADA)).toBe('')
-    expect(evaluate(lit(42), ADA)).toBe(42)
+    expect(evaluate(deeper, ADA, FUNCTIONS_V1)).toBe('Lovelace, Ada')
+    expect(evaluate(join([], '-'), ADA, FUNCTIONS_V1)).toBe('')
+    expect(evaluate(lit(42), ADA, FUNCTIONS_V1)).toBe(42)
   })
 
   it('infers each property’s type from its source', () => {
     const checked = checkMapping({ properties: [
       { name: 'fullName', source: FULL_NAME }, { name: 'n', source: lit(1) }, { name: 'ok', source: lit(false) }, { name: 'first', source: prop('firstName') },
-    ] }, A1)
+    ] }, A1, undefined, { functions: FUNCTIONS_V1 })
     expect(checked).toEqual({ issues: [], types: ['string', 'number', 'boolean', 'string'], absent: [[], [], [], []] })
   })
 
   it('refuses what it can’t do before anything runs: unknown names, wrong arguments, lists where values belong', () => {
-    const issues = (source: Expression, def: DefinitionVersion = A1) => checkMapping({ properties: [{ name: 'p', source }] }, def).issues.map((i) => i.problem)
+    const issues = (source: Expression, def: DefinitionVersion = A1) => checkMapping({ properties: [{ name: 'p', source }] }, def, undefined, { functions: FUNCTIONS_V1 }).issues.map((i) => i.problem)
     expect(issues(prop('middleName'))).toEqual(['unknown_property'])
     for (const inherited of ['toString', '__proto__', 'constructor']) expect(issues(prop(inherited))).toEqual(['unknown_property'])
     for (const fn of ['eval', 'constructor', 'toString', 'hasOwnProperty']) expect(issues({ kind: 'call', fn, args: [] })).toEqual(['unknown_function'])
@@ -125,17 +125,17 @@ describe('Mappings: a closed, declarative expression tree', () => {
     expect(issues({ kind: 'list', items: [] } as unknown as Expression)).toEqual(['list_not_allowed'])
     expect(issues(lit(Number.NaN))).toEqual(['invalid_literal'])
     expect(issues(trim(prop('nope')))).toEqual(['unknown_property']) // found however deep
-    const named = checkMapping({ properties: [{ name: '', source: lit('') }, { name: 'a', source: lit('') }, { name: 'a', source: lit('') }] }, A1)
+    const named = checkMapping({ properties: [{ name: '', source: lit('') }, { name: 'a', source: lit('') }, { name: 'a', source: lit('') }] }, A1, undefined, { functions: FUNCTIONS_V1 })
     expect(named.issues.map((i) => i.problem)).toEqual(['empty_name', 'duplicate_name'])
   })
 
   it('says where a problem is, inside nested sources', () => {
-    const [issue] = checkMapping({ properties: [{ name: 'fullName', source: join([trim(prop('nope'))], '') }] }, A1).issues
+    const [issue] = checkMapping({ properties: [{ name: 'fullName', source: join([trim(prop('nope'))], '') }] }, A1, undefined, { functions: FUNCTIONS_V1 }).issues
     expect(issue).toEqual({ problem: 'unknown_property', path: ['fullName', 'join', 0, 0, 'trim', 0], name: 'nope' })
   })
 
-  it('grows by adding a function, not by changing the tree: every function declares its parameters and result', () => {
-    for (const spec of Object.values(FUNCTIONS)) expect(spec).toEqual({ params: expect.any(Array), returns: expect.any(String), apply: expect.any(Function) })
+  it('grows by giving a new version a function table, not by changing the tree: every function declares its parameters and result', () => {
+    for (const spec of Object.values(FUNCTIONS_V1)) expect(spec).toEqual({ params: expect.any(Array), returns: expect.any(String), apply: expect.any(Function) })
   })
 
   it('revises into a new, frozen version and leaves the old one exactly as it was', () => {

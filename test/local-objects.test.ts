@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type DefinitionVersion, type Field, MAX_OBJECT_LEVELS, checkFields, defineVersion, localObjectPaths, refOf, sameFields, validate,
 } from '../shared/features/definitions'
-import { type Mapping, checkMapping } from '../shared/features/mappings'
+import { type Mapping, checkMapping, FUNCTIONS_V1 } from '../shared/features/mappings'
 import {
   type Feature, type InvocationResult, contractCompatibility, invoke, mappingCompatibility, orbitConsole, orbitTransformV1, orbitTransformV2,
 } from '../shared/features/features'
@@ -326,10 +326,10 @@ describe('Existing Feature versions: nested contracts are refused explicitly, ne
 
   it('a Mapping can’t read a local object as a value, whichever version checks it', () => {
     const m = mapping(CANDIDATE, SUMMARY, [{ name: 'title', source: prop('contact') }])
-    expect(checkMapping(m, CANDIDATE).issues).toEqual([{ problem: 'object_property', path: ['title'], name: 'contact' }])
+    expect(checkMapping(m, CANDIDATE, undefined, { functions: FUNCTIONS_V1 }).issues).toEqual([{ problem: 'object_property', path: ['title'], name: 'contact' }])
     expect(mappingCompatibility(orbitTransformV2, m, CANDIDATE, SUMMARY)).toEqual([{ problem: 'object_property', path: ['title'], name: 'contact' }])
     // Nested names aren't paths: "contact.email" is just a property the input doesn't have.
-    expect(checkMapping(mapping(CANDIDATE, SUMMARY, [{ name: 'title', source: prop('contact.email') }]), CANDIDATE).issues).toEqual([{ problem: 'unknown_property', path: ['title'], name: 'contact.email' }])
+    expect(checkMapping(mapping(CANDIDATE, SUMMARY, [{ name: 'title', source: prop('contact.email') }]), CANDIDATE, undefined, { functions: FUNCTIONS_V1 }).issues).toEqual([{ problem: 'unknown_property', path: ['title'], name: 'contact.email' }])
   })
 
   it('flat contracts run exactly as before', () => {

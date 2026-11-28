@@ -9,6 +9,7 @@ import { A1, APPLICANT, B1, DEFINITIONS, WORKSPACE } from '../app/dev/features/e
 import { completeness, reviewDraft } from '../app/dev/designer/preview'
 import { boundaryProblems, transformSupport } from '../app/dev/designer/support'
 import { applyConfiguration, draftFrom, initialConfiguration } from '../app/dev/designer/config'
+import { readingOf } from '../app/dev/designer/reading'
 import { stepOf } from './apply'
 
 const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => d.id === r.id && d.version === r.version) ?? null
@@ -24,7 +25,7 @@ describe('Top-level completeness comes from the domain’s whole-Mapping check',
       { name: 'age', source: prop('firstName') },
       { name: '', source: prop('firstName') },
     ]
-    expect(completeness(properties, A1, A1, resolve).map((i) => [i.problem, i.at.output])).toEqual([
+    expect(completeness(properties, A1, A1, readingOf(orbitTransformV3, resolve)).map((i) => [i.problem, i.at.output])).toEqual([
       ['duplicate_name', ['firstName']],
       ['unknown_output_property', ['age']],
       ['empty_name', ['']],
@@ -46,7 +47,7 @@ describe('Top-level completeness comes from the domain’s whole-Mapping check',
 
   it('never counts a property inside a built object as the output’s own', () => {
     const properties: MappingProperty[] = [{ name: 'home', source: { kind: 'construct', presence: { when: 'always' }, properties: [] } }]
-    expect(completeness(properties, APPLICANT, APPLICANT, resolve).map((i) => i.at.output)).toEqual([['firstName'], ['lastName']])
+    expect(completeness(properties, APPLICANT, APPLICANT, readingOf(orbitTransformV3, resolve)).map((i) => i.at.output)).toEqual([['firstName'], ['lastName']])
   })
 })
 

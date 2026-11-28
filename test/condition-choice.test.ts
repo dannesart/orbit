@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { type Expression, type MappingProperty, checkNestedMapping } from '../shared/features/mappings'
+import { type Expression, type MappingProperty, checkNestedMapping, FUNCTIONS_V1 } from '../shared/features/mappings'
 import { APPLICANT, DEFINITIONS, PINS } from '../app/dev/features/experiment'
 
 const prop = (name: string): Expression => ({ kind: 'property', name })
@@ -17,7 +17,7 @@ describe('A condition’s source object is chosen on purpose', () => {
       { name: 'home', source: { kind: 'construct', presence: { when: 'always' }, properties: [{ name: 'street', source: { kind: 'path', path: ['home', 'street'] } }, { name: 'city', source: { kind: 'path', path: ['home', 'city'] } }] } },
       { name: 'contact', source: { kind: 'construct', presence: { when: 'present', source: [] }, properties: [] } },
     ]
-    expect(checkNestedMapping({ properties }, APPLICANT, APPLICANT, { resolve }).issues).toEqual([
+    expect(checkNestedMapping({ properties }, APPLICANT, APPLICANT, { resolve, functions: FUNCTIONS_V1 }).issues).toEqual([
       { problem: 'condition_not_chosen', at: { output: ['contact'], expression: ['presence'] } },
       { problem: 'missing_output_property', at: at(['contact', 'email']), name: 'email' },
     ])

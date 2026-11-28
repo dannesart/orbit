@@ -165,7 +165,7 @@ export function reviewDraft(properties: readonly MappingProperty[], input: Defin
   // have, names unique) is the domain's rule, asked of the whole Mapping at once: never a rule of the
   // Designer's. Transform v3's boundary refuses an incomplete Mapping by exactly this check; v1 and v2
   // only find out by validating what ran, so for them the Designer asks the same rule earlier.
-  const top = completeness(properties, input, target, support?.reading?.resolve)
+  const top = completeness(properties, input, target, support?.reading ?? FLAT)
   const at = (problem: LocatedMappingIssue['problem'], name: string) => top.find((i) => i.problem === problem && i.at.output[0] === name)
 
   if (unsupported) add({ kind: 'unsupported_contract', category: 'incompatible', at: null, index: null, words: unsupported })
@@ -231,11 +231,12 @@ export function unreviewed(properties: readonly MappingProperty[]): DraftReview 
  * The output's completeness problems at its top level, from the domain's whole-Mapping check
  * (checkNestedMapping, which checks each object against its contract): required properties nothing
  * makes, values of the wrong type, properties the output doesn't have, and names missing or repeated.
- * Problems inside a property are the per-property check's (checkWith), where they're shown.
+ * Problems inside a property are the per-property check's (checkWith), where they're shown. With
+ * the reading's Transform version's operations, so a value's type is the type that version gives it.
  */
-export function completeness(properties: readonly MappingProperty[], input: DefinitionVersion, target: DefinitionVersion, resolve?: Resolve): LocatedMappingIssue[] {
+export function completeness(properties: readonly MappingProperty[], input: DefinitionVersion, target: DefinitionVersion, reading: Reading = FLAT): LocatedMappingIssue[] {
   const kinds = new Set(['missing_output_property', 'wrong_output_type', 'unknown_output_property', 'empty_name', 'duplicate_name'])
-  return checkNestedMapping({ properties }, input, target, { resolve }).issues.filter((i) => kinds.has(i.problem) && i.at.output.length === 1 && !i.at.expression.length)
+  return checkNestedMapping({ properties }, input, target, { resolve: reading.resolve, functions: featureOf(reading).functions }).issues.filter((i) => kinds.has(i.problem) && i.at.output.length === 1 && !i.at.expression.length)
 }
 
 /**

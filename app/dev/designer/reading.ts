@@ -54,13 +54,14 @@ export interface Checked {
 /** Checks properties as the chosen Transform version would, before running. */
 export function checkWith(reading: Reading, properties: readonly MappingProperty[], input: DefinitionVersion, output?: DefinitionVersion): Checked {
   // What this version does with absence decides what it accepts (v1 can't read an optional value).
-  const { absence } = featureOf(reading)
+  // Its operations too: only the calls that version owns are accepted.
+  const { absence, functions } = featureOf(reading)
   if (!reading.nested) {
-    const c = checkMapping({ properties }, input, output, absence)
+    const c = checkMapping({ properties }, input, output, { absence, functions })
     return { issues: c.issues, types: c.types, absent: c.absent.map((names) => names.map((n) => [n])) }
   }
   // Some properties on their own: the output's own completeness is the review's (it has them all).
-  const c = checkNestedMapping({ properties }, input, output, { absence, resolve: reading.resolve, partial: true })
+  const c = checkNestedMapping({ properties }, input, output, { absence, resolve: reading.resolve, partial: true, functions })
   const indexOf = (name: string) => Math.max(0, properties.findIndex((p) => p.name === name))
   return {
     // [output property, ...deeper output properties, ...place in the source]: a construction has no

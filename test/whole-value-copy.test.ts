@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Data, type DefinitionVersion, type Field, defineVersion, refOf } from '../shared/features/definitions'
 import { type Catalog, invoke, mappingCompatibility, orbitTransformV2, orbitTransformV3 } from '../shared/features/features'
-import { type Expression, type Mapping, type MappingProperty, checkNestedMapping, evaluatePresent, resolveCopySource, sameMappingProperties } from '../shared/features/mappings'
+import { type Expression, type Mapping, type MappingProperty, checkNestedMapping, evaluatePresent, resolveCopySource, sameMappingProperties, FUNCTIONS_V1 } from '../shared/features/mappings'
 
 const W = 'ws-copy'
 const s = (name: string, optional = false): Field => (optional ? { name, type: 'string', optional: true } : { name, type: 'string' })
@@ -42,7 +42,7 @@ const FULL: Data = {
 }
 const BARE: Data = { home: { street: 'Ockham Park', city: 'Ockham' }, newer: { street: 'N', city: 'N' }, other: { street: 'O', city: 'O' }, note: { text: 'hi' }, local: { street: 'L', city: 'L' } }
 const at = (output: string[], expression: (string | number)[] = []) => ({ output, expression })
-const check = (properties: MappingProperty[], output = OUTPUT, r = resolve) => checkNestedMapping({ properties }, INPUT, output, { resolve: r }).issues
+const check = (properties: MappingProperty[], output = OUTPUT, r = resolve) => checkNestedMapping({ properties }, INPUT, output, { resolve: r, functions: FUNCTIONS_V1 }).issues
 const run = (properties: MappingProperty[], data: Data = FULL, output = OUTPUT, definitions = ALL, input = INPUT, feature = orbitTransformV3) => {
   const mapping: Mapping = Object.freeze({ id: 'm', version: 1, workspaceId: W, from: refOf(input), to: refOf(output), properties })
   const catalog: Catalog = { definitions, records: [{ id: 'r', workspaceId: W, definition: refOf(input), data }], mappings: [mapping] }
@@ -75,7 +75,7 @@ describe('Exact identity and version decide', () => {
     const r = run([{ name: 'all', source: copy() }], FULL, SELF)
     expect(r.evidence.outcome).toEqual({ kind: 'succeeded' })
     expect(r.output!.data).toEqual({ all: FULL })
-    expect(checkNestedMapping({ properties: [{ name: 'Home', source: copy() }] }, INPUT, OUTPUT, { resolve }).issues)
+    expect(checkNestedMapping({ properties: [{ name: 'Home', source: copy() }] }, INPUT, OUTPUT, { resolve, functions: FUNCTIONS_V1 }).issues)
       .toEqual([{ problem: 'copy_identity_mismatch', at: at(['Home']), expected: { id: 'addr', version: 1 }, actual: { id: 'in', version: 1 } }])
   })
 })
@@ -152,7 +152,7 @@ describe('Immutability, equality, locations and versions', () => {
   })
 
   it('evaluates as the Transform runs', () => {
-    expect(evaluatePresent(copy('contact', 'mail'), BARE)).toEqual({ present: false })
-    expect(evaluatePresent(copy('home'), FULL)).toEqual({ present: true, value: FULL.home })
+    expect(evaluatePresent(copy('contact', 'mail'), BARE, FUNCTIONS_V1)).toEqual({ present: false })
+    expect(evaluatePresent(copy('home'), FULL, FUNCTIONS_V1)).toEqual({ present: true, value: FULL.home })
   })
 })
