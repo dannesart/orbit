@@ -75,7 +75,7 @@ describe('Apply asks the step’s Transform version about the complete draft', (
   it('is part of Apply’s own condition: Apply refuses what the version would refuse, by behaviour', () => {
     const offered = [NICKNAMED, NICK].map((definition) => ({ definition, name: definition.name, source: 'workspace' as const }))
     const start = initialConfiguration(offered)
-    const draft = { ...draftFrom(start), input: refOf(NICKNAMED), catalogue: refOf(NICK), properties: [{ name: 'nick', piece: { kind: 'field', name: 'nickname', trim: false } as const }] }
+    const draft = { ...draftFrom(start), input: refOf(NICKNAMED), catalogue: refOf(NICK), properties: [{ name: 'nick', piece: { kind: 'field', name: 'nickname', steps: [] } as const }] }
     const refused = applyConfiguration(start, draft, stepOf(start, orbitTransformV1))
     expect(refused).toMatchObject({ applied: false, assessment: { state: 'incompatible' } })
     expect(refused.config).toBe(start)

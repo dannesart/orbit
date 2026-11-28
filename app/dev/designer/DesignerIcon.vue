@@ -3,7 +3,7 @@
   16×16, 1.5 stroke). Always decorative: the control they sit in carries the accessible name.
 -->
 <script setup lang="ts">
-defineProps<{ name: 'check' | 'error' | 'clock' | 'minus' | 'pencil' | 'chevron' | 'undo' | 'close' | 'code' | 'record' | 'eye' | 'transform' }>()
+defineProps<{ name: 'check' | 'error' | 'clock' | 'minus' | 'pencil' | 'chevron' | 'undo' | 'close' | 'code' | 'record' | 'eye' | 'transform' | 'adjust' | 'up' | 'down' }>()
 </script>
 
 <template>
@@ -40,6 +40,13 @@ defineProps<{ name: 'check' | 'error' | 'clock' | 'minus' | 'pencil' | 'chevron'
       <path d="M2.5 5h8.5M8.5 2.5 11 5 8.5 7.5" />
       <path d="M13.5 11H5M7.5 8.5 5 11l2.5 2.5" />
     </template>
+    <template v-else-if="name === 'adjust'">
+      <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" />
+      <circle cx="10" cy="4.5" r="1.5" />
+      <circle cx="6" cy="11.5" r="1.5" />
+    </template>
+    <path v-else-if="name === 'up'" d="M8 13V3.5M4 7l4-4 4 4" />
+    <path v-else-if="name === 'down'" d="M8 3v9.5M4 9l4 4 4-4" />
     <path v-else d="m4 4 8 8M12 4l-8 8" />
   </svg>
 </template>

@@ -98,8 +98,17 @@ export const CANDIDATE_CONTACT = define({ id: 'candidate-contact', version: 1, n
   r('emergencyContact', EMERGENCY_CONTACT, true),
 ] })
 
+/**
+ * A directory account made for a Candidate: a username and initials derived from their names
+ * (Transform v4's text operations), and, once there's an offer, who their manager will be.
+ */
+export const DIRECTORY_ACCOUNT = define({ id: 'directory-account', version: 1, name: 'Directory account', workspaceId: W, fields: [
+  s('username'), s('displayName'), s('initials'), s('givenName'), s('familyName'), s('emailAddress'), s('middleInitials', true),
+  o('manager', [s('fullName'), s('initials')], true),
+] })
+
 /** Every realistic Definition version, references before what uses them. Address v1 is experiment.ts's own. */
-export const REALISTIC_DEFINITIONS: readonly DefinitionVersion[] = deepFreeze([ADDRESS_V2, EMERGENCY_CONTACT, EMPLOYMENT, CANDIDATE, EMPLOYEE, CANDIDATE_CONTACT])
+export const REALISTIC_DEFINITIONS: readonly DefinitionVersion[] = deepFreeze([ADDRESS_V2, EMERGENCY_CONTACT, EMPLOYMENT, CANDIDATE, EMPLOYEE, CANDIDATE_CONTACT, DIRECTORY_ACCOUNT])
 
 // --- Records: two Candidates on the same Definition version, different values and optional presence ---
 
@@ -225,5 +234,36 @@ export const CANDIDATE_CONTACT_MAPPING: Mapping = deepFreeze({
     { name: 'preferredContactMethod', source: path('contactDetails', 'preferredContactMethod') },
     { name: 'postalAddress', source: copy('homeAddress') },
     { name: 'emergencyContact', source: copy('emergencyContact') },
+  ],
+})
+
+// --- Transform v4: values derived with text operations ---
+
+const call = (fn: string, ...args: Expression[]): Expression => ({ kind: 'call', fn, args })
+const joined = (items: Expression[], separator: string): Expression => ({ kind: 'call', fn: 'join', args: [{ kind: 'list', items }, lit(separator)] })
+/** The first character of a name, trimmed first, in upper case. */
+const initial = (name: Expression): Expression => call('uppercase', call('firstCharacter', call('trim', name)))
+
+/**
+ * Candidate · v1 → Directory account · v1, for Transform v4 (provisional). The username is the
+ * Candidate's names, trimmed and joined with a dot, in lower case; the initials are the first
+ * character of each name, trimmed first, in upper case. Both are derived from whatever names
+ * arrive (Amara Okafor-Lindqvist: "amara.okafor-lindqvist", "AO"; Tomasz Wiśniewski:
+ * "tomasz.wiśniewski", "TW"), never typed in. The manager is built only when there's an offer, and
+ * inside it the offer's values are known to be present (presence guarantees).
+ */
+export const CANDIDATE_TO_ACCOUNT: Mapping = deepFreeze({
+  id: 'transform:job-candidate@1->directory-account@1', version: 1, workspaceId: W, from: refOf(CANDIDATE), to: refOf(DIRECTORY_ACCOUNT),
+  properties: [
+    { name: 'username', source: call('lowercase', joined([call('trim', prop('legalFirstName')), call('trim', prop('legalLastName'))], '.')) },
+    { name: 'displayName', source: joined([prop('legalFirstName'), lit(' '), prop('legalLastName')], '') },
+    { name: 'initials', source: joined([initial(prop('legalFirstName')), initial(prop('legalLastName'))], '') },
+    { name: 'givenName', source: prop('legalFirstName') },
+    { name: 'familyName', source: prop('legalLastName') },
+    { name: 'emailAddress', source: prop('emailAddress') },
+    { name: 'manager', source: build([
+      offer('fullName', 'hiringManagerFullName'),
+      { name: 'initials', source: initial(path('offer', 'hiringManagerFullName')) },
+    ], ['offer']) },
   ],
 })

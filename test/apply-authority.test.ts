@@ -17,7 +17,7 @@ import { APPLY_SURFACES, applyButtons, renderSurface, unappliedState } from './s
 // These render real components many times over: under a full, parallel run that can take longer than the 5 s default.
 vi.setConfig({ testTimeout: 60_000 })
 
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
 const NICKNAMED = defineVersion({ id: 'nicknamed', version: 1, name: 'Nicknamed', workspaceId: WORKSPACE, fields: [{ name: 'firstName', type: 'string' }, { name: 'nickname', type: 'string', optional: true }] })
 const NICK = defineVersion({ id: 'nick', version: 1, name: 'Nick', workspaceId: WORKSPACE, fields: [{ name: 'nick', type: 'string', optional: true }] })
 const offered: Offered[] = [NICKNAMED, NICK].map((definition) => ({ definition, name: definition.name, source: 'workspace' }))

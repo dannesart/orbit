@@ -13,8 +13,8 @@ import { applyDraft } from '../app/dev/designer/view'
 import { applyFor, stepOf } from './apply'
 
 const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => d.id === r.id && d.version === r.version) ?? null
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
-const nested = (...path: string[]): Piece => ({ kind: 'nested', path, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
+const nested = (...path: string[]): Piece => ({ kind: 'nested', path, steps: [] })
 const review = (draft: DraftProperty[]) => reviewDraft(fromDraft(draft), APPLICANT, APPLICANT, 'Applicant · v1', transformSupport(APPLICANT, APPLICANT, orbitTransformV3, resolve))
 
 describe('Discarding after Apply asks only about what someone wrote', () => {

@@ -11,7 +11,7 @@ import { draftFrom, initialConfiguration, planApply } from '../app/dev/designer/
 import { appliedPreview } from '../app/dev/designer/view'
 import { applyFor } from './apply'
 
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
 const read = (p: string) => readFileSync(join(import.meta.dirname, '..', p), 'utf8')
 
 describe('Preview names what it shows', () => {

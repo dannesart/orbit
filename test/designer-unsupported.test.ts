@@ -45,7 +45,7 @@ describe('A composed output in the Designer', () => {
 
   it('marks a mapped property it can’t make as unsupported, never as its source', () => {
     const review = reviewDraft([fullName, { name: 'contact', source: { kind: 'literal', value: 'x' } }], A1, PROCESS, 'Process · v1')
-    const draft = { properties: [{ name: 'fullName', piece: { kind: 'field', name: 'firstName' } }, { name: 'contact', piece: { kind: 'text', value: 'x' } }] } as never
+    const draft = { properties: [{ name: 'fullName', piece: { kind: 'field', name: 'firstName', steps: [] } }, { name: 'contact', piece: { kind: 'text', value: 'x', steps: [] } }] } as never
     const row = propertyRows(draft, review).find((r) => r.name === 'contact')!
     expect(row).toMatchObject({ state: 'unsupported', summary: 'Not supported by this Transform version', problem: '' })
   })

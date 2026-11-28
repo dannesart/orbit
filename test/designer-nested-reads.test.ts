@@ -29,8 +29,8 @@ const root = join(import.meta.dirname, '..')
 const read = (p: string) => readFileSync(join(root, p), 'utf8')
 
 describe('The step’s Transform version is chosen explicitly', () => {
-  it('offers v3 as provisional, and the step keeps v2 until someone picks another', () => {
-    expect(TRANSFORMS.map((t) => [featureKey(t.feature), t.label])).toEqual([['orbit.transform@2', 'Orbit.Transform v2'], ['orbit.transform@3', 'Orbit.Transform v3 (provisional)']])
+  it('offers v3 and v4 as provisional, and the step keeps v2 until someone picks another', () => {
+    expect(TRANSFORMS.map((t) => [featureKey(t.feature), t.label])).toEqual([['orbit.transform@2', 'Orbit.Transform v2'], ['orbit.transform@3', 'Orbit.Transform v3 (provisional)'], ['orbit.transform@4', 'Orbit.Transform v4 (provisional)']])
     expect(INITIAL_STEP_FEATURES.transform).toBe('orbit.transform@2')
     const designer = read('app/dev/designer/SpatialDesigner.vue')
     expect(designer).toContain('@pin="pinVersion"')
@@ -71,10 +71,10 @@ describe('Sources follow the chosen version’s reading', () => {
   })
 
   it('keeps a nested source as a part, exactly, both ways; anything else stays as it is', () => {
-    expect(toPiece(path('home', 'city'))).toEqual({ kind: 'nested', path: ['home', 'city'], trim: false })
+    expect(toPiece(path('home', 'city'))).toEqual({ kind: 'nested', path: ['home', 'city'], steps: [] })
     expect(fromPiece(toPiece(path('home', 'city')))).toEqual(path('home', 'city'))
     const trimmed = { kind: 'call', fn: 'trim', args: [path('contact', 'email')] } as Expression
-    expect(toPiece(trimmed)).toEqual({ kind: 'nested', path: ['contact', 'email'], trim: true })
+    expect(toPiece(trimmed)).toEqual({ kind: 'nested', path: ['contact', 'email'], steps: ['trim'] })
     expect(fromPiece(toPiece(trimmed))).toEqual(trimmed)
     // A one-name path isn't a nested source: kept exactly, for the advanced editor (and refused there).
     expect(toPiece(path('home'))).toEqual({ kind: 'advanced', expression: path('home') })
@@ -131,7 +131,7 @@ describe('The Transform’s input, chosen on purpose', () => {
 
   it('applies a Mapping that reads the chosen input, and comes back to it', () => {
     const initial = initialConfiguration()
-    const draft = { ...draftFrom(initial), input: refOf(APPLICANT), properties: [{ name: 'fullName', piece: { kind: 'nested', path: ['home', 'city'], trim: false } as const }] }
+    const draft = { ...draftFrom(initial), input: refOf(APPLICANT), properties: [{ name: 'fullName', piece: { kind: 'nested', path: ['home', 'city'], steps: [] } as const }] }
     expect(planApply(initial, draft, WORKSPACE)).toMatchObject({ mapping: { id: 'transform:applicant@1->full-name@1', version: 1, isNew: true }, changes: true })
     const applied = applyFor(initial, draft, orbitTransformV3)
     const mapping = applied.mappings.at(-1)!

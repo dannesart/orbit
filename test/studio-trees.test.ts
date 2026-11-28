@@ -15,8 +15,8 @@ const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => 
 const NESTED = { nested: true, resolve }
 const FLAT_RESOLVING = { nested: false, resolve }
 const example = PINS.find((p) => p.key === 'applicant')!.example!
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
-const nested = (...path: string[]): Piece => ({ kind: 'nested', path, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
+const nested = (...path: string[]): Piece => ({ kind: 'nested', path, steps: [] })
 const DRAFT: DraftProperty[] = [
   { name: 'firstName', piece: field('firstName') },
   { name: 'lastName', piece: field('lastName') },

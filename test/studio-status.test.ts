@@ -16,8 +16,8 @@ import { type TransformDraft, applyConfiguration, assessApply, draftFrom, initia
 import { stepOf } from './apply'
 
 const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => d.id === r.id && d.version === r.version) ?? null
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
-const nested = (...path: string[]): Piece => ({ kind: 'nested', path, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
+const nested = (...path: string[]): Piece => ({ kind: 'nested', path, steps: [] })
 const SOUND: DraftProperty[] = [
   { name: 'firstName', piece: field('firstName') },
   { name: 'lastName', piece: field('lastName') },

@@ -30,10 +30,10 @@ const emit = defineEmits<{ 'update:piece': [Piece] }>()
 const reading = inject(READING, ref(FLAT))
 const guaranteed = inject(GUARANTEED, ref([]))
 const compatible = computed(() => readables(reading.value, props.input).filter((r) => r.type === props.type).map((r) => ({ ...r, optional: notGuaranteed(r.optional, guaranteed.value) })))
-const mode = computed(() => (props.piece === null ? null : props.piece.kind === 'field' || props.piece.kind === 'nested' ? 'field' : props.piece.kind === 'literal' ? 'fixed' : 'other'))
+const mode = computed(() => (props.piece === null ? null : (props.piece.kind === 'field' || props.piece.kind === 'nested') && !props.piece.steps.length ? 'field' : props.piece.kind === 'literal' ? 'fixed' : 'other'))
 const fixed = () => emit('update:piece', { kind: 'literal', value: props.type === 'number' ? 0 : true })
 /** A value by its path: a top-level one is a field, a deeper one a nested source. Exact names, as listed. */
-const fromPath = (path: PropertyPath) => emit('update:piece', path.length === 1 ? { kind: 'field', name: path[0]!, trim: false } : { kind: 'nested', path, trim: false })
+const fromPath = (path: PropertyPath) => emit('update:piece', path.length === 1 ? { kind: 'field', name: path[0]!, steps: [] } : { kind: 'nested', path, steps: [] })
 const keyOf = (path: PropertyPath) => JSON.stringify(path)
 const chosenKey = computed(() => (props.piece?.kind === 'field' ? keyOf([props.piece.name]) : props.piece?.kind === 'nested' ? keyOf(props.piece.path) : ''))
 const optionWords = (r: { path: PropertyPath; optional: readonly PropertyPath[] }) => `${propertyPathWords(r.path)}${r.optional.length ? ` · ${absenceWords(r.optional)}` : ''}`

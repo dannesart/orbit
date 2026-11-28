@@ -7,7 +7,7 @@
 import type { Data, DefinitionRef } from '#shared/features/definitions'
 import type { Mapping } from '#shared/features/mappings'
 import { INITIAL_DATA, INITIAL_MAPPING, RECORD_ID } from '../features/experiment'
-import { CANDIDATE_CONTACT_MAPPING, CANDIDATE_RECORDS, CANDIDATE_TO_EMPLOYEE, type PlaygroundRecord } from '../features/realistic'
+import { CANDIDATE_CONTACT_MAPPING, CANDIDATE_RECORDS, CANDIDATE_TO_ACCOUNT, CANDIDATE_TO_EMPLOYEE, type PlaygroundRecord } from '../features/realistic'
 import { type Connection, type FeatureStep, INITIAL_CONNECTIONS, INITIAL_STEP_FEATURES } from './flow'
 import { INITIAL_POSITIONS, type Layout } from './graph'
 
@@ -63,6 +63,12 @@ export const WORKFLOWS: readonly WorkflowPreset[] = Object.freeze([
     id: 'observe-candidate', name: 'Observe a Candidate', description: 'Two Consoles observe a composed Candidate and hand it on unchanged. The Transform isn’t connected.',
     records: candidates, record: 'candidate-tomasz', features: { ...v2Consoles, transform: 'orbit.transform@3' }, mapping: CANDIDATE_TO_EMPLOYEE,
     connections: [{ source: 'record', target: 'console-in' }, { source: 'console-in', target: 'console-out' }], layout: OBSERVE_LAYOUT,
+  },
+  {
+    // Pinned to Transform v4 from the start: the only workflow that uses its text operations. Nothing
+    // else was moved to v4; every other workflow keeps the version it pins.
+    id: 'candidate-account', name: 'Directory account', description: 'A Candidate gets a directory account: a username and initials derived from their names (Transform v4).',
+    records: candidates, record: 'candidate-amara', features: { ...v2Consoles, transform: 'orbit.transform@4' }, mapping: CANDIDATE_TO_ACCOUNT, connections: INITIAL_CONNECTIONS, layout: INITIAL_POSITIONS,
   },
 ].map((w) => Object.freeze(w as WorkflowPreset)))
 

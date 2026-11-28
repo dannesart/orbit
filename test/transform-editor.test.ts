@@ -50,8 +50,8 @@ describe('The parts view round-trips every tree exactly', () => {
   it('shows the playground’s Mapping as parts and gives back the identical tree', () => {
     const source = INITIAL_MAPPING.properties[0]!.source
     expect(toPiece(source)).toEqual({
-      kind: 'combine', separator: '', trim: false,
-      parts: [{ kind: 'field', name: 'firstName', trim: true }, { kind: 'text', value: ' ', trim: false }, { kind: 'field', name: 'lastName', trim: false }],
+      kind: 'combine', separator: '', steps: [],
+      parts: [{ kind: 'field', name: 'firstName', steps: ['trim'] }, { kind: 'text', value: ' ', steps: [] }, { kind: 'field', name: 'lastName', steps: [] }],
     })
     same(roundTrip(source), source)
     same(fromDraft(toDraft(INITIAL_MAPPING.properties)), INITIAL_MAPPING.properties)
@@ -75,7 +75,6 @@ describe('The parts view round-trips every tree exactly', () => {
 
   it('leaves what it can’t show exactly to the advanced editor, untouched (the very same object)', () => {
     const odd: Expression[] = [
-      trim(trim(prop('firstName'))), // two trims: no single checkbox can show it
       joined([prop('firstName')], prop('lastName')), // a separator that isn't text
       { kind: 'call', fn: 'join', args: [{ kind: 'list', items: [prop('a')] }] }, // wrong argument count
       { kind: 'call', fn: 'join', args: [prop('a'), text('')] }, // not a list
@@ -91,7 +90,7 @@ describe('The parts view round-trips every tree exactly', () => {
       expect(representable(e)).toBe(false)
     }
     // Inside a group, only the odd part is advanced; the rest are parts, and the whole is exact.
-    const mixed = joined([prop('firstName'), { kind: 'literal', value: 7 }, trim(trim(prop('lastName')))], ' ')
+    const mixed = joined([prop('firstName'), { kind: 'literal', value: 7 }, { kind: 'call', fn: 'upper', args: [prop('lastName')] }], ' ')
     const piece = toPiece(mixed)
     expect(piece.kind === 'combine' && piece.parts.map((p) => p.kind)).toEqual(['field', 'literal', 'advanced'])
     same(fromPiece(piece), mixed)
@@ -130,11 +129,11 @@ describe('Edits change only what was asked, and the tree says exactly what the p
   /** The Full name walk-through, from nothing, as the editor's buttons do it. */
   function buildFullName(): DraftProperty[] {
     let draft: DraftProperty[] = []
-    draft = [...draft, { name: 'fullName', piece: { kind: 'field', name: 'firstName', trim: false } }] // Choose a value: firstName
-    draft = replaceAt(draft, 0, { ...draft[0]!, piece: combineWith(draft[0]!.piece, { kind: 'text', value: ' ', trim: false }) }) // Add another part: a space
+    draft = [...draft, { name: 'fullName', piece: { kind: 'field', name: 'firstName', steps: [] } }] // Choose a value: firstName
+    draft = replaceAt(draft, 0, { ...draft[0]!, piece: combineWith(draft[0]!.piece, { kind: 'text', value: ' ', steps: [] }) }) // Add another part: a space
     const combine = draft[0]!.piece as Extract<Piece, { kind: 'combine' }>
-    const withLast = { ...combine, parts: insertAt(combine.parts, 2, { kind: 'field', name: 'lastName', trim: false }) } // Add a part: lastName
-    const trimmed = { ...withLast, parts: replaceAt(withLast.parts, 0, { ...(withLast.parts[0] as Extract<Piece, { kind: 'field' }>), trim: true }) } // Remove spaces
+    const withLast = { ...combine, parts: insertAt(combine.parts, 2, { kind: 'field', name: 'lastName', steps: [] }) } // Add a part: lastName
+    const trimmed = { ...withLast, parts: replaceAt(withLast.parts, 0, { ...(withLast.parts[0] as Extract<Piece, { kind: 'field' }>), steps: ['trim'] }) } // Remove spaces
     return replaceAt(draft, 0, { ...draft[0]!, piece: trimmed })
   }
 
@@ -148,7 +147,7 @@ describe('Edits change only what was asked, and the tree says exactly what the p
     const piece = buildFullName()[0]!.piece as Extract<Piece, { kind: 'combine' }>
     let parts = move(piece.parts, 2, -1) // lastName up
     parts = move(parts, 1, -1) // and up again: lastName, firstName, space
-    parts = replaceAt(parts, 2, replaceValue(parts[2]!, { kind: 'text', value: ', ', trim: false }))
+    parts = replaceAt(parts, 2, replaceValue(parts[2]!, { kind: 'text', value: ', ', steps: [] }))
     parts = move(parts, 2, -1) // lastName, ", ", firstName
     const source = fromPiece({ ...piece, parts })
     same(source, joined([prop('lastName'), text(', '), trim(prop('firstName'))], ''))
@@ -157,7 +156,7 @@ describe('Edits change only what was asked, and the tree says exactly what the p
 
   it('removes spaces from the whole result, around the group', () => {
     const piece = toPiece(joined([prop('firstName'), text(' '), prop('lastName')], ''))
-    const source = fromPiece({ ...piece, trim: true } as Piece)
+    const source = fromPiece({ ...piece, steps: ['trim'] } as Piece)
     same(source, trim(joined([prop('firstName'), text(' '), prop('lastName')], '')))
     expect(valueOf(source)).toBe('Ada   Lovelace') // only the ends go: firstName's own trailing spaces stay inside
   })
@@ -175,7 +174,7 @@ describe('Edits change only what was asked, and the tree says exactly what the p
   })
 
   it('keeps “Remove spaces” when a part’s value is changed, and never moves past the ends', () => {
-    expect(replaceValue({ kind: 'field', name: 'firstName', trim: true }, { kind: 'field', name: 'lastName', trim: false })).toEqual({ kind: 'field', name: 'lastName', trim: true })
+    expect(replaceValue({ kind: 'field', name: 'firstName', steps: ['trim'] }, { kind: 'field', name: 'lastName', steps: [] })).toEqual({ kind: 'field', name: 'lastName', steps: ['trim'] })
     const list = [1, 2, 3]
     expect(move(list, 0, -1)).toEqual([1, 2, 3])
     expect(move(list, 2, 1)).toEqual([1, 2, 3])
@@ -296,6 +295,6 @@ describe('Reviewing a draft against Definition B', () => {
     expect(ownIssues((piece as Extract<Piece, { kind: 'combine' }>).parts[1]!, second!, issues).map(friendlyIssue)).toEqual(['Only text can be combined. This is a number.'])
     expect(ownIssues((piece as Extract<Piece, { kind: 'combine' }>).parts[0]!, first!, issues)).toEqual([])
     // A trimmed group's parts sit one step further in.
-    expect(partPaths({ ...piece, trim: true } as Piece, ['fullName'])[0]).toEqual(['fullName', 'trim', 0, 'join', 0, 0])
+    expect(partPaths({ ...piece, steps: ['trim'] } as Piece, ['fullName'])[0]).toEqual(['fullName', 'trim', 0, 'join', 0, 0])
   })
 })

@@ -4,6 +4,7 @@
 // Literals are configuration, not Record data, so quoting them is fine.
 import type { Argument, Expression, MappingProperty } from '#shared/features/mappings'
 import { type Step, outcomeLabel } from '../features/experiment'
+import { isStepFunction, operationWords } from './operations'
 
 /** A literal's words: whitespace is invisible, so it is named rather than quoted. */
 function literalWords(value: string | number | boolean): string {
@@ -16,8 +17,11 @@ function literalWords(value: string | number | boolean): string {
 }
 
 const isAtom = (e: Expression) => e.kind !== 'call'
+/** A call that is one step on one value (operations.ts): an operation of one argument, not a list. */
+type Call = Extract<Expression, { kind: 'call' }>
+const isStep = (e: Expression | Argument): boolean => e.kind === 'call' && e.args.length === 1 && e.args[0]!.kind !== 'list' && isStepFunction(e.fn)
 /** An item of a joined list: bracketed when it is itself a join, so the grouping stays readable. */
-const part = (item: Expression) => (isAtom(item) || (item.kind === 'call' && item.fn === 'trim') ? describeSource(item) : `(${describeSource(item)})`)
+const part = (item: Expression) => (isAtom(item) || isStep(item) ? describeSource(item) : `(${describeSource(item)})`)
 
 /** One source in words. */
 export function describeSource(source: Expression | Argument): string {
@@ -30,8 +34,13 @@ export function describeSource(source: Expression | Argument): string {
     case 'list': return source.items.map(part).join(' + ')
     case 'call': {
       const [first, second] = source.args
-      if (source.fn === 'trim' && first && first.kind !== 'list') {
-        return isAtom(first) ? `${describeSource(first)} (trimmed)` : `(${describeSource(first)}) trimmed`
+      // Steps on one value, in the order they run: "legalFirstName (trimmed, first character, uppercase)".
+      if (isStep(source)) {
+        const steps: string[] = []
+        let value: Expression | Argument = source
+        while (isStep(value)) { steps.unshift((value as Call).fn); value = (value as Call).args[0] as Expression }
+        const words = steps.map((fn) => operationWords(fn).summary).join(', ')
+        return isAtom(value as Expression) ? `${describeSource(value)} (${words})` : `(${describeSource(value)}) ${words}`
       }
       if (source.fn === 'join' && first?.kind === 'list') {
         const parts = first.items.map(part)

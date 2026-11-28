@@ -12,8 +12,8 @@ import { transformSupport } from '../app/dev/designer/support'
 
 const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => d.id === r.id && d.version === r.version) ?? null
 const NESTED = { nested: true, resolve }
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
-const nested = (...path: string[]): Piece => ({ kind: 'nested', path, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
+const nested = (...path: string[]): Piece => ({ kind: 'nested', path, steps: [] })
 const read = (p: string) => readFileSync(join(import.meta.dirname, '..', p), 'utf8')
 const lines = (draft: DraftProperty[]) => {
   const review = reviewDraft(fromDraft(draft), APPLICANT, APPLICANT, 'Applicant · v1', transformSupport(APPLICANT, APPLICANT, orbitTransformV3, resolve))
@@ -41,7 +41,7 @@ describe('The lines are the draft’s own dependencies', () => {
 
   it('draws nothing for what isn’t mapped, a value with no source, or a condition always met', () => {
     expect(lines([
-      { name: 'firstName', piece: { kind: 'text', value: 'Ada', trim: false } },
+      { name: 'firstName', piece: { kind: 'text', value: 'Ada', steps: [] } },
       { name: 'contact', piece: { kind: 'construct', presence: { when: 'always' }, properties: [] } },
       { name: 'home', piece: { kind: 'copy', from: null } },
     ])).toEqual([])

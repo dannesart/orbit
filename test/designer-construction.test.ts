@@ -17,8 +17,8 @@ import { transformSupport } from '../app/dev/designer/support'
 const resolve = (r: { id: string; version: number }) => DEFINITIONS.find((d) => d.id === r.id && d.version === r.version) ?? null
 const NESTED = { nested: true, resolve }
 const example = PINS.find((p) => p.key === 'applicant')!.example!
-const field = (name: string): Piece => ({ kind: 'field', name, trim: false })
-const nested = (...path: string[]): Piece => ({ kind: 'nested', path, trim: false })
+const field = (name: string): Piece => ({ kind: 'field', name, steps: [] })
+const nested = (...path: string[]): Piece => ({ kind: 'nested', path, steps: [] })
 const construct = (presence: { when: 'always' } | { when: 'present'; source: string[] }, properties: DraftProperty[]): Piece => ({ kind: 'construct', presence, properties })
 // Applicant to Applicant, built property by property.
 const DRAFT: DraftProperty[] = [

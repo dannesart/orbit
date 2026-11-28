@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // One value in the parts editor: a field, some text, a group of parts in order, or (for trees the
-// parts view can't show exactly) the recursive SourceEditor. Every change emits a new Piece; the
+// parts view can't show exactly) the recursive SourceEditor. What it starts as comes first, then the
+// operations applied to it, in order (OperationSteps), with a quiet Adjust to add one. Every change emits a new Piece; the
 // page turns Pieces back into the exact expression tree (parts.ts). Example values come from the
 // preview (preview.ts), which never runs anything.
 import type { DefinitionVersion, FieldType } from '#shared/features/definitions'
 import { type Path, formatSource } from '#shared/features/mappings'
 import { definitionLabel } from '../features/experiment'
 import SourceEditor from '../features/SourceEditor.vue'
+import OperationSteps from './OperationSteps.vue'
 import ShownText from './ShownText.vue'
 import ValuePicker from './ValuePicker.vue'
-import { type Piece, fromPiece, insertAt, move, ownIssues, partPaths, removeAt, replaceAt, replaceValue, representable, toPiece } from './parts'
+import { type Piece, type Steps, fromPiece, hasSteps, insertAt, move, ownIssues, partPaths, removeAt, replaceAt, replaceValue, representable, toPiece } from './parts'
 import { type Example, friendlyIssue, previewSource, visibleSegments, whitespaceNote } from './preview'
 import { FLAT, READING, type ReviewIssue, featureOf } from './reading'
 import { describeSource } from './summary'
@@ -34,22 +36,21 @@ const update = (piece: Piece) => emit('update:piece', piece)
 const root = ref<HTMLElement>()
 const focus = (selector: string) => nextTick(() => root.value?.querySelector<HTMLElement>(selector)?.focus())
 
-// What this value makes from the example, and, when spaces are removed, what it was before.
+// What this value starts as from the example, before any step (each step shows what it makes).
 // Read as the Transform version the step invokes reads (flat, or nested too).
 const reading = inject(READING, ref(FLAT))
-const result = computed(() => previewSource(fromPiece(props.piece), props.input, props.example, reading.value))
-const before = computed(() => ('trim' in props.piece && props.piece.trim ? previewSource(fromPiece({ ...props.piece, trim: false }), props.input, props.example, reading.value) : null))
+const start = computed(() => previewSource(fromPiece(hasSteps(props.piece) ? { ...props.piece, steps: [] } : props.piece), props.input, props.example, reading.value))
 const own = computed(() => ownIssues(props.piece, props.path, props.issues).map((i) => friendlyIssue(i, featureOf(reading.value))))
 const inputLabel = computed(() => definitionLabel(props.input))
 
-// Changing which value this is (keeps "Remove spaces").
+// Changing which value this is (keeps its steps).
 const changing = ref(false)
 function change(next: Piece) {
   changing.value = false
   update(replaceValue(props.piece, next))
   focus(':scope > div > [data-main]')
 }
-const setTrim = (trim: boolean) => 'trim' in props.piece && update({ ...props.piece, trim })
+const setSteps = (steps: Steps) => hasSteps(props.piece) && update({ ...props.piece, steps })
 
 // Text: whitespace is invisible in a text box, so a space is shown as a token until edited.
 const editingText = ref(false)
@@ -81,7 +82,8 @@ function remove(i: number) {
   focus(parts.value.length > 1 ? `:scope > ol > [data-part="${Math.min(i, parts.value.length - 2)}"] [data-action="remove"]` : ':scope > div > [data-action="add"]')
 }
 const setSeparator = (separator: string) => props.piece.kind === 'combine' && update({ ...props.piece, separator })
-const stacked = (part: Piece) => part.kind === 'combine' || part.kind === 'advanced'
+// A part with steps is stacked too: its controls go on a line of their own, so its steps get the full width.
+const stacked = (part: Piece) => part.kind === 'combine' || part.kind === 'advanced' || (hasSteps(part) && part.steps.length > 0)
 
 const icon = 'flex size-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:opacity-30 disabled:hover:bg-transparent'
 const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 shadow-xs outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-100'
@@ -190,7 +192,7 @@ const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-
               <div class="flex shrink-0 items-center gap-2" :class="stacked(part) ? 'w-full' : 'mt-0.5'">
                 <span class="flex size-6 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600" aria-hidden="true">{{ i + 1 }}</span>
                 <template v-if="stacked(part)">
-                  <span class="mr-auto text-xs text-slate-500">{{ part.kind === 'combine' ? 'Group' : 'Advanced' }}</span>
+                  <span class="mr-auto text-xs text-slate-500">{{ part.kind === 'combine' ? 'Group' : part.kind === 'advanced' ? 'Advanced' : 'Value' }}</span>
                   <button type="button" data-action="up" :class="icon" :disabled="i === 0" :aria-label="`Move part ${i + 1} up`" title="Move up" @click="shift(i, -1)">↑</button>
                   <button type="button" data-action="down" :class="icon" :disabled="i === parts.length - 1" :aria-label="`Move part ${i + 1} down`" title="Move down" @click="shift(i, 1)">↓</button>
                   <button type="button" data-action="remove" :class="icon" :aria-label="`Remove part ${i + 1}`" title="Remove" @click="remove(i)">✕</button>
@@ -252,27 +254,32 @@ const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-
           {{ representable(piece.expression) ? 'Edited as an expression.' : 'The parts view can’t show this exactly, so it’s edited as an expression. Nothing about it has been changed.' }}
         </p>
         <p class="mt-1 text-sm text-slate-800">{{ describeSource(piece.expression) }}</p>
-        <SourceEditor class="mt-3" :model-value="piece.expression" :fields="input.fields" :label="label" @update:model-value="update({ kind: 'advanced', expression: $event })" />
-        <p class="mt-2 overflow-x-auto font-mono text-xs whitespace-nowrap text-slate-500">{{ formatSource(piece.expression) }}</p>
+        <SourceEditor class="mt-3" :model-value="piece.expression" :fields="input.fields" :functions="featureOf(reading).functions" :label="label" @update:model-value="update({ kind: 'advanced', expression: $event })" />
+        <p class="mt-2 font-mono text-xs break-words text-slate-500 [overflow-wrap:anywhere]" data-exact-source>{{ formatSource(piece.expression) }}</p>
         <button v-if="representable(piece.expression)" type="button" class="link mt-2 text-sm" @click="update(toPiece(piece.expression))">Show as parts</button>
       </div>
     </template>
 
-    <!-- What it makes from the example -->
-    <div v-if="'value' in result && piece.kind !== 'text' && piece.kind !== 'literal'" class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+    <!-- What it is from the example, before any step -->
+    <div v-if="'value' in start && piece.kind !== 'text' && piece.kind !== 'literal'" class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500" data-piece-example>
       <span>{{ piece.kind === 'combine' ? (top ? 'Makes' : 'This group makes') : 'Example' }}</span>
-      <template v-if="before && 'value' in before && before.value !== result.value">
-        <ShownText :value="before.value" struck />
-        <span aria-hidden="true">→</span>
-        <span class="sr-only">becomes</span>
-      </template>
-      <ShownText :value="result.value" />
+      <ShownText :value="start.value" />
     </div>
 
-    <label v-if="'trim' in piece && (piece.kind !== 'text' || piece.trim)" class="mt-1.5 flex w-fit items-center gap-2 text-sm text-slate-700">
-      <input type="checkbox" class="size-4 rounded border-slate-300 accent-accent-600" :checked="piece.trim" @change="setTrim(($event.target as HTMLInputElement).checked)">
-      Remove spaces from both ends{{ piece.kind === 'combine' ? (top ? ' of the result' : ' of this group') : '' }}
-    </label>
+    <!-- Then what's done to it, in order, and Adjust (not for fixed text, unless it already has steps) -->
+    <OperationSteps
+      v-if="hasSteps(piece)"
+      :piece="piece"
+      :path="path"
+      :issues="issues"
+      :input="input"
+      :example="example"
+      :label="label"
+      :scope="piece.kind === 'combine' ? (top ? 'result' : 'group') : 'value'"
+      :need="need"
+      :offer="piece.kind !== 'text'"
+      @update:steps="setSteps"
+    />
 
     <ul v-if="own.length" class="mt-1.5 flex flex-col gap-0.5 text-sm text-red-700">
       <li v-for="p in own" :key="p">{{ p }}</li>

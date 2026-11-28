@@ -39,7 +39,7 @@ function personSummary(config: Configuration): TransformDraft {
       { name: 'fullName', piece: piece(joined([trim(prop('firstName')), text(' '), prop('lastName')], '')) },
       { name: 'displayName', piece: piece(joined([prop('lastName'), text(', '), trim(prop('firstName'))], '')) },
       // The expression model has no "first letter" function: initials can only be fixed text.
-      { name: 'initials', piece: { kind: 'text', value: 'AL', trim: false } },
+      { name: 'initials', piece: { kind: 'text', value: 'AL', steps: [] } },
       { name: 'active', piece: { kind: 'literal', value: true } },
     ],
   }
@@ -59,7 +59,7 @@ describe('Applying: exactly the versions that changed, and nothing when nothing 
   })
 
   it('uses an existing Definition version as it is, with a Mapping of its own', () => {
-    expect(catalogue().map((d) => `${d.id}@${d.version}`)).toEqual(['person-name@1', 'person-name@2', 'person-name-copy@1', 'full-name@1', 'address@1', 'applicant@1', 'address@2', 'emergency-contact@1', 'employment@1', 'job-candidate@1', 'employee@1', 'candidate-contact@1'])
+    expect(catalogue().map((d) => `${d.id}@${d.version}`)).toEqual(['person-name@1', 'person-name@2', 'person-name-copy@1', 'full-name@1', 'address@1', 'applicant@1', 'address@2', 'emergency-contact@1', 'employment@1', 'job-candidate@1', 'employee@1', 'candidate-contact@1', 'directory-account@1'])
     const config = initialConfiguration()
     const draft: TransformDraft = {
       ...draftFrom(config),
@@ -67,7 +67,7 @@ describe('Applying: exactly the versions that changed, and nothing when nothing 
       properties: [
         { name: 'firstName', piece: piece(trim(prop('firstName'))) },
         { name: 'lastName', piece: piece(prop('lastName')) },
-        { name: 'email', piece: { kind: 'text', value: 'ada@example.com', trim: false } },
+        { name: 'email', piece: { kind: 'text', value: 'ada@example.com', steps: [] } },
       ],
     }
     const target = outputOf(config, draft, scopeOf(config, WORKSPACE))
@@ -228,7 +228,7 @@ describe('Apply refuses what the boundary would refuse; the boundary still decid
   const start = initialConfiguration()
   const draft = personSummary(start)
   const broken = { ...draft, properties: draft.properties.map((p) => (p.name === 'initials' ? { ...p, piece: piece(prop('middleName')) } : p)) }
-  const wrongType = { ...draft, properties: draft.properties.map((p) => (p.name === 'active' ? { ...p, piece: { kind: 'text', value: 'yes', trim: false } as Piece } : p)) }
+  const wrongType = { ...draft, properties: draft.properties.map((p) => (p.name === 'active' ? { ...p, piece: { kind: 'text', value: 'yes', steps: [] } as Piece } : p)) }
   const extra = { ...draft, properties: [...draft.properties, { name: 'nickname', piece: piece(prop('firstName')) }] }
   /** A Mapping version that skipped Apply (a test fixture only: nothing in the Designer can make one). */
   const forced = (d: TransformDraft): Configuration => {

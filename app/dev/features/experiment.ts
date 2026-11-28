@@ -10,7 +10,7 @@ import {
   type AnyMappingIssue, type ArgumentType, type Expression, type Mapping, type MappingIssue, type MappingProblemLocation, type MappingProperty, type Path, checkMapping,
 } from '#shared/features/mappings'
 import {
-  type Catalog, type FeatureRef, type InvocationResult, type MappingFeature, type Outcome, type PassThroughFeature, invoke, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3, transformVersionsWith,
+  type Catalog, type FeatureRef, type InvocationResult, type MappingFeature, type Outcome, type PassThroughFeature, invoke, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3, orbitTransformV4, transformVersionsWith,
 } from '#shared/features/features'
 import { ADDRESS_V1, REALISTIC_DEFINITIONS } from './realistic'
 
@@ -105,11 +105,13 @@ export const CONSOLES: readonly { feature: PassThroughFeature; label: string }[]
 /**
  * The Transform versions a step may invoke here: those the Designer can review a draft for (its
  * review and preview follow the chosen version's reading, with v2's rules for absence), each by
- * its exact version. v3 is provisional: still being built on this branch.
+ * its exact version. v3 and v4 are provisional: still being built on this branch. Offering v4 here
+ * changes no step: a step's version changes only when someone chooses another.
  */
 export const TRANSFORMS: readonly { feature: MappingFeature; label: string }[] = [
   { feature: orbitTransformV2, label: 'Orbit.Transform v2' },
   { feature: orbitTransformV3, label: 'Orbit.Transform v3 (provisional)' },
+  { feature: orbitTransformV4, label: 'Orbit.Transform v4 (provisional)' },
 ]
 
 /** A Feature version as one key ("orbit.console@1"): identity and version, never a "current" alias. */

@@ -106,8 +106,10 @@ describe('Experimental workflows (workflows.ts)', async () => {
     expect(workflowOf('nonsense')).toBe(SIMPLE)
   })
 
-  it('offers Candidate to Employee, contact extraction and Console observation, each with Records of its Mapping’s input', () => {
-    expect(WORKFLOWS.map((w) => w.id)).toEqual(['simple', 'candidate-to-employee', 'candidate-contact', 'observe-candidate'])
+  it('offers Candidate to Employee, contact extraction, Console observation and a directory account, each with Records of its Mapping’s input', () => {
+    expect(WORKFLOWS.map((w) => w.id)).toEqual(['simple', 'candidate-to-employee', 'candidate-contact', 'observe-candidate', 'candidate-account'])
+    // Only the directory account pins Transform v4; the others keep exactly the version they pinned.
+    expect(WORKFLOWS.map((w) => w.features.transform)).toEqual(['orbit.transform@2', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@4'])
     for (const w of WORKFLOWS) {
       expect(w.records, w.id).toContain(w.record)
       for (const id of w.records) expect(RECORDS.some((r) => r.id === id), `${w.id}: ${id}`).toBe(true)
@@ -150,7 +152,7 @@ describe('Realistic samples in the Definitions place (development only)', async 
     expect(addRealisticSamples('ws-samples')).toBe(false)
     const made = shelfOf('ws-samples').made
     expect(made.map((d) => [d.name, d.versions.map((v) => v.version)])).toEqual([
-      ['Address', [1, 2]], ['Emergency contact', [1]], ['Employment', [1]], ['Candidate', [1]], ['Employee', [1]], ['Candidate contact', [1]],
+      ['Address', [1, 2]], ['Emergency contact', [1]], ['Employment', [1]], ['Candidate', [1]], ['Employee', [1]], ['Candidate contact', [1]], ['Directory account', [1]],
     ])
     const { resolve } = catalogueOf('ws-samples')
     for (const d of made) {

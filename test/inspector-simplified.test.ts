@@ -97,7 +97,7 @@ describe('The output, each property once', () => {
 
   it('never presents an illustration as a result', async () => {
     // A field the input doesn't have: the draft is previewed as an illustration, and says so.
-    const wrong = { ...draft, properties: [{ ...draft.properties[0]!, piece: { kind: 'field' as const, name: 'middleName', trim: false } }] }
+    const wrong = { ...draft, properties: [{ ...draft.properties[0]!, piece: { kind: 'field' as const, name: 'middleName', steps: [] } }] }
     const { transformView } = await import('../app/dev/designer/view')
     expect(transformView(config, wrong, v2, record).output.kind).toBe('illustration')
     const html = await renderSurface('inspector', config, wrong, v2, record)

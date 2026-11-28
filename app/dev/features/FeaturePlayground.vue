@@ -4,7 +4,7 @@
 // fixtures. Nothing is fetched, saved or logged.
 import { type Data, sameData } from '#shared/features/definitions'
 import { type Mapping, type MappingProperty, formatSource, reviseMapping } from '#shared/features/mappings'
-import { orbitConsole } from '#shared/features/features'
+import { orbitConsole, orbitTransformV2 } from '#shared/features/features'
 import {
   A1, B1, CONSOLES, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, PINS, RECORD_ID, WORKSPACE, type Step,
   definitionLabel, featureKey, mappingHints, parseRecordData, runExperiment, shapeOf,
@@ -166,7 +166,7 @@ const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-
               <button type="button" class="link ml-auto text-sm" :aria-label="`Remove property ${property.name || i + 1}`" @click="removeProperty(i)">Remove</button>
             </div>
             <div class="mt-3">
-              <SourceEditor :model-value="property.source" :fields="A1.fields" :label="property.name || `Property ${i + 1}`" @update:model-value="setSource(i, $event)" />
+              <SourceEditor :model-value="property.source" :fields="A1.fields" :functions="orbitTransformV2.functions" :label="property.name || `Property ${i + 1}`" @update:model-value="setSource(i, $event)" />
             </div>
             <p class="mt-3 overflow-x-auto font-mono text-xs whitespace-nowrap text-slate-500">{{ property.name || '?' }} = {{ formatSource(property.source) }}</p>
             <ul v-if="hints.rows[i]?.issues.length" class="mt-2 list-disc pl-5 text-sm text-red-700">
