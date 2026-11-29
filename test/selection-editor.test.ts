@@ -106,6 +106,9 @@ describe('The inspector edits exactly the selection', () => {
   it('compensation: employment as a quiet breadcrumb, compensation the title, its properties as rows', async () => {
     const html = await inspector(['employment', 'compensation'])
     expect(attrs(html, 'data-crumb')).toEqual(['employment'])
+    // Back goes up to the object it's directly inside
+    expect(attrs(html, 'data-inspector-back')).toEqual(['employment'])
+    expect(html).toContain('aria-label="Back to employment"')
     expect(bare(html)).toMatch(/data-inspector-title>compensation<\/h2>/)
     expect(attrs(html, 'data-construction-row')).toEqual([
       'employment › compensation › annualGrossSalaryAmount', 'employment › compensation › currencyCode',
@@ -120,6 +123,8 @@ describe('The inspector edits exactly the selection', () => {
   it('employment: the whole object is no longer edited at once', async () => {
     const html = await inspector(['employment'])
     expect(attrs(html, 'data-crumb')).toEqual([])
+    // A top-level property has nowhere up to go
+    expect(attrs(html, 'data-inspector-back')).toEqual([])
     expect(attrs(html, 'data-construction')).toEqual(['employment'])
     expect(attrs(html, 'data-construction-row')).toHaveLength(10)
     // Its own presence stays here: built when offer is present.
@@ -129,6 +134,8 @@ describe('The inspector edits exactly the selection', () => {
   it('currencyCode: that exact value’s editor, not the object around it', async () => {
     const html = await inspector(['employment', 'compensation', 'currencyCode'])
     expect(attrs(html, 'data-crumb')).toEqual(['employment', 'employment › compensation'])
+    // Back is the immediate parent, not the outermost object
+    expect(attrs(html, 'data-inspector-back')).toEqual(['employment › compensation'])
     expect(bare(html)).toMatch(/data-inspector-title>currencyCode<\/h2>/)
     expect(html).toMatch(/data-property-editor="employment › compensation › currencyCode"/)
     expect(html).not.toMatch(/data-construction[=\s>]|data-construction-row/)

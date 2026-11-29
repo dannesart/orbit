@@ -3,7 +3,8 @@
 // trees, so the input and the output stay where they are while it's edited. The Output tree is for
 // finding a place; this is for editing exactly that one, at any depth: the objects it's inside as a
 // quiet breadcrumb (each selects that object), its own name as the title, then its editor
-// (PropertyEditor), whose object properties are rows that select them in turn. The same width at
+// (PropertyEditor), whose object properties are rows that select them in turn. Inside an object, a
+// back arrow goes up to that object (the parent, not where you came from). The same width at
 // any depth: nothing is indented for the objects around it. The draft is the Designer's, so opening,
 // closing or moving between places never changes it. Where it floats is the Studio's choice.
 import type { DefinitionRef, DefinitionVersion, PropertyPath } from '#shared/features/definitions'
@@ -32,11 +33,23 @@ const typeWords: Record<string, string> = { string: 'Text', number: 'Number', bo
 /** The objects the place is inside, outermost first, each by its own path. */
 const crumbs = computed(() => props.node.path.slice(0, -1).map((name, i) => ({ name, path: props.node.path.slice(0, i + 1) })))
 const where = computed(() => props.node.path.join(' › '))
+/** The object the place is directly inside: where the back arrow goes. None at the top level. */
+const parent = computed(() => crumbs.value.at(-1) ?? null)
+const backButton = ref<HTMLButtonElement>()
+/** Up to the parent. The arrow keeps focus while there's further up to go, so it can be pressed again. */
+function back() {
+  if (!parent.value) return
+  emit('select', parent.value.path)
+  nextTick(() => nextTick(() => backButton.value?.focus({ preventScroll: true })))
+}
 </script>
 
 <template>
   <aside id="studio-inspector" :aria-label="`${where}: how it’s made`" class="flex min-w-0 flex-col overflow-hidden bg-white" data-studio-inspector @keydown.escape.stop="emit('close')">
     <header class="flex items-start gap-3 border-b border-slate-100 px-5 py-4">
+      <button v-if="parent" ref="backButton" type="button" class="-ml-2 grid size-8 shrink-0 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" :aria-label="`Back to ${parent.name}`" :title="`Back to ${parent.name}`" :data-inspector-back="parent.path.join(' › ')" @click="back">
+        <DesignerIcon name="back" class="size-4" />
+      </button>
       <div class="min-w-0 flex-1">
         <!-- Where it is: the objects it's inside, each one selectable -->
         <nav v-if="crumbs.length" aria-label="Where it is" class="mb-1">
