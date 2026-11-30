@@ -2,7 +2,7 @@
 // Designer page renders the inspector and Mapping Studio from exactly this, and
 // wires every Apply button to applyDraft, so tests can derive the same state and render the same
 // surfaces. Pure: nothing here holds state, and nothing runs a Feature.
-import { type ApplyAssessment, type ApplyContext, type Configuration, type TransformDraft, applyConfiguration, assessApply, contractIn, findMapping, scopeOf, structureProblems } from './config'
+import { type ApplyAssessment, type ApplyContext, type Configuration, type TransformDraft, appliedOf, applyConfiguration, assessApply, contractIn, scopeOf, structureProblems } from './config'
 import { fromDraft } from './parts'
 import { type Example, type OutputPreview, exampleFrom, previewOutput, unresolvedPreview } from './preview'
 import { type Reading, readingOf } from './reading'
@@ -37,9 +37,13 @@ export function transformView(config: Configuration, draft: TransformDraft, step
   // contract on either side makes the preview an illustration, never checked against anything.
   const example: Example = from.kind === 'unresolved'
     ? { problem: 'The input Definition version can’t be found here, so there’s no example to preview with.', details: [] }
-    : exampleFrom(recordText, input, resolve, recordName)
-  const output = from.kind === 'unresolved' || target.kind === 'unresolved'
-    ? unresolvedPreview(properties, from.kind === 'unresolved' ? null : input, example, reading)
+    : from.kind === 'none'
+      ? { problem: 'Nothing known reaches the Transform yet, so there’s no example to preview with.', details: [] }
+      : exampleFrom(recordText, input, resolve, recordName)
+  // Nothing is checked against a contract that's unresolved or not chosen: the preview is only an illustration then.
+  const unknown = (k: string) => k === 'unresolved' || k === 'none'
+  const output = unknown(from.kind) || unknown(target.kind)
+    ? unresolvedPreview(properties, unknown(from.kind) ? null : input, example, reading)
     : previewOutput(properties, input, target.definition, example, reading)
   return {
     assessment, target, input, review, plan, reading, example, output,
@@ -63,9 +67,11 @@ export function applyDraft(config: Configuration, draft: TransformDraft, step: A
  * The applied Mapping, previewed the same way with the same Record A (Mapping Studio's Preview shows
  * it beside the draft's). A preview, never a run: runs are what made the evidence.
  */
-export function appliedPreview(config: Configuration, step: ApplyContext, recordText: string, recordName?: string): AppliedPreview {
+export function appliedPreview(config: Configuration, step: ApplyContext, recordText: string, recordName?: string): AppliedPreview | null {
   const scope = scopeOf(config, step.workspaceId)
-  const mapping = findMapping(config, config.mapping)!
+  // Nothing applied (an unconfigured Transform): nothing to preview beside the draft.
+  const mapping = appliedOf(config)
+  if (!mapping) return null
   // The applied versions, as this workspace resolves them; never stand-ins for what it can't.
   const from = contractIn(mapping.from, scope)
   const to = contractIn(mapping.to, scope)

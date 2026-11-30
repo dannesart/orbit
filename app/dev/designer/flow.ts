@@ -67,7 +67,8 @@ export interface Contracts {
   readonly record: DefinitionRef
   /** The chosen Record's name, for words; Record A's unless given. */
   readonly recordName?: string
-  readonly transform: { readonly reads: DefinitionRef; readonly makes: DefinitionRef }
+  /** The applied Mapping's contracts; null while the Transform isn't configured (Mission #55B): nothing it reads or makes is known. */
+  readonly transform: { readonly reads: DefinitionRef; readonly makes: DefinitionRef } | null
   /**
    * Exactly the version named, as a run in the step's workspace resolves it (config.ts scopeOf: the
    * boundary's own resolver), or null: a version that doesn't exist, or isn't this workspace's to use,
@@ -84,10 +85,12 @@ export interface Contracts {
 /**
  * What each step hands on, where that's known: Record A its Definition, Transform its Mapping's
  * output, a Console whatever reaches it along the path. A Console off the path receives nothing,
- * so what it would hand on isn't known (and nothing is judged by it).
+ * so what it would hand on isn't known (and nothing is judged by it). Nor is an unconfigured
+ * Transform's: nothing is applied, so what it makes isn't known, and nothing is made up.
  */
 export function handsOn(connections: readonly Connection[], contracts: Contracts): Map<StepId, DefinitionRef> {
-  const known = new Map<StepId, DefinitionRef>([['record', contracts.record], ['transform', contracts.transform.makes]])
+  const known = new Map<StepId, DefinitionRef>([['record', contracts.record]])
+  if (contracts.transform) known.set('transform', contracts.transform.makes)
   const path = pathOf(connections)
   for (const [i, step] of path.entries()) if (i > 0 && isConsole(step)) known.set(step, known.get(path[i - 1]!)!)
   return known
@@ -113,8 +116,9 @@ function contractProblem(target: FeatureStep, ref: DefinitionRef, contracts: Con
   return { reason: `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}: ${what}.` }
 }
 
-/** Transform reads exactly its applied Mapping's input Definition version. */
+/** Transform reads exactly its applied Mapping's input Definition version (nothing to compare while it has none). */
 function readsProblem(ref: DefinitionRef, contracts: Contracts): string | null {
+  if (!contracts.transform) return null
   const reads = contracts.transform.reads
   if (sameDefinition(reads, ref)) return null
   // A look-alike is recognised only among versions this workspace may see.
@@ -135,8 +139,11 @@ export type ConnectionStatus =
    * refuses it, or (`unresolved`) the version it names can't be resolved in the step's workspace.
    */
   | { readonly kind: 'incompatible'; readonly reason: string; readonly receives: DefinitionRef; readonly unresolved?: true }
-  /** What arrives isn't known yet, so nothing is judged (`reason`). */
-  | { readonly kind: 'pending'; readonly reason: string }
+  /**
+   * Not judged yet (`reason`): what arrives isn't known, or (`notConfigured`) the Transform it arrives
+   * at, or comes from, has no applied Mapping, so what it reads or makes isn't decided.
+   */
+  | { readonly kind: 'pending'; readonly reason: string; readonly notConfigured?: true }
 
 /**
  * Every connection's status, from the whole graph as it is now (what each step hands on: handsOn),
@@ -149,11 +156,16 @@ export function connectionStatuses(connections: readonly Connection[], contracts
     if (c.target === 'record') continue // never made (checkConnection), and nothing would arrive there
     const ref = known.get(c.source)
     if (!ref) {
-      statuses.set(connectionKey(c), { kind: 'pending', reason: `Nothing reaches ${subject(c.source, contracts).replace(/^This/, 'this')} yet, so what it hands on isn’t known.` })
+      statuses.set(connectionKey(c), c.source === 'transform' && !contracts.transform
+        ? { kind: 'pending', notConfigured: true, reason: 'Transform isn’t configured yet, so what it hands on isn’t known.' }
+        : { kind: 'pending', reason: `Nothing reaches ${subject(c.source, contracts).replace(/^This/, 'this')} yet, so what it hands on isn’t known.` })
       continue
     }
+    // What's known is still judged: a version that doesn't resolve, or one the pinned version can't take at all.
     const problem = contractProblem(c.target, ref, contracts)
-    statuses.set(connectionKey(c), problem ? { kind: 'incompatible', ...problem, receives: ref } : { kind: 'compatible' })
+    if (problem) statuses.set(connectionKey(c), { kind: 'incompatible', ...problem, receives: ref })
+    else if (c.target === 'transform' && !contracts.transform) statuses.set(connectionKey(c), { kind: 'pending', notConfigured: true, reason: 'Transform isn’t configured yet, so what it reads isn’t decided.' })
+    else statuses.set(connectionKey(c), { kind: 'compatible' })
   }
   return statuses
 }
@@ -223,7 +235,7 @@ export interface FlowRun {
 export function runFlow(
   catalog: Catalog,
   connections: readonly Connection[],
-  options: { features: StepFeatures; mapping: FeatureRef; workspaceId: string; record?: string },
+  options: { features: StepFeatures; mapping: FeatureRef | null; workspaceId: string; record?: string },
 ): FlowRun {
   const path = Object.freeze(pathOf(connections))
   const steps: Partial<Record<FeatureStep, InvocationResult>> = {}

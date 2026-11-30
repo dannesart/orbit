@@ -31,10 +31,11 @@ export async function renderSurface(surface: SurfaceName, config: Configuration,
   }
   // What arrives at the Transform: unless a test says otherwise, exactly what the applied Mapping reads, from Console · Step 1.
   const { configureFor, inputContracts } = await import('../app/dev/designer/contextual')
-  const { findMapping } = await import('../app/dev/designer/config')
-  const arrivingRef = findMapping(config, config.mapping)!.from
-  const contracts = inputContracts({ connected: true, ref: arrivingRef }, config, draft)
-  const offer = contracts.incomingFitsDraft ? null : configureFor(config, draft, arrivingRef, step)
+  const { appliedOf } = await import('../app/dev/designer/config')
+  // Nothing applied (an unconfigured Transform): unless a test says otherwise, nothing known arrives.
+  const arrivingRef = appliedOf(config)?.from ?? null
+  const contracts = inputContracts({ connected: !!arrivingRef, ref: arrivingRef }, config, draft)
+  const offer = !arrivingRef || contracts.incomingFitsDraft ? null : configureFor(config, draft, arrivingRef, step)
   const { scopeOf } = await import('../app/dev/designer/config')
   const arrival = { contracts, from: 'Console · Step 1', configure: offer && (offer.ok ? { ok: true, label: offer.label } : { ok: false, label: offer.label, reason: offer.reason }), label: scopeOf(config, step.workspaceId).label }
   const [component, props] = surface === 'inspector'

@@ -27,7 +27,7 @@ const props = defineProps<{
   input: DefinitionVersion
   /** What the draft reads, in words, as the authority resolved it (never looked up here). */
   inputLabel: string
-  applied: AppliedPreview
+  applied: AppliedPreview | null
   step: Step
   stale: boolean
   runNumber: number
@@ -59,13 +59,14 @@ function previewed(properties: readonly MappingProperty[], preview: OutputPrevie
   return { data, notes, fits, kind: preview.kind, refused: preview.refused, unresolved: preview.unresolved === true, fields: target.fields as readonly Field[], label: targetLabel }
 }
 const draftView = computed(() => previewed(fromDraft(props.draft.properties), props.output, props.target.definition, props.target.label))
-const appliedView = computed(() => previewed(props.applied.properties, props.applied.preview, props.applied.target, props.applied.label))
-const shown = computed(() => (view.value === 'applied' ? appliedView.value : draftView.value))
-const shownExample = computed(() => (view.value === 'applied' ? props.applied.example : props.example))
-const same = computed(() => JSON.stringify(draftView.value.data) === JSON.stringify(appliedView.value.data) && props.target.label === props.applied.label)
+// Nothing applied (an unconfigured Transform): only the draft, and runs, are there to look at.
+const appliedView = computed(() => (props.applied ? previewed(props.applied.properties, props.applied.preview, props.applied.target, props.applied.label) : null))
+const shown = computed(() => (view.value === 'applied' && appliedView.value ? appliedView.value : draftView.value))
+const shownExample = computed(() => (view.value === 'applied' && props.applied ? props.applied.example : props.example))
+const same = computed(() => !!props.applied && !!appliedView.value && JSON.stringify(draftView.value.data) === JSON.stringify(appliedView.value.data) && props.target.label === props.applied.label)
 const VIEWS = computed(() => [
   { key: 'draft' as const, words: 'Draft' },
-  { key: 'applied' as const, words: `Applied · v${props.applied.version}` },
+  ...(props.applied ? [{ key: 'applied' as const, words: `Applied · v${props.applied.version}` }] : []),
   { key: 'run' as const, words: props.runNumber ? `Run ${props.runNumber}` : 'Runs' },
 ])
 const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
@@ -78,11 +79,11 @@ const segment = 'rounded-full px-3 py-1 text-xs font-medium transition focus-vis
     <section :class="panel" aria-labelledby="example-heading" data-studio-example>
       <div class="mb-3 flex items-baseline gap-2">
         <h2 id="example-heading" class="text-sm font-semibold text-slate-900">Example input</h2>
-        <span class="truncate text-xs text-slate-500">{{ recordName }}’s data · {{ view === 'applied' ? label(applied.input) : inputLabel }}</span>
+        <span class="truncate text-xs text-slate-500">{{ recordName }}’s data · {{ view === 'applied' && applied ? label(applied.input) : inputLabel }}</span>
       </div>
       <p v-if="'problem' in shownExample" class="text-sm text-amber-800">{{ shownExample.problem }} <span v-if="shownExample.details.length" class="block text-xs">{{ shownExample.details.join(' ') }}</span></p>
       <template v-else>
-        <ObservedTree :data="shownExample.data as Record<string, unknown>" :fields="(view === 'applied' ? applied.input : input).fields" :resolve="reading.resolve" :label="versionWords" />
+        <ObservedTree :data="shownExample.data as Record<string, unknown>" :fields="(view === 'applied' && applied ? applied.input : input).fields" :resolve="reading.resolve" :label="versionWords" />
         <details class="mt-3 text-xs text-slate-500">
           <summary class="cursor-pointer">JSON</summary>
           <pre class="mt-1 overflow-x-auto rounded-xl bg-slate-50 p-3 font-mono text-slate-700">{{ JSON.stringify(shownExample.data, null, 2) }}</pre>
@@ -103,7 +104,7 @@ const segment = 'rounded-full px-3 py-1 text-xs font-medium transition focus-vis
       <template v-if="view !== 'run'">
         <p class="mb-3 text-xs text-slate-500" data-preview-kind>
           <template v-if="view === 'draft'">This draft, previewed with the example. Nothing has run.</template>
-          <template v-else>Mapping v{{ applied.version }}, what runs use now, previewed with the same example. Nothing has run.<template v-if="same"> The draft makes the same.</template></template>
+          <template v-else>Mapping v{{ applied?.version }}, what runs use now, previewed with the same example. Nothing has run.<template v-if="same"> The draft makes the same.</template></template>
         </p>
         <template v-if="!('problem' in shownExample)">
           <ObservedTree :data="shown.data" :fields="shown.fields" :resolve="reading.resolve" :label="versionWords" />

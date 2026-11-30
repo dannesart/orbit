@@ -67,7 +67,8 @@ export function workAtRisk(session: Session, start: Setup, initial: Configuratio
     ...config.mappings.filter((m) => !initial.mappings.includes(m)).map((m) => `Mapping v${m.version} for ${labelOf(config, m.to)}`),
   ]
   if (versions.length) at.push(`Applied versions, which exist only in this session: ${versions.join(', ')}`)
-  else if (!sameDefinition(config.output, initial.output) || config.mapping.id !== initial.mapping.id || config.mapping.version !== initial.mapping.version) {
+  // Pointing at other versions than at the start (nothing applied is such a state too).
+  else if (JSON.stringify([config.output, config.mapping]) !== JSON.stringify([initial.output, initial.mapping])) {
     at.push('The Transform’s applied configuration')
   }
   if (session.unapplied) at.push('Changes to the Transform you haven’t applied')

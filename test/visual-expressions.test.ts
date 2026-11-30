@@ -86,7 +86,8 @@ describe('steps are an exact view of nested calls', () => {
     for (const w of WORKFLOWS) {
       const config = initialConfiguration([], w.mapping)
       const draft = draftFrom(config)
-      expect(fromDraft(draft.properties), w.id).toEqual(w.mapping.properties)
+      // Start from scratch has nothing applied: its draft makes nothing, and decides nothing (Mission #55B)
+      expect(fromDraft(draft.properties), w.id).toEqual(w.mapping?.properties ?? [])
       expect(planApply(config, draft, WORKSPACE).changes, w.id).toBe(false)
     }
   })

@@ -58,11 +58,20 @@ export interface LocalDraft {
 
 /** Everything the person is editing. Only Apply turns it into versions. */
 export interface TransformDraft {
-  /** The Definition version the Transform reads: Definition A · v1 unless another was chosen. */
-  readonly input?: DefinitionRef
-  readonly use: 'catalogue' | 'local'
-  /** The catalogue choice, kept while the local one is in use (and the other way round). */
-  readonly catalogue: DefinitionRef
+  /**
+   * The Definition version the Transform reads: Definition A · v1 unless another was chosen; null
+   * when none is yet (an unconfigured Transform's first draft, before anything known arrives).
+   */
+  readonly input?: DefinitionRef | null
+  /**
+   * Set while the input was taken from what arrives rather than decided (Mission #55B): such an input
+   * may follow what arrives until there's mapping work. Choosing an input clears it.
+   */
+  readonly inputDerived?: true
+  /** What it creates: an existing Definition or its own; null while nothing is chosen (an unconfigured Transform's first draft). */
+  readonly use: 'catalogue' | 'local' | null
+  /** The catalogue choice, kept while the local one is in use (and the other way round); null while none was ever chosen. */
+  readonly catalogue: DefinitionRef | null
   readonly local: LocalDraft
   readonly properties: readonly DraftProperty[]
   /**
@@ -83,24 +92,36 @@ export interface Offered {
   readonly source: 'workspace' | 'orbit'
 }
 
-/** What's applied, and every version ever applied (all immutable). */
+/**
+ * What's applied, and every version ever applied (all immutable). A Transform may have nothing
+ * applied yet (Mission #55B): `mapping` and `output` are then null, and `mappings` empty. That's a
+ * legitimate authoring state, not an error: nothing is made up to stand in for it.
+ */
 export interface Configuration {
   /** What else this session may use, fixed when the Designer opens (Experiment #7). */
   readonly offered?: readonly Offered[]
   readonly locals: readonly DefinitionVersion[]
   readonly mappings: readonly Mapping[]
-  readonly output: DefinitionRef
-  readonly mapping: FeatureRef
+  /** The applied output Definition version; null while nothing is applied. */
+  readonly output: DefinitionRef | null
+  /** The applied Mapping version; null while nothing is applied. */
+  readonly mapping: FeatureRef | null
 }
 
-/** How a Transform starts: the playground's own Mapping, or a workflow's (workflows.ts), applied, with its output. */
-export const initialConfiguration = (offered: readonly Offered[] = [], mapping: Mapping = INITIAL_MAPPING): Configuration => ({
+/**
+ * How a Transform starts: the playground's own Mapping, or a workflow's (workflows.ts), applied, with
+ * its output; or (null) not configured: nothing applied, no output, no Mapping.
+ */
+export const initialConfiguration = (offered: readonly Offered[] = [], mapping: Mapping | null = INITIAL_MAPPING): Configuration => ({
   ...(offered.length ? { offered } : {}),
   locals: [],
-  mappings: [mapping],
-  output: refOf(mapping.to),
-  mapping: { id: mapping.id, version: mapping.version },
+  mappings: mapping ? [mapping] : [],
+  output: mapping ? refOf(mapping.to) : null,
+  mapping: mapping ? { id: mapping.id, version: mapping.version } : null,
 })
+
+/** The applied Mapping version, or null when the Transform isn't configured yet. */
+export const appliedOf = (config: Configuration): Mapping | null => (config.mapping ? findMapping(config, config.mapping) : null)
 
 /**
  * Catalogue Definitions this workspace can use as an output: the playground's own samples and what
@@ -129,18 +150,25 @@ export function labelOf(config: Configuration, ref: DefinitionRef): string {
   return `${local?.name ?? 'This Transform’s output'} · v${ref.version}`
 }
 
-/** The applied configuration as a draft (what Discard returns to). */
+/**
+ * The applied configuration as a draft (what Discard returns to). Nothing applied: a draft that has
+ * chosen nothing (no input, no output) and makes nothing; a custom output starts empty.
+ */
 export function draftFrom(config: Configuration): TransformDraft {
   const latestLocal = config.locals.at(-1)
+  const mapping = appliedOf(config)
+  if (!mapping || !config.output) {
+    return { input: null, use: null, catalogue: null, local: latestLocal ? { name: latestLocal.name, fields: latestLocal.fields } : { name: 'Transform output', fields: [] }, properties: [] }
+  }
   const applied = findDefinition(config, config.output)!
-  const from = findMapping(config, config.mapping)!.from
+  const from = mapping.from
   return {
     ...(sameDefinition(from, A1) ? {} : { input: refOf(from) }),
     use: isLocal(config.output) ? 'local' : 'catalogue',
     catalogue: isLocal(config.output) ? refOf(B1) : refOf(config.output),
     // A local output starts as a copy of the current output's properties, to change freely.
     local: latestLocal ? { name: latestLocal.name, fields: latestLocal.fields } : { name: 'Transform output', fields: applied.fields },
-    properties: toDraft(findMapping(config, config.mapping)!.properties),
+    properties: toDraft(mapping.properties),
   }
 }
 
@@ -155,9 +183,12 @@ const sameStructure = (d: DefinitionVersion, local: LocalDraft) => d.name === lo
  *   proposed    the next version of this Transform's own output, as Apply would make it: not a version yet
  *   unresolved  a version the draft names that can't be resolved here, because it doesn't exist or
  *               isn't this workspace's to use. Only the identity the draft itself names is known.
+ *   none        nothing is chosen yet (Mission #55B: an unconfigured Transform's first draft): no
+ *               identity at all, so `ref` is null
  * `definition` is the resolved version (placed as it will run), the proposed one, or, when
- * unresolved, a contract that says nothing: that identity, no name and no properties. Nothing is ever
- * reviewed, previewed or checked against it; it only lets the surfaces show that nothing is known.
+ * unresolved or none, a contract that says nothing: no name and no properties (and, for none, no
+ * identity either). It's never a Definition version: nothing is ever reviewed, previewed, checked
+ * against or applied with it; it only lets the surfaces show that nothing is known.
  */
 export type ResolvedContract<K extends string> = {
   readonly kind: K
@@ -165,11 +196,20 @@ export type ResolvedContract<K extends string> = {
   readonly definition: DefinitionVersion
   readonly label: string
 }
+/** Nothing chosen: no identity, nothing known (see ResolvedContract). */
+export type NoContract = { readonly kind: 'none'; readonly ref: null; readonly definition: DefinitionVersion; readonly label: string }
 export type ResolvedOutput =
   | (ResolvedContract<'existing'> & { readonly isNew: false })
   | (ResolvedContract<'proposed'> & { readonly isNew: true })
   | (ResolvedContract<'unresolved'> & { readonly isNew: false })
-export type ResolvedInput = ResolvedContract<'existing'> | ResolvedContract<'unresolved'>
+  | (NoContract & { readonly isNew: false })
+export type ResolvedInput = ResolvedContract<'existing'> | ResolvedContract<'unresolved'> | NoContract
+
+/** Nothing chosen: a contract that says nothing and names nothing. Its empty identity is never used as one. */
+const noContract = (label: string, scope: Scope): NoContract => ({
+  kind: 'none', ref: null, label,
+  definition: deepFreeze({ id: '', version: 0, name: '', workspaceId: scope.workspaceId, fields: [] }),
+})
 
 /** A contract that can't be resolved here, as only what the draft names: never another workspace's name or properties. */
 const unresolvedContract = (ref: DefinitionRef, scope: Scope): ResolvedContract<'unresolved'> => ({
@@ -180,16 +220,21 @@ const existing = (definition: DefinitionVersion): ResolvedContract<'existing'> =
   ({ kind: 'existing', ref: refOf(definition), definition, label: `${definition.name} · v${definition.version}` })
 
 /** Any version a draft or a Mapping names, resolved by the authority: exactly that version, or unresolved. */
-export function contractIn(ref: DefinitionRef, scope: Scope): ResolvedInput {
+export function contractIn(ref: DefinitionRef, scope: Scope): ResolvedContract<'existing'> | ResolvedContract<'unresolved'> {
   const found = scope.resolve(ref)
   return found ? existing(found) : unresolvedContract(ref, scope)
 }
 
-/** What the draft reads, resolved by the authority. */
-export const inputIn = (draft: TransformDraft, scope: Scope): ResolvedInput => contractIn(inputOf(draft), scope)
+/** What the draft reads, resolved by the authority; none while it reads nothing yet. */
+export const inputIn = (draft: TransformDraft, scope: Scope): ResolvedInput => {
+  const ref = inputOf(draft)
+  return ref ? contractIn(ref, scope) : noContract('Nothing known yet', scope)
+}
 
 export function outputOf(config: Configuration, draft: TransformDraft, scope: Scope): ResolvedOutput {
-  if (draft.use === 'catalogue') {
+  // Nothing chosen: an existing Definition not picked yet, or neither kind of output chosen.
+  if (draft.use === null || (draft.use === 'catalogue' && !draft.catalogue)) return { ...noContract('Not chosen yet', scope), isNew: false }
+  if (draft.use === 'catalogue' && draft.catalogue) {
     const found = scope.resolve(draft.catalogue)
     return found ? { ...existing(found), isNew: false } : { ...unresolvedContract(draft.catalogue, scope), isNew: false }
   }
@@ -225,8 +270,8 @@ export function structureFindings(draft: TransformDraft): Problem[] {
 /** Why a local output can't be frozen as a Definition version yet, in words. */
 export const structureProblems = (draft: TransformDraft): string[] => structureFindings(draft).map((p) => p.words)
 
-/** What the draft reads: its chosen input, or Definition A · v1. */
-export const inputOf = (draft: TransformDraft): DefinitionRef => draft.input ?? refOf(A1)
+/** What the draft reads: its chosen input, or Definition A · v1; null while it reads nothing yet (an unconfigured Transform's first draft). */
+export const inputOf = (draft: TransformDraft): DefinitionRef | null => (draft.input === null ? null : draft.input ?? refOf(A1))
 
 /**
  * The Mapping identity for an input and an output version. From Definition A, exactly the identities
@@ -237,9 +282,14 @@ export const mappingIdFor = (to: DefinitionRef, from: DefinitionRef = refOf(A1))
   return sameDefinition(to, B1) ? INITIAL_MAPPING.id : `transform:${to.id}@${to.version}`
 }
 
+/**
+ * What Apply would make. `output` and `mapping` are null while what it reads or what it makes isn't
+ * chosen yet (an unconfigured Transform's first draft): no Mapping identity exists to name, and none
+ * is made up.
+ */
 export interface Plan {
-  readonly output: { readonly ref: DefinitionRef; readonly label: string; readonly isNew: boolean }
-  readonly mapping: { readonly id: string; readonly version: number; readonly isNew: boolean }
+  readonly output: { readonly ref: DefinitionRef; readonly label: string; readonly isNew: boolean } | null
+  readonly mapping: { readonly id: string; readonly version: number; readonly isNew: boolean } | null
   /** Whether Apply would change anything at all. */
   readonly changes: boolean
   /**
@@ -256,8 +306,14 @@ export function planApply(config: Configuration, draft: TransformDraft, workspac
 }
 
 /** The plan for exactly the contracts resolved: the input and output identities given, nothing looked up again. */
-function planFor(config: Configuration, draft: TransformDraft, from: DefinitionRef, output: ResolvedOutput): Plan {
+function planFor(config: Configuration, draft: TransformDraft, from: DefinitionRef | null, output: ResolvedOutput): Plan {
   const ref = output.ref
+  if (!from || !ref) {
+    // Not every contract is chosen: nothing to name yet. A change is anything decided in the draft
+    // (an input taken from what arrives isn't a decision, until there's work).
+    const decided = draft.properties.length > 0 || (draft.aside?.length ?? 0) > 0 || draft.use !== null || (!!draft.input && !draft.inputDerived)
+    return { output: null, mapping: null, changes: !config.mapping ? decided : true, taken: false }
+  }
   const id = mappingIdFor(ref, from)
   const same = config.mappings.filter((m) => m.id === id)
   const taken = same.some((m) => !sameDefinition(m.from, from) || !sameDefinition(m.to, ref))
@@ -266,7 +322,7 @@ function planFor(config: Configuration, draft: TransformDraft, from: DefinitionR
   // The same Mapping when each property has the same source, in any order (order is presentation).
   const reuse = !output.isNew && !taken && latest && sameMappingProperties(latest.properties, properties)
   const version = reuse ? latest!.version : (latest?.version ?? 0) + 1
-  const changes = output.isNew || !reuse || !sameDefinition(config.output, ref) || config.mapping.id !== id || config.mapping.version !== version
+  const changes = output.isNew || !reuse || !config.output || !config.mapping || !sameDefinition(config.output, ref) || config.mapping.id !== id || config.mapping.version !== version
   return { output: { ref, label: output.label, isNew: output.isNew }, mapping: { id, version, isNew: !reuse }, changes, taken }
 }
 
@@ -350,10 +406,14 @@ export function assessApply(config: Configuration, draft: TransformDraft, contex
   const target = outputOf(config, draft, scope)
   const plan = planFor(config, draft, from.ref, target)
   const contract = (words: string): Problem => ({ kind: 'contract', category: 'unresolved', at: null, index: null, words, short: words })
+  // Not chosen yet (Mission #55B): the next thing to do, not an error. Both are General's.
+  const unchosen = (words: string): Problem => ({ kind: 'contract', category: 'unfinished', at: null, index: null, words, short: words })
   const described = (prefix: string) => (i: DefinitionIssue) => `${prefix}: ${describeDefinitionIssue(i, scope.label)}`
   const contracts: Problem[] = [
-    ...(from.kind === 'unresolved' ? [contract('The input Definition version can’t be found here.')] : checkContract(from.definition, scope.resolve).map(described('What it reads')).map(contract)),
-    ...(target.kind === 'unresolved' ? [contract('The output Definition version can’t be found here.')]
+    ...(from.kind === 'none' ? [unchosen('Nothing known reaches the Transform yet, so what it reads isn’t chosen. Connect a step into it.')]
+      : from.kind === 'unresolved' ? [contract('The input Definition version can’t be found here.')] : checkContract(from.definition, scope.resolve).map(described('What it reads')).map(contract)),
+    ...(target.kind === 'none' ? [unchosen('Choose what it creates: an existing Definition or a custom output.')]
+      : target.kind === 'unresolved' ? [contract('The output Definition version can’t be found here.')]
       : target.kind === 'existing' ? checkContract(target.definition, scope.resolve).map(described('What it makes')).map(contract)
       // The Transform's own output, as making it would check it (defineVersion), so making it can't fail.
       // Names at its top level are the structure's (structureFindings); everything else is here.
@@ -364,7 +424,8 @@ export function assessApply(config: Configuration, draft: TransformDraft, contex
   ]
   const taken: Problem[] = plan.taken ? [{ kind: 'structure', category: 'invalid', at: null, index: null, words: 'Another Mapping already has the identity this one would get.', short: 'Another Mapping already has this identity.' }] : []
   const properties = fromDraft(draft.properties)
-  const resolved = from.kind !== 'unresolved' && target.kind !== 'unresolved'
+  // Reviewed only against contracts that are known: never against one unresolved or not chosen.
+  const resolved = from.kind !== 'unresolved' && from.kind !== 'none' && target.kind !== 'unresolved' && target.kind !== 'none'
   const review = resolved ? reviewDraft(properties, from.definition, target.definition, target.label, transformSupport(from.definition, target.definition, context.feature, scope.resolve)) : unreviewed(properties)
   const refused = resolved && !review.findings.length ? boundaryFindings(context.feature, properties, from.definition, target.definition, scope.resolve) : []
   const problems: Problem[] = [...contracts, ...structureFindings(draft), ...taken, ...review.findings, ...refused]
@@ -405,6 +466,9 @@ export function applyConfiguration(config: Configuration, draft: TransformDraft,
  */
 function commit(config: Configuration, draft: TransformDraft, assessment: ApplyAssessment, scope: Scope): Configuration {
   const { plan, from, target } = assessment
+  // Only applicable drafts reach here, and those have both contracts chosen: anything else is a programming error.
+  if (!plan.mapping || !from.ref || !target.ref) throw new Error('Apply reached a draft whose contracts aren’t all chosen')
+  const mappingPlan = plan.mapping
   let locals = config.locals
   if (target.kind === 'proposed') {
     // Exactly the proposed version assessed, made as it will be resolved where it runs, kept as the scaffolding it is.
@@ -412,12 +476,12 @@ function commit(config: Configuration, draft: TransformDraft, assessment: ApplyA
     locals = [...locals, made.workspaceId === WORKSPACE ? made : deepFreeze({ ...made, workspaceId: WORKSPACE })]
   }
   let mappings = config.mappings
-  if (plan.mapping.isNew) {
+  if (mappingPlan.isNew) {
     const properties: MappingProperty[] = JSON.parse(JSON.stringify(fromDraft(draft.properties)))
-    const latest = config.mappings.filter((m) => m.id === plan.mapping.id).at(-1)
+    const latest = config.mappings.filter((m) => m.id === mappingPlan.id).at(-1)
     const next: Mapping = latest
       ? reviseMapping(latest, properties)
-      : deepFreeze({ id: plan.mapping.id, version: 1, workspaceId: WORKSPACE, from: from.ref, to: target.ref, properties: frozenCopy(properties) })
+      : deepFreeze({ id: mappingPlan.id, version: 1, workspaceId: WORKSPACE, from: from.ref, to: target.ref, properties: frozenCopy(properties) })
     // Exactly the contracts assessed, or nothing: anything else here is a programming error, never a quiet substitution.
     if (!sameDefinition(next.from, from.ref) || !sameDefinition(next.to, target.ref)) {
       throw new Error(`Apply would make Mapping ${next.id}@${next.version} for other contracts than the ones assessed`)
@@ -426,6 +490,6 @@ function commit(config: Configuration, draft: TransformDraft, assessment: ApplyA
   }
   return {
     ...(config.offered ? { offered: config.offered } : {}),
-    locals, mappings, output: target.ref, mapping: { id: plan.mapping.id, version: plan.mapping.version },
+    locals, mappings, output: target.ref, mapping: { id: mappingPlan.id, version: mappingPlan.version },
   }
 }

@@ -312,9 +312,9 @@ describe('5. Existing workflows are unchanged', () => {
   for (const preset of WORKFLOWS) {
     it(`${preset.name}: every connection compatible, and the Transform’s three contracts agree (or it isn’t connected)`, () => {
       const config = initialConfiguration([], preset.mapping)
-      const mapping = findMapping(config, config.mapping)!
+      const mapping = config.mapping ? findMapping(config, config.mapping) : null
       const c: Contracts = {
-        record: recordOf(preset.record).definition, transform: { reads: mapping.from, makes: mapping.to }, resolve: scopeOf(config, WORKSPACE).resolve, label: definitionLabel,
+        record: recordOf(preset.record).definition, transform: mapping ? { reads: mapping.from, makes: mapping.to } : null, resolve: scopeOf(config, WORKSPACE).resolve, label: definitionLabel,
         features: { 'console-in': featureOf(preset.features['console-in']), 'transform': featureOf(preset.features.transform), 'console-out': featureOf(preset.features['console-out']) } as StepFeatures,
         featureLabel: () => '',
       }
@@ -343,7 +343,7 @@ describe('6. The surfaces', () => {
     const html = await general({ step: 'Console · Step 1', ref: A2, configure: { ok: true, label: 'Definition A · v2' } })
     expect(html).toMatch(/data-input-contracts="differs"/)
     expect(text(html)).toMatch(/Receives Definition A · v2 from Console · Step 1 Applied Mapping reads Definition A · v1/)
-    expect(text(html)).toContain('A run can’t get past the Transform until its applied Mapping reads what arrives.')
+    expect(text(html)).toContain('A run can’t get past the Transform until a Mapping that reads what arrives is applied.')
     expect(html).toMatch(/<button[^>]*data-configure-input[^>]*>\s*Configure for Definition A · v2/)
     const unavailable = await general({ step: 'Console · Step 1', ref: refOf(APPLICANT), configure: { ok: false, label: 'Applicant · v1', reason: 'Transform v2 can’t read Applicant · v1.' } })
     expect(unavailable).not.toMatch(/data-configure-input/)

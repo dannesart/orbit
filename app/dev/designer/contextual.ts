@@ -14,7 +14,7 @@
 import { type DefinitionRef, propertyPathWords, refOf, sameDefinition } from '#shared/features/definitions'
 import { contractCompatibility } from '#shared/features/features'
 import { A1 } from '../features/experiment'
-import { type ApplyContext, type Configuration, type TransformDraft, assessApply, findMapping, inputOf, outputOf, scopeOf } from './config'
+import { type ApplyContext, type Configuration, type TransformDraft, appliedOf, assessApply, inputOf, outputOf, scopeOf } from './config'
 import type { Incoming } from './flow'
 import { readingOf } from './reading'
 import { reconcile } from './switching'
@@ -31,8 +31,10 @@ export type InputSituation = 'none' | 'unknown' | 'agree' | 'differs'
 export interface InputContracts {
   readonly situation: InputSituation
   readonly incoming: DefinitionRef | null
-  readonly applied: DefinitionRef
-  readonly draft: DefinitionRef
+  /** What the applied Mapping reads; null while nothing is applied (an unconfigured Transform). */
+  readonly applied: DefinitionRef | null
+  /** What the draft reads; null while it reads nothing yet. */
+  readonly draft: DefinitionRef | null
   /** What arrives is exactly what the applied Mapping reads (false when nothing known arrives). */
   readonly incomingFitsApplied: boolean
   /** What arrives is exactly what the draft reads (false when nothing known arrives). */
@@ -48,14 +50,20 @@ export interface Arriving {
 }
 export const arriving = (incoming: Incoming): Arriving => ({ connected: !!incoming.from, ref: incoming.ref })
 
-/** The three contracts, compared exactly (identity and version, never shape). */
+/**
+ * The three contracts, compared exactly (identity and version, never shape). With nothing applied,
+ * they never agree: there's no applied contract to agree with (an unconfigured Transform).
+ */
 export function inputContracts(incoming: Arriving, config: Configuration, draft: TransformDraft): InputContracts {
-  const applied = refOf(findMapping(config, config.mapping)!.from)
-  const reads = refOf(inputOf(draft))
+  const mapping = appliedOf(config)
+  const applied = mapping ? refOf(mapping.from) : null
+  const read = inputOf(draft)
+  const reads = read ? refOf(read) : null
   const ref = incoming.connected && incoming.ref ? refOf(incoming.ref) : null
-  const incomingFitsApplied = !!ref && sameDefinition(ref, applied)
-  const incomingFitsDraft = !!ref && sameDefinition(ref, reads)
-  const draftChanged = !sameDefinition(reads, applied)
+  const same = (a: DefinitionRef | null, b: DefinitionRef | null) => !!a && !!b && sameDefinition(a, b)
+  const incomingFitsApplied = same(ref, applied)
+  const incomingFitsDraft = same(ref, reads)
+  const draftChanged = applied ? !same(reads, applied) : !!reads
   const situation: InputSituation = !incoming.connected ? 'none' : !ref ? 'unknown' : incomingFitsApplied && !draftChanged ? 'agree' : 'differs'
   return { situation, incoming: ref, applied, draft: reads, incomingFitsApplied, incomingFitsDraft, draftChanged }
 }
@@ -89,7 +97,7 @@ export type ConfigureOffer =
  * Unavailable, and why, when the incoming version can't be found here or the pinned Transform version
  * can't take it at all. Another version is never chosen for the author.
  */
-export function configureFor(config: Configuration, draft: TransformDraft, incoming: DefinitionRef, step: ApplyContext): ConfigureOffer {
+export function configureFor(config: Configuration, draft: TransformDraft, incoming: DefinitionRef, step: ApplyContext, options: { readonly derived?: boolean } = {}): ConfigureOffer {
   const scope = scopeOf(config, step.workspaceId)
   const ref = refOf(incoming)
   const label = scope.label(ref)
@@ -101,9 +109,14 @@ export function configureFor(config: Configuration, draft: TransformDraft, incom
     const where = places.length > 3 ? `${places.slice(0, 3).join(', ')} and ${places.length - 3} more` : places.join(', ')
     return { ok: false, label, ref, reason: `Transform v${step.feature.version} can’t read ${label}: it has objects or other Definitions inside it (${where}). Choosing another Transform version is up to you.` }
   }
-  // The draft's own convention: Definition A · v1 is read when no other input is named.
-  const reading = { ...draft, input: sameDefinition(ref, A1) ? undefined : ref }
-  let next = reconcile(reading, input, outputOf(config, reading, scope).definition, readingOf(step.feature, scope.resolve))
+  // The draft's own convention: Definition A · v1 is read when no other input is named. Taken from
+  // what arrives (derived) or chosen: chosen clears the mark, so it's never followed automatically again.
+  const { inputDerived: _, ...rest } = draft
+  const reading: TransformDraft = { ...rest, input: sameDefinition(ref, A1) ? undefined : ref, ...(options.derived ? { inputDerived: true as const } : {}) }
+  // No output chosen yet: nothing to sort the mappings against, so they stay as they are.
+  const target = outputOf(config, reading, scope)
+  if (target.kind === 'none') return { ok: true, label, ref, draft: reading, carried: reading.properties.length, setAside: (reading.aside ?? []).length }
+  let next = reconcile(reading, input, target.definition, readingOf(step.feature, scope.resolve))
   // Then the authority: whatever it finds wrong in a carried-over mapping is set aside, until nothing is.
   for (let i = 0; i <= next.properties.length; i++) {
     const wrong = new Set(assessApply(config, next, step).problems
@@ -117,4 +130,22 @@ export function configureFor(config: Configuration, draft: TransformDraft, incom
     }
   }
   return { ok: true, label, ref, draft: next, carried: next.properties.length, setAside: (next.aside ?? []).length }
+}
+
+/**
+ * An unconfigured Transform's first input, taken from what arrives (Mission #55B): the draft reading
+ * exactly the incoming version, or null when it must stay as it is. Only while nothing is applied,
+ * only over an input that's unset or was itself taken from what arrives (never one chosen), only while
+ * there's no mapping work (mappings in use or set aside), and only for a version that resolves here
+ * and the pinned Transform version can read. Otherwise the draft is kept, and reconciling is explicit
+ * (configureFor). Nothing arriving (disconnected, or not known yet) never clears an input.
+ */
+export function firstInput(config: Configuration, draft: TransformDraft, incoming: DefinitionRef | null, step: ApplyContext): TransformDraft | null {
+  if (config.mapping || !incoming) return null
+  if (draft.input != null && !draft.inputDerived) return null
+  if (draft.properties.length || draft.aside?.length) return null
+  const reads = inputOf(draft)
+  if (reads && sameDefinition(reads, incoming)) return null
+  const offer = configureFor(config, draft, incoming, step, { derived: true })
+  return offer.ok ? offer.draft : null
 }

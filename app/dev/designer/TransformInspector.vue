@@ -71,7 +71,7 @@ const iconButton = 'grid size-9 shrink-0 place-items-center rounded-xl transitio
       <span class="mr-1 flex h-7 min-w-7 items-center justify-center rounded-full bg-accent-600 px-2 text-xs font-semibold text-white" aria-hidden="true">{{ badge }}</span>
       <div class="min-w-0 flex-1">
         <h2 class="text-base leading-tight font-semibold text-slate-900">Transform</h2>
-        <p class="truncate text-xs text-slate-500" data-step-versions :title="`${featureKey} · Mapping v${config.mapping.version}`">{{ feature }} · Mapping v{{ config.mapping.version }}</p>
+        <p class="truncate text-xs text-slate-500" data-step-versions :title="config.mapping ? `${featureKey} · Mapping v${config.mapping.version}` : `${featureKey} · no Mapping applied`">{{ feature }} · {{ config.mapping ? `Mapping v${config.mapping.version}` : 'Not configured' }}</p>
       </div>
       <button
         type="button"
@@ -105,9 +105,15 @@ const iconButton = 'grid size-9 shrink-0 place-items-center rounded-xl transitio
         <!-- What arrives, when it isn't simply what's applied and what the draft reads -->
         <InputContracts class="mt-3" :contracts="arrival.contracts" :from="arrival.from" :label="arrival.label" :configure="arrival.configure" @configure="emit('configure')" />
 
+        <!-- Not configured (Mission #55B): nothing applied, so nothing runs here yet; its first Mapping is made in Mapping Studio -->
+        <div v-if="!config.mapping" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200/70" data-not-configured>
+          <p class="min-w-0 flex-1 text-xs text-slate-600"><span class="font-medium text-slate-900">Not configured.</span> No Mapping is applied, so a run stops here.</p>
+          <button type="button" class="rounded-full bg-accent-600 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-configure-mapping @click="emit('studio', { segment: 'general' })">Configure Mapping</button>
+        </div>
+
         <UnsupportedNotice v-if="review.unsupported" class="mt-4" :text="review.unsupported" />
 
-        <PropertyRows class="mt-5" :draft="draft" :review="review" :output="output" :example="example" :target="target" :problems="problems.length" @open="emit('studio', $event)" />
+        <PropertyRows v-if="assessment.target.kind !== 'none'" class="mt-5" :draft="draft" :review="review" :output="output" :example="example" :target="target" :problems="problems.length" @open="emit('studio', $event)" />
         <p v-if="review.extras.length" class="mt-2 text-xs text-amber-800">
           {{ review.extras.length === 1 ? 'One mapping has' : `${review.extras.length} mappings have` }} no property to fill.
           <button type="button" class="link text-xs" data-review-extras @click="emit('studio', { segment: 'general' })">Review</button>

@@ -107,9 +107,9 @@ describe('Experimental workflows (workflows.ts)', async () => {
   })
 
   it('offers Candidate to Employee, contact extraction, Console observation and a directory account, each with Records of its Mapping’s input', () => {
-    expect(WORKFLOWS.map((w) => w.id)).toEqual(['simple', 'candidate-to-employee', 'candidate-contact', 'observe-candidate', 'candidate-account'])
+    expect(WORKFLOWS.map((w) => w.id)).toEqual(['simple', 'candidate-to-employee', 'candidate-contact', 'observe-candidate', 'candidate-account', 'start-from-scratch'])
     // Only the directory account pins Transform v4; the others keep exactly the version they pinned.
-    expect(WORKFLOWS.map((w) => w.features.transform)).toEqual(['orbit.transform@2', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@4'])
+    expect(WORKFLOWS.map((w) => w.features.transform)).toEqual(['orbit.transform@2', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@3', 'orbit.transform@4', 'orbit.transform@3'])
     for (const w of WORKFLOWS) {
       expect(w.records, w.id).toContain(w.record)
       for (const id of w.records) expect(RECORDS.some((r) => r.id === id), `${w.id}: ${id}`).toBe(true)
@@ -125,10 +125,12 @@ describe('Experimental workflows (workflows.ts)', async () => {
       const features = { 'console-in': featureOf(w.features['console-in']), 'transform': featureOf(w.features.transform), 'console-out': featureOf(w.features['console-out']) } as never
       for (const id of w.records) {
         const record = recordOf(id)
-        const run = runFlow({ definitions: DEFINITIONS, records: [{ id, workspaceId: WORKSPACE, definition: record.definition, data: record.data }], mappings: [w.mapping] }, w.connections, { features, mapping: { id: w.mapping.id, version: w.mapping.version }, workspaceId: WORKSPACE, record: id })
+        const run = runFlow({ definitions: DEFINITIONS, records: [{ id, workspaceId: WORKSPACE, definition: record.definition, data: record.data }], mappings: w.mapping ? [w.mapping] : [] }, w.connections, { features, mapping: w.mapping ? { id: w.mapping.id, version: w.mapping.version } : null, workspaceId: WORKSPACE, record: id })
         expect(flowOutcome(run), `${w.id}: ${id}`).toEqual({ kind: 'completed' })
         // The observation workflow never invokes its unconnected Transform.
         if (w.id === 'observe-candidate') expect(Object.keys(run.steps).sort()).toEqual(['console-in', 'console-out'])
+        // Start from scratch: only the Record and its Console are connected; the unconfigured Transform isn't on the path.
+        if (w.id === 'start-from-scratch') expect(Object.keys(run.steps)).toEqual(['console-in'])
       }
     }
   })
@@ -175,8 +177,10 @@ describe('Each workflow starts with its Mapping applied and nothing unapplied', 
 
   it('identifies its Mapping as the Designer does, and its draft is exactly what’s applied', () => {
     for (const w of WORKFLOWS) {
-      if (w.id !== 'simple') expect(w.mapping.id, w.id).toBe(mappingIdFor(w.mapping.to, w.mapping.from))
+      if (w.mapping && w.id !== 'simple') expect(w.mapping.id, w.id).toBe(mappingIdFor(w.mapping.to, w.mapping.from))
       const config = initialConfiguration([], w.mapping)
+      // Start from scratch has nothing applied, and nothing is made up for it (Mission #55B)
+      if (!w.mapping) expect(config, w.id).toMatchObject({ mapping: null, output: null, mappings: [] })
       expect(planApply(config, draftFrom(config), WORKSPACE).changes, w.id).toBe(false)
     }
   })

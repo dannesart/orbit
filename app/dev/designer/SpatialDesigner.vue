@@ -42,11 +42,11 @@ import {
   type Connection, type Contracts, type FeatureStep, type FlowRun, type StepFeatures, type StepId, checkConnection, connectionKey,
   connectionStatuses, flowOutcome, handsOn, incomingTo, pathOf, runFlow, stepBadge, stepTitle,
 } from './flow'
-import { arriving, configureFor, inputContracts } from './contextual'
+import { arriving, configureFor, firstInput, inputContracts } from './contextual'
 import { READING, readingOf } from './reading'
 import { reconcile } from './switching'
 import {
-  type ApplyContext, type Configuration, type RunRecord, type TransformDraft, allDefinitions, catalogue, draftFrom, findMapping, inputIn, scopeOf,
+  type ApplyContext, type Configuration, type RunRecord, type TransformDraft, allDefinitions, appliedOf, catalogue, draftFrom, findMapping, inputIn, scopeOf,
   initialConfiguration, labelOf, outputOf,
 } from './config'
 
@@ -116,7 +116,8 @@ const pinnedShape = computed(() => DEFINITIONS.find((d) => d.id === pin.value.re
 const recordQuery = ref('')
 const pin = computed(() => PINS.find((p) => p.key === pinKey.value) ?? { key: currentRecord.value.id, ref: currentRecord.value.definition, note: currentRecord.value.note, example: undefined })
 const parsed = computed(() => parseRecordData(recordText.value))
-const appliedMapping = computed(() => findMapping(config.value, config.value.mapping)!)
+/** The applied Mapping version; null while the Transform isn't configured (Mission #55B). */
+const appliedMapping = computed(() => appliedOf(config.value))
 const label = (ref: DefinitionRef) => labelOf(config.value, ref)
 /**
  * Exactly the version named, as a run in this workspace resolves it (scopeOf: the boundary's own
@@ -128,7 +129,7 @@ const resolve = (ref: DefinitionRef) => scope.value.resolve(ref)
 const contracts = computed<Contracts>(() => ({
   record: pin.value.ref,
   recordName: currentRecord.value.name,
-  transform: { reads: appliedMapping.value.from, makes: appliedMapping.value.to },
+  transform: appliedMapping.value ? { reads: appliedMapping.value.from, makes: appliedMapping.value.to } : null,
   // Resolved and named exactly as this workspace's runs resolve them (scopeOf): what can't be resolved
   // here is never judged compatible, and another workspace's version is never named.
   resolve,
@@ -192,7 +193,7 @@ const output = computed(() => view.value.output)
  * The applied Mapping, previewed the same way with the same Record A (Mapping Studio's Preview
  * shows it beside the draft's). A preview, never a run: runs are what made the evidence.
  */
-const applied = computed<AppliedPreview>(() => appliedPreview(config.value, step.value, recordText.value, currentRecord.value.name))
+const applied = computed<AppliedPreview | null>(() => appliedPreview(config.value, step.value, recordText.value, currentRecord.value.name))
 const plan = computed(() => view.value.plan)
 /** What the step's Transform version refuses of the complete draft (its pre-run check), in words. */
 const boundary = computed(() => view.value.boundary)
@@ -494,11 +495,14 @@ const recordStatus = computed<StepView['config']>(() => {
  */
 const transformStatus = computed<StepView['config']>(() => {
   const feature = features.value.transform
-  const input = resolve(appliedMapping.value.from)
+  // Not configured: a state of its own, not a problem; and whether a draft is under way.
+  const mapping = appliedMapping.value
+  if (!mapping || !config.value.output) return { label: plan.value.changes ? 'Not configured · unapplied changes' : 'Not configured', tone: 'todo' }
+  const input = resolve(mapping.from)
   const output = resolve(config.value.output)
   if (!input || !output) return { label: 'A contract it uses can’t be found here', tone: 'problem' }
   if ([...contractCompatibility(feature, input), ...contractCompatibility(feature, output, 'output')].length) return { label: `${featureWords('transform')} can’t take these contracts`, tone: 'problem' }
-  if (mappingCompatibility(feature, appliedMapping.value, input, output, resolve).length) return { label: `${featureWords('transform')} would refuse this Mapping`, tone: 'problem' }
+  if (mappingCompatibility(feature, mapping, input, output, resolve).length) return { label: `${featureWords('transform')} would refuse this Mapping`, tone: 'problem' }
   return plan.value.changes ? { label: 'Unapplied changes', tone: 'info' } : null
 })
 
@@ -517,6 +521,8 @@ const statusInto = (id: StepId) => {
 const inputInto = (id: StepId): StepView['input'] => {
   const status = statusInto(id)
   if (!status || status.kind === 'compatible') return null
+  // Into an unconfigured Transform: its own "Not configured" line says it; no second line for it.
+  if (status.kind === 'pending' && status.notConfigured && id === 'transform') return null
   if (status.kind === 'pending') return { kind: 'pending', label: 'Input not known yet', reason: status.reason }
   const what = scope.value.label(status.receives)
   if (status.unresolved) return { kind: 'incompatible', label: `${what} not found here`, reason: status.reason }
@@ -560,8 +566,15 @@ const views = computed<Record<StepId, StepView>>(() => {
     }
   }
   const pinned = resolve(pin.value.ref)
-  const output = resolve(config.value.output)
-  const mapped = output ? output.fields.filter((f) => appliedMapping.value.properties.some((m) => m.name === f.name)).length : 0
+  const mapping = appliedMapping.value
+  const output = config.value.output ? resolve(config.value.output) : null
+  const mapped = output && mapping ? output.fields.filter((f) => mapping.properties.some((m) => m.name === f.name)).length : 0
+  // Unconfigured: what arrives, when known, and an output nobody has chosen yet.
+  const arrivingRef = arrivingAtTransform.value.ref
+  const transformFlow = mapping && config.value.output
+    ? { from: label(mapping.from), to: label(config.value.output) }
+    : { from: arrivingRef ? scope.value.label(arrivingRef) : 'Nothing known arrives', to: 'Unknown output' }
+  const mappingWords = config.value.mapping ? `Mapping v${config.value.mapping.version}` : 'no Mapping'
   return {
     'record': {
       badge: stepBadge('record', p), icon: 'record', title: currentRecord.value.name,
@@ -572,10 +585,10 @@ const views = computed<Record<StepId, StepView>>(() => {
     'console-in': consoleView('console-in'),
     'transform': {
       badge: stepBadge('transform', p), icon: 'transform', title: stepTitle('transform'),
-      flow: { from: label(appliedMapping.value.from), to: label(config.value.output) },
+      flow: transformFlow,
       detail: output ? `${mapped} of ${count(output.fields.length)} mapped` : null,
-      meta: `${versionWords(features.value.transform)} · Mapping v${config.value.mapping.version}`,
-      metaTitle: `${featureWords('transform')} · ${stepFeatures.value.transform} · Mapping v${config.value.mapping.version}`,
+      meta: `${versionWords(features.value.transform)} · ${mappingWords}`,
+      metaTitle: `${featureWords('transform')} · ${stepFeatures.value.transform} · ${mappingWords}`,
       config: transformStatus.value, input: inputInto('transform'), outcome: outcome('transform'), stale: stale.value,
     },
     'console-out': consoleView('console-out'),
@@ -759,7 +772,7 @@ function pinVersion(step: string, key: string) {
 // changes the draft only, like any edit: undoable, and applied only by Apply.
 const keyOfRef = (ref: DefinitionRef) => `${ref.id}@${ref.version}`
 const inputChoices = computed(() => catalogue(config.value.offered).filter((d) => resolve(d) !== null).map((d) => ({ key: keyOfRef(d), label: label(d) })))
-const readsKey = computed(() => keyOfRef(inputIn(draft.value, scope.value).ref))
+const readsKey = computed(() => { const ref = inputIn(draft.value, scope.value).ref; return ref ? keyOfRef(ref) : '' })
 function chooseInput(key: string) {
   const d = catalogue(config.value.offered).find((x) => keyOfRef(x) === key)
   if (!d || key === readsKey.value) return
@@ -788,6 +801,16 @@ function configureInput() {
   select('transform')
   if (!studio.value) openStudio({ segment: 'general' })
 }
+/**
+ * An unconfigured Transform's first input follows what arrives (contextual.ts firstInput): only while
+ * nothing is applied, the input wasn't chosen, and nothing is mapped yet; otherwise the draft is kept
+ * and reconciling is explicit. Taking an input from what arrives isn't an edit of yours, so it isn't
+ * an undo step either; nothing arriving (disconnecting) never clears it.
+ */
+watch([() => arrivingAtTransform.value.ref, () => config.value.mapping, () => draft.value.input === null, () => draft.value.properties.length, () => step.value.feature], () => {
+  const next = firstInput(config.value, draft.value, arrivingAtTransform.value.ref, step.value)
+  if (next) draft.value = next
+}, { immediate: true })
 const incoming = computed<IncomingView>(() => {
   const { from, ref } = arrivingAtTransform.value
   const offer = configureOffer.value

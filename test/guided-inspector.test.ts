@@ -86,7 +86,7 @@ describe('The minimal inspector: a tool, not a report', () => {
     expect(rows).not.toMatch(/<select|update:draft/)
     // The one input finds a property by name; it edits nothing.
     expect(rows.match(/<input\b[^>]*>/g)).toEqual([expect.stringMatching(/type="search"[\s\S]*data-output-search/)])
-    expect(inspector).toMatch(/<PropertyRows class="mt-5" :draft="draft" :review="review" :output="output" :example="example" :target="target" :problems="problems\.length" @open="emit\('studio', \$event\)" \/>/)
+    expect(inspector).toMatch(/<PropertyRows v-if="assessment.target.kind !== 'none'" class="mt-5" :draft="draft" :review="review" :output="output" :example="example" :target="target" :problems="problems\.length" @open="emit\('studio', \$event\)" \/>/)
     expect(inspector).not.toMatch(/'update:draft'/)
     expect(source('SpatialDesigner.vue').match(/<TransformInspector[\s\S]*?\/>/)![0]).not.toMatch(/@update:draft/)
   })

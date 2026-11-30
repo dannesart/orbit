@@ -51,16 +51,25 @@ function switchTo(next: Partial<TransformDraft>) {
   const draft = { ...props.draft, ...next }
   // Resolved as the step resolves them (scopeOf): what can't be resolved here has no properties to fit.
   const scope = scopeOf(props.config, runsIn(workspace))
-  emit('update:draft', reconcile(draft, inputIn(draft, scope).definition, outputOf(props.config, draft, scope).definition, reading.value))
+  const target = outputOf(props.config, draft, scope)
+  // Nothing chosen yet (an existing Definition not picked): nothing to sort the mappings against, so they stay.
+  emit('update:draft', target.kind === 'none' ? draft : reconcile(draft, inputIn(draft, scope).definition, target.definition, reading.value))
 }
 
 // --- Input: what the draft reads, beside what reaches the Transform and what's applied (contextual.ts) ---
 const reads = computed(() => inputOf(props.draft))
-const readsLabel = computed(() => labelOf(props.config, reads.value))
+const readsLabel = computed(() => (reads.value ? labelOf(props.config, reads.value) : 'Nothing known yet'))
 const inputs = computed(() => inputTree(props.input, reading.value))
 const contracts = computed(() => inputContracts({ connected: !!props.incoming.step, ref: props.incoming.ref }, props.config, props.draft))
-/** matches (all three agree), differs, unknown (connected, nothing known reaches it) or none (not connected). */
-const relation = computed(() => ({ agree: 'matches', differs: 'differs', unknown: 'unknown', none: 'none' } as const)[contracts.value.situation])
+/**
+ * matches (all three agree; or, with nothing applied yet, the draft reads exactly what arrives),
+ * differs, unknown (connected, nothing known reaches it) or none (not connected).
+ */
+const relation = computed(() => {
+  const c = contracts.value
+  if (!c.applied && c.incomingFitsDraft) return 'matches'
+  return ({ agree: 'matches', differs: 'differs', unknown: 'unknown', none: 'none' } as const)[c.situation]
+})
 
 // --- Output ---
 /** What can be chosen: the catalogue, as far as the step's workspace resolves it (scopeOf). */
@@ -81,7 +90,7 @@ const usable = computed(() => { const { resolve } = scopeOf(props.config, runsIn
 const made = computed(() => usable.value.filter((o) => o.source === 'workspace').map((o) => o.definition))
 const provided = computed(() => usable.value.filter((o) => o.source === 'orbit').map((o) => o.definition))
 const samples = DEFINITIONS.filter((d) => d.workspaceId === WORKSPACE)
-const chosenSource = computed(() => props.config.offered?.find((o) => keyOf(o.definition) === keyOf(props.draft.catalogue))?.source ?? 'sample')
+const chosenSource = computed(() => props.config.offered?.find((o) => props.draft.catalogue && keyOf(o.definition) === keyOf(props.draft.catalogue))?.source ?? 'sample')
 const latestLocal = computed(() => props.config.locals.at(-1))
 const fields = computed(() => props.target.definition.fields)
 const properties = computed(() => props.draft.properties)
@@ -157,6 +166,7 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
       <InputContracts class="mt-3" :contracts="contracts" :from="incoming.step" :label="(ref) => scopeOf(config, runsIn(workspace)).label(ref)" :configure="incoming.configure ?? null" @configure="emit('configure')" />
       <div class="mt-4 border-t border-slate-100 pt-3">
         <ContractOverview v-if="inputs.length" :nodes="inputs" :label="versionWords" :name="readsLabel" />
+        <p v-else-if="!reads" class="text-sm text-slate-500" data-input-none>Nothing known reaches the Transform yet. Connect a step into it; what it reads follows what arrives until you’ve mapped something.</p>
         <p v-else class="text-sm" :class="inputUnresolved ? 'text-red-700' : 'text-slate-500'">{{ inputUnresolved ? 'It can’t be found here.' : 'It has no properties.' }}</p>
       </div>
     </section>
@@ -178,10 +188,13 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
           <span><span class="block text-sm font-medium text-slate-900">A custom output</span><span class="block text-xs text-slate-500">Shaped here, for this Transform</span></span>
         </label>
       </div>
+      <p v-if="draft.use === null" class="mt-3 text-xs text-slate-500" data-output-unchosen>Nothing is chosen yet. Choose one to map its properties.</p>
 
       <div v-if="draft.use === 'catalogue'" class="mt-5" data-output-existing>
         <label for="output-definition" :class="eyebrow">Output</label>
-        <select id="output-definition" :value="keyOf(draft.catalogue)" :class="[control, 'mt-1.5 w-full']" @change="setCatalogue(($event.target as HTMLSelectElement).value)">
+        <select id="output-definition" :value="draft.catalogue ? keyOf(draft.catalogue) : ''" :class="[control, 'mt-1.5 w-full']" @change="setCatalogue(($event.target as HTMLSelectElement).value)">
+          <!-- Nothing is picked for you: until you choose, none is chosen -->
+          <option v-if="!draft.catalogue" value="" disabled data-output-unchosen>Choose a Definition…</option>
           <optgroup v-if="workspace && made.length" :label="`Made in ${workspace.name}`">
             <option v-for="d in made" :key="keyOf(d)" :value="keyOf(d)">{{ labelOf(config, d) }}</option>
           </optgroup>
@@ -192,19 +205,19 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
             <option v-for="d in samples" :key="keyOf(d)" :value="keyOf(d)">{{ definitionLabel(d) }}</option>
           </optgroup>
         </select>
-        <p class="mt-1.5 text-xs text-slate-500">
+        <p v-if="draft.catalogue" class="mt-1.5 text-xs text-slate-500">
           <template v-if="chosenSource === 'workspace' && workspace">Made in <NuxtLink :to="definitionsPath(workspace.id, draft.catalogue.id, draft.catalogue.version)" class="link">{{ workspace.name }}’s Definitions</NuxtLink>; it can’t change here.</template>
           <template v-else-if="chosenSource === 'orbit'">Provided by Orbit; nobody in a workspace can change it.</template>
           <template v-else>Shared; it can’t change here.</template>
           <template v-if="workspace && chosenSource !== 'workspace'"> Definitions are made in <NuxtLink :to="definitionsPath(workspace.id)" class="link">{{ workspace.name }}’s Definitions</NuxtLink>.</template>
         </p>
-        <div class="mt-3 border-t border-slate-100 pt-3" data-output-properties>
+        <div v-if="draft.catalogue" class="mt-3 border-t border-slate-100 pt-3" data-output-properties>
           <ContractOverview v-if="outputs.length" :nodes="outputs" :label="versionWords" :name="target.label" plain />
           <p v-else class="text-sm text-slate-500">{{ target.label }} has no properties.</p>
         </div>
       </div>
 
-      <div v-else class="mt-5" data-output-custom>
+      <div v-else-if="draft.use === 'local'" class="mt-5" data-output-custom>
         <label for="output-name" :class="eyebrow">Output name</label>
         <input id="output-name" :value="draft.local.name" type="text" autocomplete="off" placeholder="e.g. Person summary" :class="[control, 'mt-1.5 w-full']" @input="update({ local: { ...draft.local, name: ($event.target as HTMLInputElement).value } })">
         <p class="mt-1.5 text-xs text-amber-800">

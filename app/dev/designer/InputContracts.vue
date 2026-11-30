@@ -34,22 +34,24 @@ const term = 'w-36 shrink-0 text-slate-500'
       <dl class="flex flex-col gap-1 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
         <div :class="row" data-contract="incoming">
           <dt :class="term">Receives</dt>
-          <dd class="min-w-0 [overflow-wrap:anywhere] font-medium" :class="contracts.incomingFitsApplied ? 'text-slate-800' : 'text-red-700'">
+          <!-- Red only against an applied Mapping it doesn't fit; with nothing applied, it isn't a mismatch -->
+          <dd class="min-w-0 [overflow-wrap:anywhere] font-medium" :class="!contracts.applied || contracts.incomingFitsApplied ? 'text-slate-800' : 'text-red-700'">
             {{ label(contracts.incoming!) }}<span class="font-normal text-slate-500"> from {{ from }}</span>
           </dd>
         </div>
         <div :class="row" data-contract="applied">
           <dt :class="term">Applied Mapping reads</dt>
-          <dd class="min-w-0 [overflow-wrap:anywhere] font-medium text-slate-800">{{ label(contracts.applied) }}</dd>
+          <dd v-if="contracts.applied" class="min-w-0 [overflow-wrap:anywhere] font-medium text-slate-800">{{ label(contracts.applied) }}</dd>
+          <dd v-else class="min-w-0 text-slate-500" data-contract-none>Nothing applied yet</dd>
         </div>
-        <div v-if="contracts.draftChanged" :class="row" data-contract="draft">
+        <div v-if="contracts.draftChanged && contracts.draft" :class="row" data-contract="draft">
           <dt :class="term">Draft reads</dt>
           <dd class="min-w-0 [overflow-wrap:anywhere] font-medium text-slate-800">{{ label(contracts.draft) }} <span class="font-normal text-amber-700">· not applied</span></dd>
         </div>
       </dl>
       <!-- "Can't get past": a run may stop earlier, at a step before the Transform that can't take its input -->
       <p v-if="!contracts.incomingFitsApplied && contracts.incomingFitsDraft" class="mt-2 text-slate-600">The draft reads what arrives. Apply it to use it; until then a run can’t get past the Transform.</p>
-      <p v-else-if="!contracts.incomingFitsApplied" class="mt-2 text-slate-600">A run can’t get past the Transform until its applied Mapping reads what arrives.</p>
+      <p v-else-if="!contracts.incomingFitsApplied" class="mt-2 text-slate-600">A run can’t get past the Transform until a Mapping that reads what arrives is applied.</p>
       <template v-if="configure">
         <button v-if="configure.ok" type="button" class="mt-2 rounded-full bg-accent-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-configure-input @click="emit('configure')">
           Configure for {{ configure.label }}

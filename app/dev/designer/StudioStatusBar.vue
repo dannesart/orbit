@@ -5,7 +5,7 @@
 // available only when the draft is changed and compatible, exactly as everywhere else.
 import type { DefinitionRef } from '#shared/features/definitions'
 import DesignerIcon from './DesignerIcon.vue'
-import { type Configuration, type Plan, type TransformDraft, labelOf } from './config'
+import { type Configuration, type Plan, type TransformDraft, inputOf, labelOf } from './config'
 import type { StudioItem, StudioState, StudioStatus } from './studio'
 
 const props = defineProps<{
@@ -32,6 +32,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
 /** What Apply would make, shortly. */
 const creates = computed(() => {
   const { output, mapping } = props.plan
+  if (!output || !mapping) return ''
   const made: string[] = []
   if (output.isNew) made.push(`${props.draft.local.name || 'the output'} v${output.ref.version}`)
   if (mapping.isNew) made.push(`${output.isNew ? 'its' : ''} Mapping v${mapping.version}`.trim())
@@ -40,8 +41,10 @@ const creates = computed(() => {
 const detail = computed(() => {
   const { state, problems, todo } = props.status
   if (state === 'unresolved' || state === 'invalid' || state === 'incompatible') return count(problems.length, 'problem to fix', 'problems to fix')
+  // Not every contract chosen yet (an unconfigured Transform's first draft): what to choose first.
+  if (!props.plan.mapping) return inputOf(props.draft) ? 'Choose what it creates' : 'Connect a step into it first'
   if (state === 'incomplete') return `${count(todo.length || 1, 'property needs', 'properties need')} a value`
-  if (state === 'unchanged') return `${label(props.config.output)} · Mapping v${props.config.mapping.version} applied`
+  if (state === 'unchanged') return props.config.output && props.config.mapping ? `${label(props.config.output)} · Mapping v${props.config.mapping.version} applied` : 'Not configured'
   return creates.value
 })
 

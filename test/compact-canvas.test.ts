@@ -68,13 +68,17 @@ describe('Compact cards', () => {
     // The Record: its exact Definition version and how many properties it has, not their names.
     // Named as this workspace may see it (never another workspace's name)
     expect(page).toContain('flow: { text: scope.value.label(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,')
-    // The Transform: what it receives and makes, and how complete its Mapping is.
-    expect(page).toContain('flow: { from: label(appliedMapping.value.from), to: label(config.value.output) },')
+    // The Transform: what it receives and makes, and how complete its Mapping is; unconfigured, what
+    // arrives (when known) and an output nobody has chosen yet (Mission #55B).
+    expect(page).toContain('? { from: label(mapping.from), to: label(config.value.output) }')
+    expect(page).toContain(': { from: arrivingRef ? scope.value.label(arrivingRef) : \'Nothing known arrives\', to: \'Unknown output\' }')
     expect(page).toContain('detail: output ? `${mapped} of ${count(output.fields.length)} mapped` : null,')
   })
 
   it('keep the configuration now apart from the shown run, judged by the boundary’s own checks', () => {
-    expect(page).toMatch(/const transformStatus = computed<StepView\['config'\]>\(\(\) => \{[\s\S]*?contractCompatibility\(feature, input\)[\s\S]*?mappingCompatibility\(feature, appliedMapping\.value, input, output, resolve\)/)
+    expect(page).toMatch(/const transformStatus = computed<StepView\['config'\]>\(\(\) => \{[\s\S]*?contractCompatibility\(feature, input\)[\s\S]*?mappingCompatibility\(feature, mapping, input, output, resolve\)/)
+    // Not configured is a state of its own, said as such (never a problem)
+    expect(page).toMatch(/if \(!mapping \|\| !config\.value\.output\) return \{ label: plan\.value\.changes \? 'Not configured · unapplied changes' : 'Not configured', tone: 'todo' \}/)
     expect(page).toMatch(/const recordStatus = computed<StepView\['config'\]>\(\(\) => \{[\s\S]*?validate\(definition, record\.data, resolve\)/)
     // Two places on the card: the configuration line, and the run's outcome, labelled as a run's.
     expect(card).toMatch(/data-step-config[\s\S]*data-step-outcome[\s\S]*\{\{ view\.stale \? 'Earlier run:' : 'Last run:' \}\}/)

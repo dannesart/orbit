@@ -45,7 +45,7 @@ const mappingIds = computed(() => [...new Set(props.config.mappings.map((m) => m
         <ul class="mt-1 flex flex-col gap-1.5 text-sm text-slate-700">
           <li v-for="m in config.mappings.filter((x) => x.id === id)" :key="m.version">
             <span class="font-medium">v{{ m.version }}</span>
-            <span v-if="m.id === config.mapping.id && m.version === config.mapping.version" class="ml-1 rounded-full bg-accent-50 px-1.5 text-xs font-medium text-accent-800 ring-1 ring-accent-200">applied</span>
+            <span v-if="m.id === config.mapping?.id && m.version === config.mapping?.version" class="ml-1 rounded-full bg-accent-50 px-1.5 text-xs font-medium text-accent-800 ring-1 ring-accent-200">applied</span>
             <!-- Each property compact ("initials ← 2 values · 6 adjustments"), in full on hover; "; " between them, as a count has " · " inside -->
             <span class="block text-xs [overflow-wrap:anywhere] text-slate-500" :title="m.properties.map((p) => compactProperty(p).detail).join('; ') || undefined">{{ m.properties.map((p) => compactProperty(p).words).join('; ') || 'Makes nothing' }}</span>
           </li>

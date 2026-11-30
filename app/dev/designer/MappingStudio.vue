@@ -51,7 +51,7 @@ const props = defineProps<{
   assessment: ApplyAssessment
   /** The exact Transform version the step invokes, in words. */
   feature: string
-  applied: AppliedPreview
+  applied: AppliedPreview | null
   step: Step
   stale: boolean
   runNumber: number
@@ -238,7 +238,8 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
             <template v-else>takes these contracts</template>
           </span>
           <span aria-hidden="true">·</span>
-          <span>Applied: Mapping v{{ config.mapping.version }} · {{ label(config.output) }}</span>
+          <span v-if="config.mapping && config.output">Applied: Mapping v{{ config.mapping.version }} · {{ label(config.output) }}</span>
+          <span v-else data-not-configured>Nothing applied yet</span>
         </p>
       </div>
 
@@ -274,7 +275,7 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
               </div>
               <StudioInputTree :key="searching ? 'found' : 'all'" :nodes="shownInputs" :label="versionWords" :highlight="reads" collapsed :open-all="searching" :reveal="reveal" />
               <p v-if="searching && !shownInputs.length" class="text-sm text-slate-500">Nothing in the input by that name.</p>
-              <p v-if="!inputs.length" class="text-sm text-slate-500">{{ assessment.from.kind === 'unresolved' ? 'It can’t be found here.' : 'It has no properties.' }}</p>
+              <p v-if="!inputs.length" class="text-sm text-slate-500" :data-input-empty="assessment.from.kind">{{ assessment.from.kind === 'none' ? 'Nothing known reaches the Transform yet. Connect a step into it.' : assessment.from.kind === 'unresolved' ? 'It can’t be found here.' : 'It has no properties.' }}</p>
             </section>
 
             <section :class="[panel, 'lg:col-start-3 lg:row-start-1', pane === 'output' ? '' : 'max-lg:hidden']" aria-labelledby="studio-output-heading" data-studio-output>
@@ -285,7 +286,10 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
               </div>
               <StudioOutputTree :nodes="shownOutputs" :label="versionWords" :selected="selected" :expanded="expandedOut" :open-all="searching" class="-mx-2" @open="open" @fold="foldOut" />
               <p v-if="searching && !shownOutputs.length" class="text-sm text-slate-500">Nothing in the output by that name.</p>
-              <p v-if="!outputs.length" class="text-sm text-slate-500">{{ assessment.target.kind === 'unresolved' ? 'The output Definition version can’t be found here.' : 'The output has no properties yet. Add some in General.' }}</p>
+              <p v-if="!outputs.length" class="text-sm text-slate-500" :data-output-empty="assessment.target.kind">
+                <template v-if="assessment.target.kind === 'none'">Nothing to map yet: choose what it creates in <button type="button" class="link" data-go-general @click="segment = 'general'">General</button>.</template>
+                <template v-else>{{ assessment.target.kind === 'unresolved' ? 'The output Definition version can’t be found here.' : 'The output has no properties yet. Add some in General.' }}</template>
+              </p>
           <div v-if="review.extras.length" class="mt-4 rounded-2xl bg-amber-50/70 p-3 text-sm ring-1 ring-amber-200" data-studio-extras>
             <p class="font-medium text-slate-900">{{ review.extras.length === 1 ? 'One mapping has' : `${review.extras.length} mappings have` }} no property to fill</p>
             <ul class="mt-1 flex flex-col gap-1">

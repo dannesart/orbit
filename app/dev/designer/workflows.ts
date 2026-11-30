@@ -34,8 +34,8 @@ export interface WorkflowPreset {
   readonly record: string
   /** The exact Feature version each step pins (featureKey). */
   readonly features: Readonly<Record<FeatureStep, string>>
-  /** The Transform's applied Mapping as it starts (its `to` is the applied output). */
-  readonly mapping: Mapping
+  /** The Transform's applied Mapping as it starts (its `to` is the applied output); null: not configured (nothing applied). */
+  readonly mapping: Mapping | null
   readonly connections: readonly Connection[]
   /** Where its steps are first drawn: only a starting picture, moved freely afterwards. */
   readonly layout: Layout
@@ -69,6 +69,14 @@ export const WORKFLOWS: readonly WorkflowPreset[] = Object.freeze([
     // else was moved to v4; every other workflow keeps the version it pins.
     id: 'candidate-account', name: 'Directory account', description: 'A Candidate gets a directory account: a username and initials derived from their names (Transform v4).',
     records: candidates, record: 'candidate-amara', features: { ...v2Consoles, transform: 'orbit.transform@4' }, mapping: CANDIDATE_TO_ACCOUNT, connections: INITIAL_CONNECTIONS, layout: INITIAL_POSITIONS,
+  },
+  {
+    // Mission #55B: a Transform with nothing applied (no Mapping, no output), to connect and configure
+    // from what arrives. The Record already hands on to a Console, so there's something to run; the
+    // Transform and the other Console are connected by you. Steps are the Designer's fixed four.
+    id: 'start-from-scratch', name: 'Start from scratch', description: 'A Candidate observed by a Console, and a Transform with nothing applied yet: connect it, and configure its first Mapping.',
+    records: candidates, record: 'candidate-amara', features: { ...v2Consoles, transform: 'orbit.transform@3' }, mapping: null,
+    connections: [{ source: 'record', target: 'console-in' }], layout: INITIAL_POSITIONS,
   },
 ].map((w) => Object.freeze(w as WorkflowPreset)))
 
