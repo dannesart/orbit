@@ -18,7 +18,7 @@ import { DESIGNER_WORKSPACE, definitionsPath, runsIn } from '../definitions/desi
 import { fromPiece, removeAt, replaceAt } from './parts'
 import type { DraftReview } from './preview'
 import { type IncomingView, inputTree } from './studio'
-import { describeSource } from './summary'
+import { compactSource, describeSource } from './summary'
 
 const props = defineProps<{
   draft: TransformDraft
@@ -115,7 +115,7 @@ function addField() {
 }
 const mappingOf = (name: string) => {
   const p = properties.value.find((x) => x.name === name)
-  return p ? describeSource(fromPiece(p.piece)) : null
+  return p ? compactSource(fromPiece(p.piece)) : null
 }
 const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
 const eyebrow = 'text-[11px] font-semibold tracking-wide text-slate-500 uppercase'
@@ -224,8 +224,8 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
               </label>
               <button type="button" class="link pb-2 text-sm" :aria-label="`Remove the property ${f.name || '(no name)'} and its mapping`" @click="removeField(i)">Remove</button>
             </div>
-            <p class="mt-1.5 truncate text-xs text-slate-500">
-              <template v-if="f.name && mappingOf(f.name)">← {{ mappingOf(f.name) }}</template>
+            <p class="mt-1.5 truncate text-xs text-slate-500" :title="f.name && mappingOf(f.name) ? `← ${mappingOf(f.name)!.detail}` : undefined">
+              <template v-if="f.name && mappingOf(f.name)">← {{ mappingOf(f.name)!.words }}</template>
               <template v-else>Not mapped yet</template>
             </p>
           </li>

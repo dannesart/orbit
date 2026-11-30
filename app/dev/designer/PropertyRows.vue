@@ -135,7 +135,7 @@ const recordName = inject(RECORD_NAME, computed(() => 'Record A'))
             <span class="mt-1 flex items-start gap-2 pl-5 text-xs" :class="r.state === 'not_set' ? 'text-amber-700' : r.state === 'unsupported' ? 'text-slate-500' : 'text-slate-600'">
               <!-- The arrow reads "made from"; an optional property left out, or one this version can't make, is made from nothing. -->
               <span v-if="r.state !== 'left_out' && r.state !== 'unsupported'" aria-hidden="true" class="text-slate-400">←</span>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ r.summary }}</span>
+              <span class="min-w-0 [overflow-wrap:anywhere]" :title="r.detail !== r.summary ? r.detail : undefined">{{ r.summary }}</span>
             </span>
             <span v-if="r.problem" class="mt-1 block pl-5 text-xs text-red-700">{{ r.problem }}</span>
           </span>

@@ -7,7 +7,7 @@ import type { TransformDraft } from './config'
 import { fromPiece } from './parts'
 import { type DraftReview, type Example, type OutputPreview, friendlyIssue } from './preview'
 import type { StudioOpening } from './studio'
-import { describeSource } from './summary'
+import { compactSource } from './summary'
 
 export type RowState = DraftReview['fields'][number]['state']
 
@@ -28,8 +28,10 @@ export interface PropertyRow {
   readonly name: string
   readonly type: string
   readonly state: RowState
-  /** What makes the value, in words; "Not mapped" when nothing does yet, "Left out" for an optional one. */
+  /** What makes the value, in words; "Not mapped" when nothing does yet, "Left out" for an optional one. A larger composition is counted: "2 values · 6 adjustments". */
   readonly summary: string
+  /** The same in full (a larger composition described, not counted). */
+  readonly detail: string
   /** The first actual error, in words; '' when there is none. */
   readonly problem: string
   /** The value the draft would make from the example; null when the preview has none. */
@@ -60,17 +62,20 @@ export function propertyRows(draft: TransformDraft, review: DraftReview, preview
   return review.fields.map((f) => {
     const piece = f.index >= 0 ? draft.properties[f.index]!.piece : null
     // What this Transform version can't make says so, whatever was mapped to it.
-    const summary = piece && f.state !== 'unsupported' ? describeSource(fromPiece(piece)) : stateWords[f.state]
+    const made = piece && f.state !== 'unsupported' ? compactSource(fromPiece(piece)) : null
+    const summary = made?.words ?? stateWords[f.state]
+    const detail = made?.detail ?? summary
     const inside = f.index >= 0 ? review.issues[f.index]?.[0] : undefined
     const problem = f.state === 'problem' ? (f.problems[0] ?? (inside ? friendlyIssue(inside, review.feature) : '')) : ''
     const example = hasExample && piece && f.state !== 'unsupported' ? exampleOf(preview!.output.values[f.index]) : null
     const type = typeWords[f.expected]
-    const shown = `${f.name || '(no name)'}, ${type}, ${stateWords[f.state]}${piece && f.state !== 'unsupported' ? `: ${summary}` : ''}.${problem ? ` ${problem}` : ''}${example ? ` ${exampleWords(example)}, not executed.` : ''}`
+    const shown = `${f.name || '(no name)'}, ${type}, ${stateWords[f.state]}${piece && f.state !== 'unsupported' ? `: ${detail}` : ''}.${problem ? ` ${problem}` : ''}${example ? ` ${exampleWords(example)}, not executed.` : ''}`
     return {
       name: f.name,
       type,
       state: f.state,
       summary,
+      detail,
       problem,
       example,
       label: `${shown} ${f.name ? 'Edit in Mapping Studio' : 'Name it in Mapping Studio'}`,

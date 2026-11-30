@@ -24,7 +24,7 @@ import NameText from './NameText.vue'
 import type { DraftProperty, Piece } from './parts'
 import { type Example, friendlyIssue } from './preview'
 import { FLAT, GUARANTEED, READING, type ReviewIssue, absenceWords, featureOf } from './reading'
-import { type OutputNode, type OutputStatus, OUTPUT_MARK, howWords } from './studio'
+import { type OutputNode, type OutputStatus, OUTPUT_MARK, howDetail, howWords } from './studio'
 
 type Construct = Extract<Piece, { kind: 'construct' }>
 type Copy = Extract<Piece, { kind: 'copy' }>
@@ -103,14 +103,15 @@ const childOf = (name: string) => built.value?.properties.find((p) => p.name ===
 /** A property's row: as the output tree has it, or (deeper than the tree goes) whether something makes it. */
 function rowOf(f: Field) {
   const n = props.rows?.find((r) => r.name === f.name)
-  if (n) return { mark: OUTPUT_MARK[n.status], how: howWords(n), problem: n.problem, waiting: n.status === 'not_mapped' }
+  if (n) return { mark: OUTPUT_MARK[n.status], how: howWords(n), detail: howDetail(n), problem: n.problem, waiting: n.status === 'not_mapped' }
   const made = !!childOf(f.name)
   const status: OutputStatus = made ? 'mapped' : f.optional === true ? 'left_out' : 'not_mapped'
-  return { mark: OUTPUT_MARK[status], how: made ? 'Made' : f.optional === true ? 'Left out' : 'Not mapped yet', problem: '', waiting: status === 'not_mapped' }
+  const how = made ? 'Made' : f.optional === true ? 'Left out' : 'Not mapped yet'
+  return { mark: OUTPUT_MARK[status], how, detail: how, problem: '', waiting: status === 'not_mapped' }
 }
 const rowWords = (f: Field) => {
   const r = rowOf(f)
-  return `${[...props.path, f.name].join(' › ')}, ${r.mark.words}: ${r.how}.${r.problem ? ` ${r.problem}` : ''} Edit`
+  return `${[...props.path, f.name].join(' › ')}, ${r.mark.words}: ${r.detail}.${r.problem ? ` ${r.problem}` : ''} Edit`
 }
 function setChild(name: string, next: Piece | null) {
   const piece = built.value
@@ -205,7 +206,7 @@ const control = 'rounded-lg border border-slate-200 bg-white py-1 pr-7 pl-2 font
               <span class="text-xs text-slate-400">{{ f.type === 'reference' ? versionWords(f.definition) : typeWords[f.type] }}</span>
               <span v-if="f.optional === true" class="shrink-0 rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-medium text-slate-500">Optional</span>
             </span>
-            <span class="mt-0.5 block text-xs [overflow-wrap:anywhere]" :class="rowOf(f).waiting ? 'text-amber-700' : 'text-slate-500'" data-row-how>{{ rowOf(f).how }}</span>
+            <span class="mt-0.5 block text-xs [overflow-wrap:anywhere]" :class="rowOf(f).waiting ? 'text-amber-700' : 'text-slate-500'" :title="rowOf(f).detail !== rowOf(f).how ? rowOf(f).detail : undefined" data-row-how>{{ rowOf(f).how }}</span>
             <span v-if="rowOf(f).problem" class="mt-0.5 block text-xs text-red-700">{{ rowOf(f).problem }}</span>
           </span>
           <svg class="mt-1 size-4 shrink-0 text-slate-300 transition group-hover:text-slate-500" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke-linecap="round" stroke-linejoin="round" /></svg>

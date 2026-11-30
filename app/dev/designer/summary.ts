@@ -53,8 +53,71 @@ export function describeSource(source: Expression | Argument): string {
   }
 }
 
+/** What a value is made of, counted from its expression tree. */
+export interface Composition {
+  /** Values read from the input (a field, or a value inside it by its path). */
+  readonly values: number
+  /** Fixed texts among the parts (a separator between parts isn't one). */
+  readonly texts: number
+  /** Operations applied one after another to a value, a group or the result (operations.ts). */
+  readonly adjustments: number
+  /** Something the counts can't say (a copy, a built object, an operation that isn't an adjustment). */
+  readonly other: boolean
+}
+
+/** The counts of a value's tree, exactly: every read, fixed text and adjustment, at any depth. */
+export function compositionOf(source: Expression | Argument): Composition {
+  let values = 0, texts = 0, adjustments = 0, other = false
+  const walk = (e: Expression | Argument): void => {
+    switch (e.kind) {
+      case 'property': case 'path': values++; return
+      case 'literal': texts++; return
+      case 'list': e.items.forEach(walk); return
+      case 'call': {
+        if (isStep(e)) { adjustments++; return walk(e.args[0]!) }
+        const [first, second] = e.args
+        // A join: its parts are counted; what goes between them is how they're joined, not a part.
+        if (e.fn === 'join' && first?.kind === 'list' && (!second || second.kind === 'literal')) return walk(first)
+        other = true
+        return
+      }
+      default: other = true
+    }
+  }
+  walk(source)
+  return { values, texts, adjustments, other }
+}
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * A value in a compact overview (the Output tree, a row): its words while they stay readable, and
+ * for a larger composition what it's made of, counted from its tree: "2 values · 6 adjustments".
+ * `detail` is always the full description, for where there's room (a tooltip, a screen reader, the
+ * inspector), so nothing is lost. Problems are never part of either: they're shown on their own.
+ */
+export function compactSource(source: Expression | Argument): { readonly words: string; readonly detail: string; readonly compact: boolean } {
+  const detail = describeSource(source)
+  const c = compositionOf(source)
+  const large = !c.other && (c.adjustments >= 3 || c.values + c.texts >= 4)
+  if (!large) return { words: detail, detail, compact: false }
+  const words = [
+    counted(c.values, 'value', 'values'),
+    ...(c.texts ? [counted(c.texts, 'fixed text', 'fixed texts')] : []),
+    ...(c.adjustments ? [counted(c.adjustments, 'adjustment', 'adjustments')] : []),
+  ].join(' · ')
+  return { words, detail, compact: true }
+}
+
 /** A property in words: "fullName ← firstName (trimmed) + a space + lastName". */
 export const describeProperty = (property: MappingProperty) => `${property.name || 'unnamed'} ← ${describeSource(property.source)}`
+
+/** A property in a compact overview: "initials ← 2 values · 6 adjustments", and in full as `detail`. */
+export function compactProperty(property: MappingProperty): { readonly words: string; readonly detail: string } {
+  const { words, detail } = compactSource(property.source)
+  const name = property.name || 'unnamed'
+  return { words: `${name} ← ${words}`, detail: `${name} ← ${detail}` }
+}
 
 /** At most `limit` lines for a node, and how many more there are. */
 export function summarize(properties: readonly MappingProperty[], limit = 3): { lines: string[]; more: number } {

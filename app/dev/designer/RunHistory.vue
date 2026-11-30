@@ -6,7 +6,7 @@ import { type Step, outcomeLabel, shapeOf } from '../features/experiment'
 import RunResult from './RunResult.vue'
 import { type Configuration, type RunRecord, findDefinition, labelOf } from './config'
 import { pathWords } from './flow'
-import { describeProperty } from './summary'
+import { compactProperty } from './summary'
 
 const props = defineProps<{ step: Step; stale: boolean; runNumber: number; runs: readonly RunRecord[]; config: Configuration }>()
 const label = (ref: DefinitionRef) => labelOf(props.config, ref)
@@ -46,7 +46,8 @@ const mappingIds = computed(() => [...new Set(props.config.mappings.map((m) => m
           <li v-for="m in config.mappings.filter((x) => x.id === id)" :key="m.version">
             <span class="font-medium">v{{ m.version }}</span>
             <span v-if="m.id === config.mapping.id && m.version === config.mapping.version" class="ml-1 rounded-full bg-accent-50 px-1.5 text-xs font-medium text-accent-800 ring-1 ring-accent-200">applied</span>
-            <span class="block text-xs text-slate-500">{{ m.properties.map(describeProperty).join(' · ') || 'Makes nothing' }}</span>
+            <!-- Each property compact ("initials ← 2 values · 6 adjustments"), in full on hover; "; " between them, as a count has " · " inside -->
+            <span class="block text-xs [overflow-wrap:anywhere] text-slate-500" :title="m.properties.map((p) => compactProperty(p).detail).join('; ') || undefined">{{ m.properties.map((p) => compactProperty(p).words).join('; ') || 'Makes nothing' }}</span>
           </li>
         </ul>
       </div>

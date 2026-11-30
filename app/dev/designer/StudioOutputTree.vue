@@ -14,7 +14,7 @@ import DefinitionsIcon from '../definitions/DefinitionsIcon.vue'
 import DesignerIcon from './DesignerIcon.vue'
 import NameText from './NameText.vue'
 import StudioOutputTree from './StudioOutputTree.vue'
-import { type OutputNode, OUTPUT_MARK, howWords } from './studio'
+import { type OutputNode, OUTPUT_MARK, howDetail, howWords } from './studio'
 
 const props = withDefaults(defineProps<{
   nodes: readonly OutputNode[]
@@ -56,7 +56,7 @@ const isSelected = (n: OutputNode) => !!props.selected && props.selected.join(' 
         :class="isSelected(n) ? 'bg-accent-50 ring-1 ring-accent-200 ring-inset' : 'hover:bg-slate-50'"
         :aria-expanded="isSelected(n)"
         aria-controls="studio-inspector"
-        :aria-label="`${n.path.join(' › ')}, ${MARK[n.status].words}: ${howWords(n)}.${n.problem ? ` ${n.problem}` : ''} ${isSelected(n) ? 'Close the inspector' : 'Edit'}`"
+        :aria-label="`${n.path.join(' › ')}, ${MARK[n.status].words}: ${howDetail(n)}.${n.problem ? ` ${n.problem}` : ''} ${isSelected(n) ? 'Close the inspector' : 'Edit'}`"
         :data-selected="isSelected(n) || undefined"
         :data-output-row="n.path.join(' › ')"
         @click="emit('open', n.path)"
@@ -75,7 +75,7 @@ const isSelected = (n: OutputNode) => !!props.selected && props.selected.join(' 
             <span v-if="n.how.kind === 'value'" aria-hidden="true" class="text-slate-400">←</span>
             <DefinitionsIcon v-else-if="n.how.kind === 'build'" name="object" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
             <DefinitionsIcon v-else-if="n.how.kind === 'copy'" name="reference" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ howWords(n) }}</span>
+            <span class="line-clamp-3 min-w-0 [overflow-wrap:anywhere]" :title="howDetail(n)">{{ howWords(n) }}</span>
           </span>
           <span v-if="n.problem" class="mt-1 block text-xs text-red-700">{{ n.problem }}</span>
         </span>

@@ -10,7 +10,7 @@ import { type DraftReview, type Example, type OutputPreview, friendlyIssue } fro
 import type { ApplyAssessment } from './config'
 import type { Problem, ProblemCategory } from './problems'
 import { type Reading, absenceWords, readables } from './reading'
-import { describeSource } from './summary'
+import { compactSource } from './summary'
 
 const key = (path: PropertyPath) => JSON.stringify(path)
 const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i])
@@ -129,7 +129,8 @@ export type OutputStatus = 'mapped' | 'not_mapped' | 'left_out' | 'incomplete' |
 
 /** How a property is made, in words. */
 export type How =
-  | { readonly kind: 'value'; readonly words: string }
+  /** `words` compact for a larger composition ("2 values · 6 adjustments"), `detail` always in full (summary.ts compactSource). */
+  | { readonly kind: 'value'; readonly words: string; readonly detail: string }
   | { readonly kind: 'build'; readonly words: string }
   | { readonly kind: 'copy'; readonly words: string }
   | { readonly kind: 'none' }
@@ -161,7 +162,8 @@ function howOf(piece: Piece | null): How {
   if (!piece) return { kind: 'none' }
   if (piece.kind === 'construct') return { kind: 'build', words: presenceWords(piece) }
   if (piece.kind === 'copy') return { kind: 'copy', words: piece.from ? `Copied whole from ${piece.from.length ? piece.from.join(' › ') : 'the whole input'}` : 'Copied whole… (what to copy isn’t chosen yet)' }
-  return { kind: 'value', words: describeSource(fromPiece(piece)) }
+  const { words, detail } = compactSource(fromPiece(piece))
+  return { kind: 'value', words, detail }
 }
 
 const TOP: Record<DraftReview['fields'][number]['state'], OutputStatus> = { set: 'mapped', not_set: 'not_mapped', left_out: 'left_out', problem: 'problem', unsupported: 'unsupported' }
@@ -216,6 +218,9 @@ export const OUTPUT_MARK: Record<OutputStatus, { mark: string; tone: string; wor
 }
 
 /** How an output place is made, in words (or why nothing makes it). */
+/** How a place is made, in full: the same as howWords, with a larger composition described rather than counted. */
+export const howDetail = (n: OutputNode): string => (n.status !== 'unsupported' && n.how.kind === 'value' ? n.how.detail : howWords(n))
+
 export function howWords(n: OutputNode): string {
   if (n.status === 'unsupported') return 'This Transform version can’t make it'
   if (n.how.kind !== 'none') return n.how.words
