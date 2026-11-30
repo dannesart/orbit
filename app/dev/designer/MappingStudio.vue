@@ -63,7 +63,7 @@ const props = defineProps<{
   /** Where it opens (the Designer's inspector asks for a segment, or a property's editor); Mapping otherwise. */
   start?: StudioOpening | null
 }>()
-const emit = defineEmits<{ 'update:draft': [TransformDraft]; apply: []; cancel: []; undo: []; back: [] }>()
+const emit = defineEmits<{ 'update:draft': [TransformDraft]; apply: []; cancel: []; undo: []; back: []; configure: [] }>()
 
 type Segment = StudioOpening['segment']
 const SEGMENTS: Segment[] = ['general', 'mapping', 'preview']
@@ -228,7 +228,7 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
 
       <!-- General: Input, then what to create and its structure; the Feature version and what's applied, in a line -->
       <div v-if="segment === 'general'" class="mx-auto flex max-w-3xl flex-col">
-        <StructureEditor :draft="draft" :config="config" :target="target" :structure="structure" :review="review" :input="input" :incoming="incoming" :input-unresolved="assessment.from.kind === 'unresolved'" @update:draft="emit('update:draft', $event)" />
+        <StructureEditor :draft="draft" :config="config" :target="target" :structure="structure" :review="review" :input="input" :incoming="incoming" :input-unresolved="assessment.from.kind === 'unresolved'" @update:draft="emit('update:draft', $event)" @configure="emit('configure')" />
         <p class="mt-4 flex flex-wrap justify-center gap-x-2 gap-y-1 text-xs text-slate-500" data-studio-feature>
           <span :title="'The exact version the Transform step pins. Any version that accepts the Mapping can invoke it.'">Invoked by {{ feature }}</span>
           <span aria-hidden="true">·</span>

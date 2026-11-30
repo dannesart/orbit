@@ -47,14 +47,19 @@ export function reconcile(draft: TransformDraft, input: DefinitionVersion, targe
   return { ...draft, properties, aside: setAside }
 }
 
-/** Why a set-aside mapping isn't part of the draft for `target`, in words. */
-export function asideReason(property: DraftProperty, input: DefinitionVersion, target: DefinitionVersion, targetLabel: string, reading: Reading = FLAT): string {
+/**
+ * Why a set-aside mapping isn't part of the draft for `target`, in words. `active`: the draft's
+ * mappings in use, to tell "another one fills it" from "it doesn't work with this input" (Mission
+ * #55A: a mapping the domain's checks refuse for the input is set aside, not discarded).
+ */
+export function asideReason(property: DraftProperty, input: DefinitionVersion, target: DefinitionVersion, targetLabel: string, reading: Reading = FLAT, active: readonly DraftProperty[] = []): string {
   if (!property.name) return 'It has no name.'
   const field = target.fields.find((f) => f.name === property.name)
   if (!field) return `${targetLabel} has no ${property.name}.`
   const type = typeOf(property, input, reading)
   if (type && type !== field.type) return `It makes ${words[type]}, and ${property.name} here is ${words[field.type]}.`
-  return `${property.name} already has a value.`
+  if (active.some((p) => p.name === property.name)) return `${property.name} already has a value.`
+  return `It can’t be made from ${input.name} · v${input.version} as it is.`
 }
 
 const words: Record<string, string> = { string: 'text', number: 'a number', boolean: 'yes or no', 'string[]': 'a list', invalid: 'something invalid' }

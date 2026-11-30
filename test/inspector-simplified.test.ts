@@ -208,7 +208,9 @@ describe('General: Input → what to create → Output', () => {
     const onUpdate = vi.fn()
     const differs = await renderSurface('Mapping Studio', config, draft, v2, record, { start: { segment: 'general' }, incoming: { step: 'Console · Step 1', ref: { id: 'def-c', version: 1 } }, 'onUpdate:draft': onUpdate })
     expect(relation(differs)).toBe('differs')
-    expect(text(differs)).toMatch(/Console · Step 1 hands on .*\. This Mapping reads Definition A · v1 and stays as it is\./)
+    // Each contract named for what it is (Mission #55A): what arrives, and what the applied Mapping reads
+    expect(text(differs)).toMatch(/Receives def-c · v1 from Console · Step 1 Applied Mapping reads Definition A · v1/)
+    expect(differs).not.toMatch(/data-contract="draft"/)
     expect(onUpdate).not.toHaveBeenCalled()
   })
 

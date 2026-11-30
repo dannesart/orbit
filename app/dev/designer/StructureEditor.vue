@@ -12,6 +12,8 @@ import { DEFINITIONS, WORKSPACE, definitionLabel } from '../features/experiment'
 import { type Configuration, type TransformDraft, catalogue, inputIn, inputOf, labelOf, outputOf, scopeOf } from './config'
 import DesignerIcon from './DesignerIcon.vue'
 import ContractOverview from './ContractOverview.vue'
+import InputContracts from './InputContracts.vue'
+import { inputContracts } from './contextual'
 import { FLAT, READING } from './reading'
 import { asideReason, reconcile } from './switching'
 import { DESIGNER_WORKSPACE, definitionsPath, runsIn } from '../definitions/designer'
@@ -33,7 +35,11 @@ const props = defineProps<{
   /** The input Definition version can't be resolved here: said so, never shown as empty. */
   inputUnresolved?: boolean
 }>()
-const emit = defineEmits<{ 'update:draft': [TransformDraft] }>()
+const emit = defineEmits<{
+  'update:draft': [TransformDraft]
+  /** "Configure for" what arrives: the Designer makes that draft (contextual.ts configureFor), as one undoable change. */
+  configure: []
+}>()
 const update = (next: Partial<TransformDraft>) => emit('update:draft', { ...props.draft, ...next })
 
 const keyOf = (ref: DefinitionRef) => `${ref.id}@${ref.version}`
@@ -48,17 +54,13 @@ function switchTo(next: Partial<TransformDraft>) {
   emit('update:draft', reconcile(draft, inputIn(draft, scope).definition, outputOf(props.config, draft, scope).definition, reading.value))
 }
 
-// --- Input: what the Mapping reads, and what reaches the Transform ---
+// --- Input: what the draft reads, beside what reaches the Transform and what's applied (contextual.ts) ---
 const reads = computed(() => inputOf(props.draft))
 const readsLabel = computed(() => labelOf(props.config, reads.value))
 const inputs = computed(() => inputTree(props.input, reading.value))
-/** matches, differs, unknown (connected, nothing known reaches it) or none (not connected). */
-const relation = computed(() => {
-  const { step, ref } = props.incoming
-  if (!step) return 'none'
-  if (!ref) return 'unknown'
-  return sameDefinition(ref, reads.value) ? 'matches' : 'differs'
-})
+const contracts = computed(() => inputContracts({ connected: !!props.incoming.step, ref: props.incoming.ref }, props.config, props.draft))
+/** matches (all three agree), differs, unknown (connected, nothing known reaches it) or none (not connected). */
+const relation = computed(() => ({ agree: 'matches', differs: 'differs', unknown: 'unknown', none: 'none' } as const)[contracts.value.situation])
 
 // --- Output ---
 /** What can be chosen: the catalogue, as far as the step's workspace resolves it (scopeOf). */
@@ -69,7 +71,7 @@ function setCatalogue(key: string) {
 }
 const outputs = computed(() => inputTree(props.target.definition, reading.value))
 const aside = computed(() => (props.draft.aside ?? []).map((p) => ({
-  name: p.name || 'Unnamed', source: describeSource(fromPiece(p.piece)), reason: asideReason(p, props.input, props.target.definition, props.target.label, reading.value),
+  name: p.name || 'Unnamed', source: describeSource(fromPiece(p.piece)), reason: asideReason(p, props.input, props.target.definition, props.target.label, reading.value, props.draft.properties),
 })))
 // What can be chosen, by where it comes from (Experiment #7). Only what this workspace may use:
 // another workspace's Definitions aren't listed at all, not even disabled.
@@ -130,7 +132,11 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div class="min-w-0 flex-1">
           <h2 id="input-heading" :class="eyebrow">Input</h2>
-          <p class="mt-1 text-base font-semibold text-slate-900" data-input-pinned>{{ readsLabel }}</p>
+          <!-- What the draft reads (what's edited below), said as the draft's when it isn't what's applied -->
+          <p class="mt-1 flex flex-wrap items-baseline gap-x-2 text-base font-semibold text-slate-900" data-input-pinned>
+            {{ readsLabel }}
+            <span v-if="contracts.draftChanged" class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200" data-input-draft>Draft · not applied</span>
+          </p>
         </div>
         <p
           class="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1"
@@ -147,8 +153,8 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
           <template v-else>From {{ incoming.step }}</template>
         </p>
       </div>
-      <p v-if="relation === 'differs'" class="mt-2 text-xs text-amber-900" data-input-differs>{{ incoming.step }} hands on {{ labelOf(config, incoming.ref!) }}. This Mapping reads {{ readsLabel }} and stays as it is.</p>
-      <p v-else-if="relation === 'unknown'" class="mt-2 text-xs text-slate-500">Nothing known reaches {{ incoming.step }} yet.</p>
+      <!-- Where what arrives, what's applied and what the draft reads differ: each named, and the way to reconcile them -->
+      <InputContracts class="mt-3" :contracts="contracts" :from="incoming.step" :label="(ref) => scopeOf(config, runsIn(workspace)).label(ref)" :configure="incoming.configure ?? null" @configure="emit('configure')" />
       <div class="mt-4 border-t border-slate-100 pt-3">
         <ContractOverview v-if="inputs.length" :nodes="inputs" :label="versionWords" :name="readsLabel" />
         <p v-else class="text-sm" :class="inputUnresolved ? 'text-red-700' : 'text-slate-500'">{{ inputUnresolved ? 'It can’t be found here.' : 'It has no properties.' }}</p>

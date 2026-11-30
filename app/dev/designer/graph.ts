@@ -3,7 +3,7 @@
 // never connections, numbering or what runs. Types only from @xyflow/vue, so this file (and its
 // tests) never load the canvas library.
 import type { Edge, EdgeMarker, Node, XYPosition } from '@xyflow/vue'
-import { type Connection, type FlowRun, STEPS, type StepId, connectionKey, stepBadge, stepTitle } from './flow'
+import { type Connection, type ConnectionStatus, type FlowRun, STEPS, type StepId, connectionKey, stepBadge, stepTitle } from './flow'
 
 /** Where each step is first drawn. Only a starting picture: every workflow may have its own (workflows.ts). */
 export type Layout = Readonly<Record<StepId, XYPosition>>
@@ -39,17 +39,19 @@ export const resetPositions = (nodes: readonly Node[], layout: Layout = INITIAL_
   nodes.map((n) => ({ ...n, position: { ...layout[n.id as StepId] } }))
 
 /**
- * The connections as arrows. One the contracts can't accept is drawn as a problem; one nothing
- * travelled along in the shown run (it wasn't on that run's path, or its target wasn't invoked)
- * is dashed. Each can be selected, deleted or moved by its end.
+ * The connections as arrows, by their status (flow.ts connectionStatuses): an incompatible one is
+ * drawn as a problem with a short label, "Doesn’t fit" (why, in its accessible name and when it's
+ * selected); a pending one, whose input isn't known yet, is dotted; a compatible one stays quiet,
+ * dashed when nothing travelled along it in the shown run (it wasn't on that run's path, or its
+ * target wasn't invoked). Each can be selected, deleted or moved by its end.
  */
-export function drawEdges(connections: readonly Connection[], shown: FlowRun, problems: ReadonlyMap<string, string>, recordName?: string): Edge[] {
+export function drawEdges(connections: readonly Connection[], shown: FlowRun, statuses: ReadonlyMap<string, ConnectionStatus>, recordName?: string): Edge[] {
   const arrow = { type: 'arrowclosed', width: 18, height: 18 } as EdgeMarker
   return connections.map((c) => {
     const key = connectionKey(c)
     const at = shown.path.indexOf(c.source)
     const travelled = at >= 0 && shown.path[at + 1] === c.target && c.target !== 'record' && !!shown.steps[c.target]
-    const problem = problems.get(key)
+    const status = statuses.get(key) ?? { kind: 'compatible' }
     const said = `${stepTitle(c.source, recordName)} hands on to ${stepTitle(c.target, recordName)}`
     return {
       id: key,
@@ -60,9 +62,12 @@ export function drawEdges(connections: readonly Connection[], shown: FlowRun, pr
       reconnectable: true,
       // Reachable with Tab, to select (Enter) and remove (Delete). The library's own camel-cased
       // tabIndex does nothing on an SVG element, so the attribute is given as SVG spells it.
-      domAttributes: { tabindex: 0 },
-      class: problem ? 'designer-edge designer-edge--problem' : travelled ? 'designer-edge' : 'designer-edge designer-edge--unused',
-      ariaLabel: problem ? `${said}. ${problem}` : travelled ? said : `${said}. Nothing travelled along it in the shown run`,
+      domAttributes: { tabindex: 0, 'data-connection-status': status.kind },
+      ...(status.kind === 'incompatible' ? { label: 'Doesn’t fit', labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 999 } : {}),
+      class: status.kind === 'incompatible' ? 'designer-edge designer-edge--problem'
+        : status.kind === 'pending' ? 'designer-edge designer-edge--pending'
+          : travelled ? 'designer-edge' : 'designer-edge designer-edge--unused',
+      ariaLabel: status.kind !== 'compatible' ? `${said}. ${status.reason}` : travelled ? said : `${said}. Nothing travelled along it in the shown run`,
     }
   })
 }

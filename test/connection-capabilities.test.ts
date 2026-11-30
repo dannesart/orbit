@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { type DefinitionRef, refOf } from '../shared/features/definitions'
 import { orbitConsole, orbitConsoleV2, orbitTransformV2 } from '../shared/features/features'
 import { A1, APPLICANT, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, PINS, RECORD_ID, WORKSPACE, definitionLabel } from '../app/dev/features/experiment'
-import { type Contracts, INITIAL_CONNECTIONS, type StepFeatures, checkConnection, connectionProblems, runFlow } from '../app/dev/designer/flow'
+import { type Contracts, INITIAL_CONNECTIONS, type StepFeatures, checkConnection, connectionProblems, connectionStatuses, runFlow } from '../app/dev/designer/flow'
 
 describe('Connections follow each step’s Feature version', () => {
   const steps = (consoleIn = orbitConsole, consoleOut = orbitConsole): StepFeatures => ({ 'console-in': consoleIn, 'transform': orbitTransformV2, 'console-out': consoleOut })
@@ -31,10 +31,14 @@ describe('Connections follow each step’s Feature version', () => {
     expect(problems.get('console-in->transform')).toBe('Transform reads Definition A · v1, but receives Applicant · v1.')
   })
 
-  it('says so when connecting, too', () => {
-    const verdict = checkConnection([], { source: 'record', target: 'console-in' }, contracts(composed, steps()))
-    expect(verdict).toEqual({ ok: false, reason: 'Orbit.Console v1 doesn’t accept Applicant · v1, which Record A hands on: it has objects or other Definitions inside it (contact, preferences, home).' })
-    expect(checkConnection([], { source: 'record', target: 'console-in' }, contracts(composed, steps(orbitConsoleV2)))).toEqual({ ok: true })
+  it('connects it as intended, and its status says why it doesn’t fit (Mission #55A)', () => {
+    const link = { source: 'record', target: 'console-in' } as const
+    expect(checkConnection([], link, contracts(composed, steps()))).toEqual({ ok: true })
+    expect(connectionStatuses([link], contracts(composed, steps())).get('record->console-in')).toEqual({
+      kind: 'incompatible', receives: composed,
+      reason: 'Orbit.Console v1 doesn’t accept Applicant · v1: it has objects or other Definitions inside it (contact, preferences, home).',
+    })
+    expect(connectionStatuses([link], contracts(composed, steps(orbitConsoleV2))).get('record->console-in')).toEqual({ kind: 'compatible' })
   })
 
   it('leaves flat contracts and existing wording as they were', () => {

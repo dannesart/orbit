@@ -35,12 +35,14 @@ import MappingStudio from './MappingStudio.vue'
 import type { AppliedPreview, IncomingView, StudioOpening } from './studio'
 import TransformInspector from './TransformInspector.vue'
 import StepNode, { type StepView } from './StepNode.vue'
+import DesignerIcon from './DesignerIcon.vue'
 import ObservedTree from './ObservedTree.vue'
 import { drawEdges, initialNodes, nodeLabel, resetPositions } from './graph'
 import {
   type Connection, type Contracts, type FeatureStep, type FlowRun, type StepFeatures, type StepId, checkConnection, connectionKey,
-  connectionProblems, flowOutcome, handsOn, incomingTo, pathOf, runFlow, stepBadge, stepTitle,
+  connectionStatuses, flowOutcome, handsOn, incomingTo, pathOf, runFlow, stepBadge, stepTitle,
 } from './flow'
+import { arriving, configureFor, inputContracts } from './contextual'
 import { READING, readingOf } from './reading'
 import { reconcile } from './switching'
 import {
@@ -128,12 +130,14 @@ const contracts = computed<Contracts>(() => ({
   recordName: currentRecord.value.name,
   transform: { reads: appliedMapping.value.from, makes: appliedMapping.value.to },
   definitions: allDefinitions(config.value),
-  label,
+  // As this workspace may see each version (scopeOf): never another workspace's name, in any reason.
+  label: (ref: DefinitionRef) => scope.value.label(ref),
   features: features.value,
   featureLabel: featureWords,
 }))
 const path = computed(() => pathOf(connections.value))
-const problems = computed(() => connectionProblems(connections.value, contracts.value))
+/** Each connection's status (compatible, incompatible, pending), from the whole graph as it is now: never stored. */
+const statuses = computed(() => connectionStatuses(connections.value, contracts.value))
 // What a run depends on. The draft isn't part of it: runs use the applied versions.
 const snapshot = computed(() => JSON.stringify([selectedRecord.value, pinKey.value, recordText.value, stepFeatures.value, config.value.mapping, connections.value.map(connectionKey)]))
 const stale = computed(() => snapshot.value !== ranWith.value)
@@ -268,7 +272,15 @@ const nodes = ref<Node[]>(initialNodes(path.value, preset.layout, currentRecord.
 const flow = shallowRef<VueFlowInstance>()
 /** The arrow that's selected (to remove with Delete), kept here: the arrows are drawn from the connections. */
 const selectedEdge = ref<string | null>(null)
-const edges = computed(() => drawEdges(connections.value, shown.value, problems.value, currentRecord.value.name).map((e) => ({ ...e, selected: e.id === selectedEdge.value })))
+const edges = computed(() => drawEdges(connections.value, shown.value, statuses.value, currentRecord.value.name).map((e) => ({ ...e, selected: e.id === selectedEdge.value })))
+/** The selected arrow, when it doesn't fit or its input isn't known: said in full where the hint sits, with what can be done. */
+const selectedStatus = computed(() => {
+  const key = selectedEdge.value
+  const status = key ? statuses.value.get(key) : undefined
+  if (!key || !status || status.kind === 'compatible') return null
+  const [source, target] = key.split('->') as [StepId, StepId]
+  return { key, source, target, status }
+})
 // A node's name says its place on the path, which follows the connections.
 watch([path, () => currentRecord.value.name], ([p, name]) => (nodes.value = nodes.value.map((n) => ({ ...n, ariaLabel: nodeLabel(n.id as StepId, p, name) }))))
 
@@ -311,11 +323,20 @@ const verdict = (c: Connection) => checkConnection(connections.value, c, contrac
 const isValidConnection = (c: { source: string; target: string }) =>
   connections.value.some((x) => connectionKey(x) === connectionKey(asConnection(c))) || verdict(asConnection(c)).ok
 
+/**
+ * The connections after a change. Made as intended even when what arrives doesn't fit (or isn't
+ * known yet): that arrow is then selected, so why, and what can be done, is said straight away.
+ */
+function made(next: readonly Connection[], changed: Connection) {
+  connections.value = next
+  refusal.value = null
+  if (statuses.value.get(connectionKey(changed))?.kind !== 'compatible') selectedEdge.value = connectionKey(changed)
+}
 function connect(c: FlowConnection) {
   const candidate = asConnection(c)
   if (connections.value.some((x) => connectionKey(x) === connectionKey(candidate))) return
   const result = verdict(candidate)
-  if (result.ok) connections.value = [...connections.value, candidate]
+  if (result.ok) made([...connections.value, candidate], candidate)
   else refuse(result.reason)
 }
 /** The step under where a gesture ended, if any (a drop anywhere on a step counts, not only on its dot). */
@@ -338,7 +359,7 @@ function connectEnd({ event, connectionState }: ConnectEndEvent) {
   if (!to || to === from) return
   const candidate = connectionState.fromHandle?.type === 'target' ? { source: to, target: from } : { source: from, target: to }
   const result = verdict(candidate)
-  if (result.ok) connections.value = [...connections.value, candidate]
+  if (result.ok) made([...connections.value, candidate], candidate)
   else refuse(result.reason)
 }
 function reconnectStart(edge: { source: string; target: string }) {
@@ -350,7 +371,7 @@ function reconnect({ edge, connection }: EdgeReconnectEvent) {
   const next = asConnection(connection)
   const result = verdict(next)
   if (!result.ok) return refuse(result.reason)
-  connections.value = connections.value.map((c) => (connectionKey(c) === connectionKey(old) ? next : c))
+  made(connections.value.map((c) => (connectionKey(c) === connectionKey(old) ? next : c)), next)
 }
 /** Dropped away from any step: the connection is removed. Dropped on one that can't take it: kept, and why. */
 function reconnectEnd({ event, edge, connectionState }: EdgeReconnectEndEvent) {
@@ -364,7 +385,7 @@ function reconnectEnd({ event, edge, connectionState }: EdgeReconnectEndEvent) {
   const keepSource = connectionState.fromHandle?.type === 'source'
   const next = keepSource ? { source: old.source, target: to } : { source: to, target: old.target }
   const result = checkConnection(connections.value, next, contracts.value, old)
-  if (result.ok) connections.value = connections.value.map((c) => (connectionKey(c) === connectionKey(old) ? next : c))
+  if (result.ok) made(connections.value.map((c) => (connectionKey(c) === connectionKey(old) ? next : c)), next)
   else refuse(result.reason)
 }
 function disconnect(removed: readonly { id: string }[]) {
@@ -447,10 +468,22 @@ const transformStatus = computed<StepView['config']>(() => {
 
 /** The shown run's result for a node: null for Record A, and for a step that run didn't invoke. */
 const stepOf = (id: StepId): Step => (id === 'record' ? null : shown.value.steps[id] ?? null)
-/** What a step receives that its contract can't accept, from the connection into it. */
-const problemInto = (id: StepId) => {
+/** The status of the connection into a step (none when nothing is connected into it). */
+const statusInto = (id: StepId) => {
   const into = connections.value.find((c) => c.target === id)
-  return (into && problems.value.get(connectionKey(into))) ?? null
+  return into ? statuses.value.get(connectionKey(into)) ?? null : null
+}
+/**
+ * What arrives at a step, for its card, when it doesn't fit or isn't known yet: a few words, and why
+ * in full. The Transform says what it receives (what it reads is on the card already); a Console
+ * says what it can't take.
+ */
+const inputInto = (id: StepId): StepView['input'] => {
+  const status = statusInto(id)
+  if (!status || status.kind === 'compatible') return null
+  if (status.kind === 'pending') return { kind: 'pending', label: 'Input not known yet', reason: status.reason }
+  const what = scope.value.label(status.receives)
+  return { kind: 'incompatible', label: id === 'transform' ? `Receives ${what}` : `Can’t take ${what}`, reason: status.reason }
 }
 
 const views = computed<Record<StepId, StepView>>(() => {
@@ -473,7 +506,7 @@ const views = computed<Record<StepId, StepView>>(() => {
       flow: { text: observes ? `Observes ${label(observes)}` : 'Nothing arrives yet' }, detail: 'Hands it on unchanged',
       meta: versionWords(features.value[step]), metaTitle: `${featureWords(step)} · ${stepFeatures.value[step]}`,
       config: features.value[step].id.startsWith('orbit.') ? null : { label: 'Misbehaving on purpose', tone: 'info' },
-      problem: problemInto(step), outcome: outcome(step), stale: stale.value,
+      input: inputInto(step), outcome: outcome(step), stale: stale.value,
     }
   }
   const pinned = resolve(pin.value.ref)
@@ -483,7 +516,7 @@ const views = computed<Record<StepId, StepView>>(() => {
     'record': {
       badge: stepBadge('record', p), icon: 'record', title: currentRecord.value.name,
       flow: { text: definitionLabel(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,
-      meta: 'Record · in memory', config: recordStatus.value, problem: null, outcome: null, stale: false,
+      meta: 'Record · in memory', config: recordStatus.value, input: null, outcome: null, stale: false,
     },
     'console-in': consoleView('console-in'),
     'transform': {
@@ -492,7 +525,7 @@ const views = computed<Record<StepId, StepView>>(() => {
       detail: output ? `${mapped} of ${count(output.fields.length)} mapped` : null,
       meta: `${versionWords(features.value.transform)} · Mapping v${config.value.mapping.version}`,
       metaTitle: `${featureWords('transform')} · ${stepFeatures.value.transform} · Mapping v${config.value.mapping.version}`,
-      config: transformStatus.value, problem: problemInto('transform'), outcome: outcome('transform'), stale: stale.value,
+      config: transformStatus.value, input: inputInto('transform'), outcome: outcome('transform'), stale: stale.value,
     },
     'console-out': consoleView('console-out'),
   }
@@ -587,7 +620,11 @@ const descriptions: Record<StepId, string> = {
 /** The shown run as a whole, never better than it went: it stopped where a step didn't succeed. */
 const runWords = computed(() => {
   const outcome = flowOutcome(shown.value)
-  if (outcome.kind === 'stopped') return `Run ${runNumber.value} stopped at ${stepTitle(outcome.at)}`
+  // Where, and how (not attempted, or failed); why in full is that step's own evidence, in its inspector.
+  if (outcome.kind === 'stopped') {
+    const how = shown.value.steps[outcome.at]?.evidence.outcome
+    return `Run ${runNumber.value} stopped at ${stepTitle(outcome.at)}${how ? ` · ${outcomeLabel(how).toLowerCase()}` : ''}`
+  }
   if (outcome.kind === 'nothing') return `Nothing ran in run ${runNumber.value}`
   return `Up to date · run ${runNumber.value}`
 })
@@ -680,12 +717,34 @@ function chooseInput(key: string) {
 }
 
 // --- What reaches the Transform along its connections, for General's Input (flow.ts) ---
+// Three contracts, kept apart (contextual.ts): what arrives, what the applied Mapping reads, and
+// what the draft reads. When what arrives is known and the draft doesn't read it yet, "Configure for
+// …" is offered (or why it can't be): the canvas inspector, the selected arrow and General all offer
+// the same one. Choosing it changes the draft only, undoably; Apply decides, as ever.
+const arrivingAtTransform = computed(() => incomingTo('transform', connections.value, contracts.value))
+const transformInput = computed(() => inputContracts(arriving(arrivingAtTransform.value), config.value, draft.value))
+const configureOffer = computed(() => {
+  const { incoming, incomingFitsDraft } = transformInput.value
+  if (!incoming || incomingFitsDraft) return null
+  return configureFor(config.value, draft.value, incoming, step.value)
+})
+/** Configure for what arrives: the draft only, as one undoable change; then Mapping Studio's General, where it shows. */
+function configureInput() {
+  const offer = configureOffer.value
+  if (!offer?.ok) return
+  setDraft(offer.draft, false)
+  selectedEdge.value = null
+  select('transform')
+  if (!studio.value) openStudio({ segment: 'general' })
+}
 const incoming = computed<IncomingView>(() => {
-  const { from, ref } = incomingTo('transform', connections.value, contracts.value)
-  if (!from) return { step: null, ref }
+  const { from, ref } = arrivingAtTransform.value
+  const offer = configureOffer.value
+  const configure = offer ? (offer.ok ? { ok: true as const, label: offer.label } : { ok: false as const, label: offer.label, reason: offer.reason }) : null
+  if (!from) return { step: null, ref, configure }
   const badge = stepBadge(from, path.value)
   const title = stepTitle(from, currentRecord.value.name)
-  return { step: from === 'record' || badge === '–' ? title : `${title} · Step ${badge}`, ref }
+  return { step: from === 'record' || badge === '–' ? title : `${title} · Step ${badge}`, ref, configure }
 })
 const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-100'
 </script>
@@ -745,7 +804,7 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
             <StepNode :view="views[node.id as StepId]" :selected="node.selected" :start="node.id === 'record'" :hands-on="connections.some((c) => c.source === node.id)" />
           </template>
           <Background :gap="22" :size="1.2" pattern-color="#cbd5e1" />
-          <Controls :show-interactive="false" position="bottom-left" :class="{ 'max-lg:hidden': selectedId }">
+          <Controls :show-interactive="false" position="bottom-left" :class="{ 'max-lg:hidden': selectedId || selectedStatus }">
             <ControlButton title="Reset layout" aria-label="Reset layout" @click="resetLayout">
               <span aria-hidden="true" class="text-sm leading-none">↺</span>
             </ControlButton>
@@ -758,7 +817,28 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
                 <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Dismiss" @click="refusal = null">✕</button>
               </span>
             </p>
-            <p v-if="showHint && !refusal" class="flex items-center gap-2 rounded-full border border-white/80 bg-white/75 py-1.5 pr-1.5 pl-4 text-xs text-slate-600 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md" :class="{ 'max-lg:hidden': selectedId }">
+            <!-- The selected arrow, when what arrives doesn't fit or isn't known: why, and what can be done -->
+            <div
+              v-if="selectedStatus && !refusal"
+              class="flex w-[min(34rem,calc(100vw-2rem))] items-start gap-2.5 rounded-2xl border bg-white/95 py-2.5 pr-1.5 pl-3.5 text-xs shadow-lg shadow-slate-900/[0.06] backdrop-blur-md"
+              :class="[selectedStatus.status.kind === 'incompatible' ? 'border-red-200' : 'border-slate-200', { 'max-lg:hidden': selectedId }]"
+              role="group"
+              :aria-label="`${stepTitle(selectedStatus.source, currentRecord.name)} to ${stepTitle(selectedStatus.target)}`"
+              :data-connection-detail="selectedStatus.status.kind"
+            >
+              <DesignerIcon :name="selectedStatus.status.kind === 'incompatible' ? 'error' : 'clock'" class="mt-0.5 size-4 shrink-0" :class="selectedStatus.status.kind === 'incompatible' ? 'text-red-600' : 'text-slate-400'" />
+              <div class="min-w-0 flex-1">
+                <p class="font-medium text-slate-800">{{ selectedStatus.status.kind === 'incompatible' ? 'Doesn’t fit' : 'Not known yet' }}</p>
+                <p class="mt-0.5 [overflow-wrap:anywhere] text-slate-600">{{ selectedStatus.status.reason }}</p>
+                <p v-if="selectedStatus.target === 'transform' && configureOffer && !configureOffer.ok" class="mt-1 [overflow-wrap:anywhere] text-slate-500" data-configure-unavailable>{{ configureOffer.reason }}</p>
+                <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <button v-if="selectedStatus.target === 'transform' && configureOffer?.ok" type="button" class="rounded-2xl bg-accent-600 px-3 py-1 text-left font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-configure-input @click="configureInput">Configure for {{ configureOffer.label }}</button>
+                  <button type="button" class="link" data-disconnect @click="disconnect([{ id: selectedStatus.key }])">Disconnect</button>
+                </div>
+              </div>
+              <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" @click="selectedEdge = null">✕</button>
+            </div>
+            <p v-if="showHint && !refusal && !selectedStatus" class="flex items-center gap-2 rounded-full border border-white/80 bg-white/75 py-1.5 pr-1.5 pl-4 text-xs text-slate-600 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md" :class="{ 'max-lg:hidden': selectedId }">
               The arrows are the order. Drag from a dot to connect; drag an arrow’s end away to disconnect.
               <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Hide this hint" @click="showHint = false">✕</button>
             </p>
@@ -813,6 +893,8 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
         :runs="runs"
         :feature="featureVersionWords(features.transform)"
         :feature-key="stepFeatures.transform"
+        :arrival="{ contracts: transformInput, from: incoming.step, configure: incoming.configure, label: scope.label }"
+        @configure="configureInput"
         @studio="openStudio"
         @close="closeInspector"
       />
@@ -867,6 +949,17 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
 
         </section>
 
+        <!-- A Console's input, when what arrives doesn't fit or isn't known yet: why, in full. A Console
+             needs no configuration; what would resolve it is another connection or another version. -->
+        <section v-if="selectedId !== 'record' && views[selectedId].input" class="mb-4 rounded-2xl p-4 ring-1" :class="views[selectedId].input!.kind === 'incompatible' ? 'bg-red-50/60 ring-red-200' : 'bg-slate-50 ring-slate-200/70'" :data-step-input-detail="views[selectedId].input!.kind">
+          <h3 class="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <DesignerIcon :name="views[selectedId].input!.kind === 'incompatible' ? 'error' : 'clock'" class="size-4" :class="views[selectedId].input!.kind === 'incompatible' ? 'text-red-600' : 'text-slate-400'" />
+            {{ views[selectedId].input!.kind === 'incompatible' ? 'Its input doesn’t fit' : 'Its input isn’t known yet' }}
+          </h3>
+          <p class="mt-1 text-xs [overflow-wrap:anywhere] text-slate-700">{{ views[selectedId].input!.reason }}</p>
+          <p v-if="views[selectedId].input!.kind === 'incompatible'" class="mt-1 text-xs text-slate-500">A run stops here, and nothing after it runs.</p>
+        </section>
+
         <!-- What happened: read-only, from an actual run. -->
         <section aria-labelledby="run-heading" class="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200/70">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -912,6 +1005,7 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
           @cancel="cancelStudio"
           @undo="undo"
           @back="closeStudio"
+          @configure="configureInput"
         />
       </main>
     </div>
@@ -958,6 +1052,10 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
 .designer .designer-edge .vue-flow__edge-path { stroke: var(--color-slate-400); stroke-width: 2; }
 .designer .designer-edge--unused .vue-flow__edge-path { stroke: var(--color-slate-300); stroke-dasharray: 6 6; }
 .designer .designer-edge--problem .vue-flow__edge-path { stroke: var(--color-red-400); }
+/* Incompatible: a short label on the arrow itself (why, when it's selected). Pending: dotted, quiet. */
+.designer .designer-edge--problem .vue-flow__edge-textbg { fill: white; stroke: var(--color-red-200); stroke-width: 1; }
+.designer .designer-edge--problem .vue-flow__edge-text { fill: var(--color-red-700); font-size: 11px; font-weight: 600; }
+.designer .designer-edge--pending .vue-flow__edge-path { stroke: var(--color-slate-400); stroke-dasharray: 1.5 5; stroke-linecap: round; }
 .designer .vue-flow__edge.selected .vue-flow__edge-path,
 .designer .vue-flow__edge:focus-visible .vue-flow__edge-path { stroke: var(--color-accent-500); }
 @media (pointer: coarse) {

@@ -6,13 +6,20 @@
 // design; they never run. One path only: a step hands on to at most one step and receives from at
 // most one, nothing hands on to Record A, and there are no loops.
 //
-// Whether a connection makes sense comes from the Features' own contracts, nothing added:
+// A connection is the author's intention, not a promise that it fits (Mission #55A). Only what
+// would break the one path is refused when connecting (checkConnection). Whether what arrives fits
+// is the connection's status, derived from the whole graph every time (connectionStatuses), never
+// stored, so it can't depend on the order the connections were made in:
+//   compatible     what arrives is exactly what the receiving step's contract accepts
+//   incompatible   what arrives is known, and the receiving step's contract can't accept it
+//   pending        what arrives isn't known yet (a Console that nothing reaches), so nothing is judged
+// Whether a connection fits comes from the Features' own contracts, nothing added:
 //   Console    'pass-through': accepts a Value of any Definition its version accepts, hands on the same.
-//   Transform  'mapping': reads exactly its Mapping's `from` (identity and version), makes its `to`.
+//   Transform  'mapping': reads exactly its applied Mapping's `from` (identity and version), makes its `to`.
 // Which Definitions a step's Feature version accepts at all (flat only, or local objects and
 // references too) is the domain's own rule (contractCompatibility), for the version that step invokes.
-// The boundary (shared/features, invoke) still checks every invocation; this only says ahead of
-// time what it would say. Nothing here changes a contract, a Mapping or a Definition.
+// A status is a prediction: the boundary (shared/features, invoke) still checks every invocation,
+// and a run stops at the first step it refuses. Nothing here changes a contract, a Mapping or a Definition.
 import { type DefinitionRef, type DefinitionVersion, propertyPathWords, sameDefinition, sameFields } from '#shared/features/definitions'
 import { type Catalog, type FeatureRef, type Input, type InvocationResult, type MappingFeature, type PassThroughFeature, contractCompatibility, invoke } from '#shared/features/features'
 import { RECORD_ID } from '../features/experiment'
@@ -82,49 +89,72 @@ export function handsOn(connections: readonly Connection[], contracts: Contracts
 }
 
 /**
- * Why `ref` can't go into `target`, in words; null when it can. Transform reads exactly its
+ * Why `ref` can't go into `target`, in words; null when it can. Transform reads exactly its applied
  * Mapping's input; and any step's Feature version may not accept the Definition at all.
  */
-function contractProblem(source: StepId, target: StepId, ref: DefinitionRef | undefined, contracts: Contracts, attempt: boolean): string | null {
-  if (target === 'record' || !ref) return null
-  const find = (r: DefinitionRef) => contracts.definitions.find((d) => sameDefinition(d, r))
-  const mismatch = target === 'transform' ? readsProblem(source, ref, contracts, attempt) : null
+function contractProblem(target: FeatureStep, ref: DefinitionRef, contracts: Contracts): string | null {
+  const mismatch = target === 'transform' ? readsProblem(ref, contracts) : null
   if (mismatch) return mismatch
   // The very check the boundary makes before running, for the version this step invokes.
-  const definition = find(ref)
+  const definition = contracts.definitions.find((d) => sameDefinition(d, ref))
   const refused = definition ? contractCompatibility(contracts.features[target], definition) : []
   if (!refused.length) return null
   // The first few places, then how many more: a large Definition can have many (the inspector and the run say each).
   const places = refused.map(propertyPathWords)
   const what = `it has objects or other Definitions inside it (${places.length > 3 ? `${places.slice(0, 3).join(', ')} and ${places.length - 3} more` : places.join(', ')})`
-  return attempt
-    ? `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}, which ${subject(source, contracts).replace(/^This/, 'this')} hands on: ${what}.`
-    : `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}: ${what}.`
+  return `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}: ${what}.`
 }
 
-/** Transform reads exactly its Mapping's input Definition version. */
-function readsProblem(source: StepId, ref: DefinitionRef, contracts: Contracts, attempt: boolean): string | null {
+/** Transform reads exactly its applied Mapping's input Definition version. */
+function readsProblem(ref: DefinitionRef, contracts: Contracts): string | null {
   const reads = contracts.transform.reads
   if (sameDefinition(reads, ref)) return null
   const find = (r: DefinitionRef) => contracts.definitions.find((d) => sameDefinition(d, r))
   const a = find(reads)
   const b = find(ref)
   const lookalike = a && b && a.id !== b.id && sameFields(a.fields, b.fields) ? ' Same properties, but a different Definition.' : ''
-  // Trying to connect: what each side has. Already connected: what Transform gets.
-  return attempt
-    ? `Transform reads ${contracts.label(reads)}. ${subject(source, contracts)} hands on ${contracts.label(ref)}.${lookalike}`
-    : `Transform reads ${contracts.label(reads)}, but receives ${contracts.label(ref)}.${lookalike}`
+  return `Transform reads ${contracts.label(reads)}, but receives ${contracts.label(ref)}.${lookalike}`
 }
 
 const subject = (id: StepId, c: Pick<Contracts, 'recordName'>) => (isConsole(id) ? 'This Console' : stepTitle(id, c.recordName))
 const object = (id: StepId, c: Pick<Contracts, 'recordName'>) => (isConsole(id) ? 'a Console' : stepTitle(id, c.recordName))
 
+/** Whether what arrives along a connection fits the step it arrives at: derived, never stored. */
+export type ConnectionStatus =
+  | { readonly kind: 'compatible' }
+  /** What arrives (`receives`) is known, and the receiving step's contract can't accept it (`reason`). */
+  | { readonly kind: 'incompatible'; readonly reason: string; readonly receives: DefinitionRef }
+  /** What arrives isn't known yet, so nothing is judged (`reason`). */
+  | { readonly kind: 'pending'; readonly reason: string }
+
+/**
+ * Every connection's status, from the whole graph as it is now (what each step hands on: handsOn),
+ * so the same connections have the same statuses whatever order they were made in.
+ */
+export function connectionStatuses(connections: readonly Connection[], contracts: Contracts): Map<string, ConnectionStatus> {
+  const known = handsOn(connections, contracts)
+  const statuses = new Map<string, ConnectionStatus>()
+  for (const c of connections) {
+    if (c.target === 'record') continue // never made (checkConnection), and nothing would arrive there
+    const ref = known.get(c.source)
+    if (!ref) {
+      statuses.set(connectionKey(c), { kind: 'pending', reason: `Nothing reaches ${subject(c.source, contracts).replace(/^This/, 'this')} yet, so what it hands on isn’t known.` })
+      continue
+    }
+    const problem = contractProblem(c.target, ref, contracts)
+    statuses.set(connectionKey(c), problem ? { kind: 'incompatible', reason: problem, receives: ref } : { kind: 'compatible' })
+  }
+  return statuses
+}
+
 export type Verdict = { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 /**
  * Whether `candidate` may join `connections` (pass `replacing` when an existing connection is being
- * moved). Refuses what would break the one path (branching, merging, loops, into Record A) and
- * what the receiving Feature's contract would refuse. Nothing is adapted to make it fit.
+ * moved). Refuses only what would break the one path: branching, merging, loops, into Record A, a
+ * step into itself, or a connection that's already there. Whether what arrives fits isn't a reason
+ * to refuse: it's the connection's status (connectionStatuses), shown, and the boundary still refuses
+ * at run time what doesn't fit. Nothing is adapted to make it fit.
  */
 export function checkConnection(connections: readonly Connection[], candidate: Connection, contracts: Contracts, replacing?: Connection): Verdict {
   const others = replacing ? connections.filter((c) => connectionKey(c) !== connectionKey(replacing)) : connections
@@ -142,18 +172,13 @@ export function checkConnection(connections: readonly Connection[], candidate: C
   for (let at: StepId | undefined = target, seen = 0; at && seen < STEPS.length; at = others.find((c) => c.source === at)?.target, seen++) {
     if (at === source) return no(`That would make a loop. The flow runs one way, from ${record}.`)
   }
-  const problem = contractProblem(source, target, handsOn(others, contracts).get(source), contracts, true)
-  return problem ? no(problem) : { ok: true }
+  return { ok: true }
 }
 
-/** The connections the contracts can't accept now (after Record A was pinned elsewhere, say). */
+/** The incompatible connections, each with why (connectionStatuses). */
 export function connectionProblems(connections: readonly Connection[], contracts: Contracts): Map<string, string> {
-  const known = handsOn(connections, contracts)
   const problems = new Map<string, string>()
-  for (const c of connections) {
-    const problem = contractProblem(c.source, c.target, known.get(c.source), contracts, false)
-    if (problem) problems.set(connectionKey(c), problem)
-  }
+  for (const [key, status] of connectionStatuses(connections, contracts)) if (status.kind === 'incompatible') problems.set(key, status.reason)
   return problems
 }
 

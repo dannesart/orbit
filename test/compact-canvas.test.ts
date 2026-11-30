@@ -77,8 +77,9 @@ describe('Compact cards', () => {
     expect(page).toMatch(/const recordStatus = computed<StepView\['config'\]>\(\(\) => \{[\s\S]*?validate\(definition, record\.data, resolve\)/)
     // Two places on the card: the configuration line, and the run's outcome, labelled as a run's.
     expect(card).toMatch(/data-step-config[\s\S]*data-step-outcome[\s\S]*\{\{ view\.stale \? 'Earlier run:' : 'Last run:' \}\}/)
-    // A problem is shown whole: it may make the card taller.
-    expect(card).toContain('<p v-if="view.problem" class="mt-2 text-xs font-medium text-red-700" data-step-problem>{{ view.problem }}</p>')
+    // What arrives that doesn't fit (or isn't known yet): compact, an icon and a few words; why in full on hover and for assistive technology (Mission #55A).
+    expect(card).toMatch(/<p v-if="view\.input"[^>]*:title="view\.input\.reason"[^>]*:data-step-input="view\.input\.kind">/)
+    expect(card).toContain('{{ view.input.label }}<span class="sr-only">. {{ view.input.reason }}</span>')
   })
 })
 

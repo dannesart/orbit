@@ -316,6 +316,11 @@ export interface AppliedPreview {
 export interface IncomingView {
   readonly step: string | null
   readonly ref: DefinitionRef | null
+  /**
+   * "Configure for …" (contextual.ts configureFor), when what arrives is known and the draft doesn't
+   * already read it: available, or unavailable and why. Only ever offered; choosing it changes the draft.
+   */
+  readonly configure?: { readonly ok: true; readonly label: string } | { readonly ok: false; readonly label: string; readonly reason: string } | null
 }
 
 // --- Unapplied changes, in the Designer's inspector ---

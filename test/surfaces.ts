@@ -29,8 +29,16 @@ export async function renderSurface(surface: SurfaceName, config: Configuration,
     draft, config, target: view.target, plan: view.plan, structure: view.structure, review: view.review, output: view.output,
     example: view.example, input: view.input, assessment: view.assessment,
   }
+  // What arrives at the Transform: unless a test says otherwise, exactly what the applied Mapping reads, from Console · Step 1.
+  const { configureFor, inputContracts } = await import('../app/dev/designer/contextual')
+  const { findMapping } = await import('../app/dev/designer/config')
+  const arrivingRef = findMapping(config, config.mapping)!.from
+  const contracts = inputContracts({ connected: true, ref: arrivingRef }, config, draft)
+  const offer = contracts.incomingFitsDraft ? null : configureFor(config, draft, arrivingRef, step)
+  const { scopeOf } = await import('../app/dev/designer/config')
+  const arrival = { contracts, from: 'Console · Step 1', configure: offer && (offer.ok ? { ok: true, label: offer.label } : { ok: false, label: offer.label, reason: offer.reason }), label: scopeOf(config, step.workspaceId).label }
   const [component, props] = surface === 'inspector'
-    ? [(await import('../app/dev/designer/TransformInspector.vue')).default, { ...common, badge: 'Step 2', step: null, stale: false, runNumber: 0, runs: [], feature: featureVersionWords(step.feature), featureKey: featureKey(step.feature) }]
+    ? [(await import('../app/dev/designer/TransformInspector.vue')).default, { ...common, badge: 'Step 2', step: null, stale: false, runNumber: 0, runs: [], feature: featureVersionWords(step.feature), featureKey: featureKey(step.feature), arrival }]
       : surface === 'Mapping Studio'
         ? [(await import('../app/dev/designer/MappingStudio.vue')).default, { ...common, canUndo: false, incoming: { step: 'Console · Step 1', ref: view.assessment.from.ref }, boundary: view.boundary, feature: `Transform v${step.feature.version}`, applied: appliedPreview(config, step, recordText), step: null, stale: false, runNumber: 0, runs: [] }]
         // As MappingStudio passes it its props.

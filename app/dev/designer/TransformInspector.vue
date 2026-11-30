@@ -15,7 +15,9 @@ import RunStatus from './RunStatus.vue'
 import UnsupportedNotice from './UnsupportedNotice.vue'
 import { type ApplyAssessment, type Configuration, type Plan, type RunRecord, type TransformDraft, labelOf } from './config'
 import type { DraftReview, Example, OutputPreview } from './preview'
-import { type StudioOpening, studioStatus, unappliedWords } from './studio'
+import { type IncomingView, type StudioOpening, studioStatus, unappliedWords } from './studio'
+import type { InputContracts as Contracts } from './contextual'
+import InputContracts from './InputContracts.vue'
 
 const props = defineProps<{
   badge: string
@@ -37,8 +39,13 @@ const props = defineProps<{
   /** The exact Feature version this step pins, in words ("Feature v3"), and as its key. */
   feature: string
   featureKey: string
+  /** What arrives, beside what's applied and what the draft reads (contextual.ts), and the way to reconcile them. */
+  /** `label`: versions as the step's workspace may see them (scopeOf), so nothing private is named. */
+  arrival: { readonly contracts: Contracts; readonly from: string | null; readonly configure: IncomingView['configure']; readonly label: (ref: DefinitionRef) => string }
 }>()
 const emit = defineEmits<{
+  /** "Configure for" what arrives: the draft only, then Mapping Studio. */
+  configure: []
   close: []
   /** Mapping Studio, where everything about the Mapping is edited: at a segment or property, or as it opens. */
   studio: [at: StudioOpening | null]
@@ -94,6 +101,9 @@ const iconButton = 'grid size-9 shrink-0 place-items-center rounded-xl transitio
           <span class="sr-only">makes</span>
           <span class="font-medium text-slate-900">{{ target.label }}</span>
         </p>
+
+        <!-- What arrives, when it isn't simply what's applied and what the draft reads -->
+        <InputContracts class="mt-3" :contracts="arrival.contracts" :from="arrival.from" :label="arrival.label" :configure="arrival.configure" @configure="emit('configure')" />
 
         <UnsupportedNotice v-if="review.unsupported" class="mt-4" :text="review.unsupported" />
 

@@ -9,7 +9,7 @@ import { type Data, type DefinitionRef, deepFreeze, refOf } from '../shared/feat
 import { type Catalog, type PassThroughFeature, orbitConsole, orbitTransformV2 } from '../shared/features/features'
 import { A1, B1, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, RECORD_ID, WORKSPACE, definitionLabel } from '../app/dev/features/experiment'
 import {
-  type Connection, type Contracts, INITIAL_CONNECTIONS, type StepId, checkConnection, connectionProblems, flowOutcome,
+  type Connection, type Contracts, INITIAL_CONNECTIONS, type StepId, checkConnection, connectionProblems, connectionStatuses, flowOutcome,
   pathOf, pathWords, runFlow,
 } from '../app/dev/designer/flow'
 
@@ -126,19 +126,24 @@ describe('Contracts: exact Definition identity and version where a Feature requi
     }
   })
 
-  it('refuses another version of the Definition Transform reads, explaining what is expected and what is available', () => {
-    expect(checkConnection([], link('record', 'transform'), contracts(A2))).toEqual({
-      ok: false, reason: 'Transform reads Definition A · v1. Record A hands on Definition A · v2.',
+  // Mission #55A: a connection is intention. Another version, or a look-alike, is connected and
+  // marked incompatible, saying what's read and what's received; it's never taken as compatible.
+  it('connects another version of the Definition Transform reads, marked incompatible: what it reads, and what it receives', () => {
+    expect(checkConnection([], link('record', 'transform'), contracts(A2))).toEqual({ ok: true })
+    expect(connectionStatuses([link('record', 'transform')], contracts(A2)).get('record->transform')).toEqual({
+      kind: 'incompatible', receives: A2, reason: 'Transform reads Definition A · v1, but receives Definition A · v2.',
     })
     // Through a Console it's the same Value, so the same answer.
-    expect(checkConnection([link('record', 'console-in')], link('console-in', 'transform'), contracts(A2))).toEqual({
-      ok: false, reason: 'Transform reads Definition A · v1. This Console hands on Definition A · v2.',
+    expect(connectionStatuses(chain('record', 'console-in', 'transform'), contracts(A2)).get('console-in->transform')).toEqual({
+      kind: 'incompatible', receives: A2, reason: 'Transform reads Definition A · v1, but receives Definition A · v2.',
     })
   })
 
-  it('refuses a structurally identical but independently identified Definition', () => {
-    const v = checkConnection([], link('record', 'transform'), contracts(COPY))
-    expect(v).toEqual({ ok: false, reason: 'Transform reads Definition A · v1. Record A hands on A look-alike of Definition A · v1. Same properties, but a different Definition.' })
+  it('never takes a structurally identical but independently identified Definition as compatible', () => {
+    expect(checkConnection([], link('record', 'transform'), contracts(COPY))).toEqual({ ok: true })
+    expect(connectionStatuses([link('record', 'transform')], contracts(COPY)).get('record->transform')).toEqual({
+      kind: 'incompatible', receives: COPY, reason: 'Transform reads Definition A · v1, but receives A look-alike of Definition A · v1. Same properties, but a different Definition.',
+    })
   })
 
   it('lets Transform bridge Definitions: it reads A and hands on B, which a Console accepts', () => {

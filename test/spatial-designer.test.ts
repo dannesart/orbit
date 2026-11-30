@@ -100,7 +100,7 @@ describe('The canvas’s graph: positions are only a picture', () => {
   })
 
   it('draws a connection dashed when nothing travelled along it in the shown run, and red when its contract fails', () => {
-    const edges = drawEdges(INITIAL_CONNECTIONS, { path: ['record', 'console-in'], steps: { 'console-in': {} as never } }, new Map([['console-in->transform', 'Transform reads A, but receives B.']]))
+    const edges = drawEdges(INITIAL_CONNECTIONS, { path: ['record', 'console-in'], steps: { 'console-in': {} as never } }, new Map([['console-in->transform', { kind: 'incompatible', reason: 'Transform reads A, but receives B.', receives: { id: 'b', version: 1 } }]]))
     expect(edges.map((e) => e.class)).toEqual(['designer-edge', 'designer-edge designer-edge--problem', 'designer-edge designer-edge--unused'])
     expect(edges[1]!.ariaLabel).toBe('Console hands on to Transform. Transform reads A, but receives B.')
     expect(edges[2]!.ariaLabel).toBe('Transform hands on to Console. Nothing travelled along it in the shown run')

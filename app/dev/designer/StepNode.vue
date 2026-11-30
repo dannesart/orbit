@@ -5,8 +5,9 @@
 // Definition version, wrapped rather than cut short), one short detail (a size or completeness), and
 // technical identity (exact Feature and Mapping versions) quietly underneath. Two states, kept apart:
 // the configuration as it is now (a problem, unapplied changes, something to notice) and the outcome
-// of the shown run, labelled as a run's, so an earlier success never reads as "this is fine now". A
-// problem is always shown whole, even when it makes the card taller.
+// of the shown run, labelled as a run's, so an earlier success never reads as "this is fine now".
+// What arrives that doesn't fit (or isn't known yet) is said compactly, an icon and a few words; why,
+// in full, is on hover, for assistive technology, and in the inspector (Mission #55A).
 //
 // Its dots are where connections start and end: small, shown when they're relevant (hovering,
 // selected, connecting), and never where nothing can connect (into the Record). A connection starts
@@ -31,8 +32,11 @@ export interface StepView {
   metaTitle?: string
   /** The configuration as it is now, apart from any run: a problem, something unfinished, or worth noticing. */
   config: { readonly label: string; readonly tone: 'problem' | 'todo' | 'info' } | null
-  /** What it receives that its contract can't accept, in words: always shown whole. */
-  problem: string | null
+  /**
+   * What arrives, when it doesn't fit (incompatible) or isn't known yet (pending), from the connection
+   * into it (flow.ts connectionStatuses): a short label for the card, and why, in full.
+   */
+  input: { readonly kind: 'incompatible' | 'pending'; readonly label: string; readonly reason: string } | null
   /** The shown run, for this step: null for the Record, which never runs. */
   outcome: { label: string; tone: 'ok' | 'bad' | 'warn' | 'none' } | null
   stale: boolean
@@ -81,7 +85,11 @@ const configTones = { problem: 'text-red-700', todo: 'text-amber-700', info: 'te
       <DesignerIcon :name="view.config.tone === 'problem' ? 'error' : 'minus'" class="mt-px size-3.5 shrink-0" />
       <span>{{ view.config.label }}</span>
     </p>
-    <p v-if="view.problem" class="mt-2 text-xs font-medium text-red-700" data-step-problem>{{ view.problem }}</p>
+    <!-- What arrives, when it doesn't fit or isn't known yet: briefly; why in full on hover and in the inspector -->
+    <p v-if="view.input" class="mt-2 flex items-start gap-1.5 text-xs font-medium" :class="view.input.kind === 'incompatible' ? 'text-red-700' : 'text-slate-500'" :title="view.input.reason" :data-step-input="view.input.kind">
+      <DesignerIcon :name="view.input.kind === 'incompatible' ? 'error' : 'clock'" class="mt-px size-3.5 shrink-0" />
+      <span class="[overflow-wrap:anywhere]">{{ view.input.label }}<span class="sr-only">. {{ view.input.reason }}</span></span>
+    </p>
     <!-- Technical identity, quietly; then the shown run, labelled as a run's -->
     <div class="mt-3 flex items-center gap-2 border-t border-slate-100 pt-2.5">
       <span class="min-w-0 flex-1 text-[11px] leading-tight [overflow-wrap:anywhere] text-slate-400" :title="view.metaTitle" data-step-meta>{{ view.meta }}</span>
