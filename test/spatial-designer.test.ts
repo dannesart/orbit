@@ -106,6 +106,10 @@ describe('The canvas’s graph: positions are only a picture', () => {
     expect(edges.map((e) => e.class)).toEqual(['designer-edge', 'designer-edge designer-edge--problem', 'designer-edge designer-edge--unused'])
     expect(edges[1]!.ariaLabel).toBe('Console hands on to Transform. Transform reads A, but receives B.')
     expect(edges[2]!.ariaLabel).toBe('Transform hands on to Console. Nothing travelled along it in the shown run')
+    // Red, arrowhead and all, with no label on the canvas: why is in its accessible name and on hover, focus and selection.
+    expect(edges[1]!.markerEnd).toMatchObject({ type: 'arrowclosed', color: '#fb2c36' })
+    expect(edges[0]!.markerEnd).not.toHaveProperty('color')
+    expect(edges.some((e) => 'label' in e)).toBe(false)
   })
 })
 

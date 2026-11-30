@@ -38,15 +38,19 @@ export function initialNodes(path: readonly StepId[], layout: Layout = INITIAL_P
 export const resetPositions = (nodes: readonly Node[], layout: Layout = INITIAL_POSITIONS): Node[] =>
   nodes.map((n) => ({ ...n, position: { ...layout[n.id as StepId] } }))
 
+/** The red of an arrow that doesn't fit, arrowhead included (Tailwind's red-500 in sRGB: a marker is drawn with a plain colour). */
+export const PROBLEM_RED = '#fb2c36'
+
 /**
  * The connections as arrows, by their status (flow.ts connectionStatuses): an incompatible one is
- * drawn as a problem with a short label, "Doesn’t fit" (why, in its accessible name and when it's
- * selected); a pending one, whose input isn't known yet, is dotted; a compatible one stays quiet,
- * dashed when nothing travelled along it in the shown run (it wasn't on that run's path, or its
- * target wasn't invoked). Each can be selected, deleted or moved by its end.
+ * red, arrowhead and all, with no label on the canvas (why is in its accessible name, and shown on
+ * hover, on keyboard focus and when it's selected); a pending one, whose input isn't known yet, is
+ * dotted; a compatible one stays quiet, dashed when nothing travelled along it in the shown run (it
+ * wasn't on that run's path, or its target wasn't invoked). Each can be selected, deleted or moved by its end.
  */
 export function drawEdges(connections: readonly Connection[], shown: FlowRun, statuses: ReadonlyMap<string, ConnectionStatus>, recordName?: string): Edge[] {
   const arrow = { type: 'arrowclosed', width: 18, height: 18 } as EdgeMarker
+  const redArrow = { ...arrow, color: PROBLEM_RED } as EdgeMarker
   return connections.map((c) => {
     const key = connectionKey(c)
     const at = shown.path.indexOf(c.source)
@@ -57,13 +61,12 @@ export function drawEdges(connections: readonly Connection[], shown: FlowRun, st
       id: key,
       source: c.source,
       target: c.target,
-      markerEnd: arrow,
+      markerEnd: status.kind === 'incompatible' ? redArrow : arrow,
       deletable: true,
       reconnectable: true,
       // Reachable with Tab, to select (Enter) and remove (Delete). The library's own camel-cased
       // tabIndex does nothing on an SVG element, so the attribute is given as SVG spells it.
       domAttributes: { tabindex: 0, 'data-connection-status': status.kind },
-      ...(status.kind === 'incompatible' ? { label: status.unresolved ? 'Not found' : 'Doesn’t fit', labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 999 } : {}),
       class: status.kind === 'incompatible' ? 'designer-edge designer-edge--problem'
         : status.kind === 'pending' ? 'designer-edge designer-edge--pending'
           : travelled ? 'designer-edge' : 'designer-edge designer-edge--unused',

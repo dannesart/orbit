@@ -275,13 +275,28 @@ const flow = shallowRef<VueFlowInstance>()
 const selectedEdge = ref<string | null>(null)
 const edges = computed(() => drawEdges(connections.value, shown.value, statuses.value, currentRecord.value.name).map((e) => ({ ...e, selected: e.id === selectedEdge.value })))
 /** The selected arrow, when it doesn't fit or its input isn't known: said in full where the hint sits, with what can be done. */
+/** The arrow under the pointer, and the arrow with keyboard focus: why one doesn't fit is shown for them too. */
+const hoveredEdge = ref<string | null>(null)
+const focusedEdge = ref<string | null>(null)
+/**
+ * The arrow whose explanation is shown: the selected one, with what can be done about it; otherwise
+ * one that's hovered or focused, with why only (it goes when the pointer or focus does, so it offers
+ * no actions: selecting the arrow does). Only an arrow that doesn't fit, or whose input isn't known.
+ */
 const selectedStatus = computed(() => {
-  const key = selectedEdge.value
+  const selected = !!selectedEdge.value && statuses.value.get(selectedEdge.value)?.kind !== 'compatible'
+  const key = selected ? selectedEdge.value : focusedEdge.value ?? hoveredEdge.value
   const status = key ? statuses.value.get(key) : undefined
   if (!key || !status || status.kind === 'compatible') return null
   const [source, target] = key.split('->') as [StepId, StepId]
-  return { key, source, target, status }
+  return { key, source, target, status, selected }
 })
+function arrowFocus(event: FocusEvent) {
+  const id = (event.target as Element | null)?.closest?.('.vue-flow__edge')?.getAttribute('data-id') ?? null
+  focusedEdge.value = event.type === 'focusin' ? id : null
+}
+onMounted(() => { document.addEventListener('focusin', arrowFocus); document.addEventListener('focusout', arrowFocus) })
+onBeforeUnmount(() => { document.removeEventListener('focusin', arrowFocus); document.removeEventListener('focusout', arrowFocus) })
 // A node's name says its place on the path, which follows the connections.
 watch([path, () => currentRecord.value.name], ([p, name]) => (nodes.value = nodes.value.map((n) => ({ ...n, ariaLabel: nodeLabel(n.id as StepId, p, name) }))))
 
@@ -835,12 +850,14 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
           @reconnect="reconnect"
           @reconnect-end="reconnectEnd"
           @edges-change="edgesChange"
+          @edge-mouse-enter="hoveredEdge = $event.edge.id"
+          @edge-mouse-leave="hoveredEdge = null"
         >
           <template #node-step="node">
             <StepNode :view="views[node.id as StepId]" :selected="node.selected" :start="node.id === 'record'" :hands-on="connections.some((c) => c.source === node.id)" />
           </template>
           <Background :gap="22" :size="1.2" pattern-color="#cbd5e1" />
-          <Controls :show-interactive="false" position="bottom-left" :class="{ 'max-lg:hidden': selectedId || selectedStatus }">
+          <Controls :show-interactive="false" position="bottom-left" :class="{ 'designer-controls--away': selectedId || selectedStatus }">
             <ControlButton title="Reset layout" aria-label="Reset layout" @click="resetLayout">
               <span aria-hidden="true" class="text-sm leading-none">↺</span>
             </ControlButton>
@@ -861,19 +878,21 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
               role="group"
               :aria-label="`${stepTitle(selectedStatus.source, currentRecord.name)} to ${stepTitle(selectedStatus.target)}`"
               :data-connection-detail="selectedStatus.status.kind"
+              :data-connection-selected="selectedStatus.selected || undefined"
               @keydown.escape.stop="closeArrowDetail"
             >
               <DesignerIcon :name="selectedStatus.status.kind === 'incompatible' ? 'error' : 'clock'" class="mt-0.5 size-4 shrink-0" :class="selectedStatus.status.kind === 'incompatible' ? 'text-red-600' : 'text-slate-400'" />
               <div class="min-w-0 flex-1">
                 <p class="font-medium text-slate-800">{{ selectedStatus.status.kind === 'pending' ? 'Not known yet' : selectedStatus.status.unresolved ? 'Not found here' : 'Doesn’t fit' }}</p>
                 <p class="mt-0.5 [overflow-wrap:anywhere] text-slate-600">{{ selectedStatus.status.reason }}</p>
-                <p v-if="selectedStatus.target === 'transform' && configureOffer && !configureOffer.ok" class="mt-1 [overflow-wrap:anywhere] text-slate-500" data-configure-unavailable>{{ configureOffer.reason }}</p>
-                <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p v-if="!selectedStatus.selected" class="mt-1 text-slate-500" data-connection-preview>Select the arrow, or press Enter on it, for what you can do.</p>
+                <p v-if="selectedStatus.selected && selectedStatus.target === 'transform' && configureOffer && !configureOffer.ok" class="mt-1 [overflow-wrap:anywhere] text-slate-500" data-configure-unavailable>{{ configureOffer.reason }}</p>
+                <div v-if="selectedStatus.selected" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <button v-if="selectedStatus.target === 'transform' && configureOffer?.ok" type="button" class="rounded-2xl bg-accent-600 px-3 py-1 text-left font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-configure-input @click="configureInput">Configure for {{ configureOffer.label }}</button>
                   <button type="button" class="link" data-disconnect @click="disconnect([{ id: selectedStatus.key }])">Disconnect</button>
                 </div>
               </div>
-              <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" @click="closeArrowDetail">✕</button>
+              <button v-if="selectedStatus.selected" type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" @click="closeArrowDetail">✕</button>
             </div>
             <p v-if="showHint && !refusal && !selectedStatus" class="flex items-center gap-2 rounded-full border border-white/80 bg-white/75 py-1.5 pr-1.5 pl-4 text-xs text-slate-600 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md" :class="{ 'max-lg:hidden': selectedId }">
               The arrows are the order. Drag from a dot to connect; drag an arrow’s end away to disconnect.
@@ -1088,15 +1107,21 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
 .designer .vue-flow__node-step { border: 0; background: transparent; padding: 0; }
 .designer .designer-edge .vue-flow__edge-path { stroke: var(--color-slate-400); stroke-width: 2; }
 .designer .designer-edge--unused .vue-flow__edge-path { stroke: var(--color-slate-300); stroke-dasharray: 6 6; }
-.designer .designer-edge--problem .vue-flow__edge-path { stroke: var(--color-red-400); }
-/* Incompatible: a short label on the arrow itself (why, when it's selected). Pending: dotted, quiet. */
-.designer .designer-edge--problem .vue-flow__edge-textbg { fill: white; stroke: var(--color-red-200); stroke-width: 1; }
-.designer .designer-edge--problem .vue-flow__edge-text { fill: var(--color-red-700); font-size: 11px; font-weight: 600; }
+/* Incompatible: red, arrowhead and all (graph.ts PROBLEM_RED), no label; why shows on hover, focus and
+   selection. Selected or focused, it stays red and grows heavier, so its colour still says what's wrong.
+   Pending: dotted, quiet. */
+.designer .vue-flow__edge.designer-edge--problem .vue-flow__edge-path { stroke: #fb2c36; }
+.designer .vue-flow__edge.designer-edge--problem:is(.selected, :focus-visible, :hover) .vue-flow__edge-path { stroke: #fb2c36; stroke-width: 3; }
 .designer .designer-edge--pending .vue-flow__edge-path { stroke: var(--color-slate-400); stroke-dasharray: 1.5 5; stroke-linecap: round; }
 .designer .vue-flow__edge.selected .vue-flow__edge-path,
 .designer .vue-flow__edge:focus-visible .vue-flow__edge-path { stroke: var(--color-accent-500); }
 @media (pointer: coarse) {
   .designer .vue-flow__handle { width: 16px; height: 16px; }
+}
+/* Below lg, the zoom controls step aside for an open inspector or an arrow's explanation. A rule of
+   its own: the library's unlayered `display: flex` would beat a Tailwind utility (max-lg:hidden). */
+@media (max-width: 1023.98px) {
+  .designer .vue-flow__controls.designer-controls--away { display: none; }
 }
 /* Zoom controls: the same floating glass as Orbit's navigation. */
 .designer .vue-flow__controls {
