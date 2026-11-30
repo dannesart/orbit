@@ -17,7 +17,7 @@ const designer = (file: string) => readFileSync(join(import.meta.dirname, '../ap
 const contracts = (recordName?: string): Contracts => ({
   record: { id: A1.id, version: 1 }, ...(recordName ? { recordName } : {}),
   transform: { reads: { id: A1.id, version: 1 }, makes: { id: 'full-name', version: 1 } },
-  definitions: DEFINITIONS, label: (r) => `${r.id} · v${r.version}`,
+  resolve: resolverIn(DEFINITIONS, WORKSPACE), label: (r) => `${r.id} · v${r.version}`,
   features: { 'console-in': orbitConsole, 'transform': orbitTransformV2, 'console-out': orbitConsole }, featureLabel: () => 'Console',
 })
 
@@ -66,7 +66,8 @@ describe('Compact cards', () => {
     expect(card).not.toMatch(/view\.lines|view\.more|truncate/)
     expect(page).not.toMatch(/summarize\(|Object\.keys\(data\)\.join/)
     // The Record: its exact Definition version and how many properties it has, not their names.
-    expect(page).toContain('flow: { text: definitionLabel(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,')
+    // Named as this workspace may see it (never another workspace's name)
+    expect(page).toContain('flow: { text: scope.value.label(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,')
     // The Transform: what it receives and makes, and how complete its Mapping is.
     expect(page).toContain('flow: { from: label(appliedMapping.value.from), to: label(config.value.output) },')
     expect(page).toContain('detail: output ? `${mapped} of ${count(output.fields.length)} mapped` : null,')

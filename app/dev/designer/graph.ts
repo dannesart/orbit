@@ -63,7 +63,7 @@ export function drawEdges(connections: readonly Connection[], shown: FlowRun, st
       // Reachable with Tab, to select (Enter) and remove (Delete). The library's own camel-cased
       // tabIndex does nothing on an SVG element, so the attribute is given as SVG spells it.
       domAttributes: { tabindex: 0, 'data-connection-status': status.kind },
-      ...(status.kind === 'incompatible' ? { label: 'Doesn’t fit', labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 999 } : {}),
+      ...(status.kind === 'incompatible' ? { label: status.unresolved ? 'Not found' : 'Doesn’t fit', labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 999 } : {}),
       class: status.kind === 'incompatible' ? 'designer-edge designer-edge--problem'
         : status.kind === 'pending' ? 'designer-edge designer-edge--pending'
           : travelled ? 'designer-edge' : 'designer-edge designer-edge--unused',

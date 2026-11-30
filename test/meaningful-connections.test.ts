@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type Data, type DefinitionRef, deepFreeze, refOf } from '../shared/features/definitions'
-import { type Catalog, type PassThroughFeature, orbitConsole, orbitTransformV2 } from '../shared/features/features'
+import { type Catalog, type PassThroughFeature, orbitConsole, orbitTransformV2, resolverIn } from '../shared/features/features'
 import { A1, B1, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, RECORD_ID, WORKSPACE, definitionLabel } from '../app/dev/features/experiment'
 import {
   type Connection, type Contracts, INITIAL_CONNECTIONS, type StepId, checkConnection, connectionProblems, connectionStatuses, flowOutcome,
@@ -23,7 +23,7 @@ const catalog = (pinned: DefinitionRef = refOf(A1), mappings = [INITIAL_MAPPING]
 const contracts = (pinned: DefinitionRef = refOf(A1)): Contracts => ({
   record: pinned,
   transform: { reads: INITIAL_MAPPING.from, makes: INITIAL_MAPPING.to },
-  definitions: DEFINITIONS,
+  resolve: resolverIn(DEFINITIONS, WORKSPACE),
   label: definitionLabel,
   features: { 'console-in': orbitConsole, 'transform': orbitTransformV2, 'console-out': orbitConsole },
   featureLabel: (step) => (step === 'transform' ? 'Orbit.Transform v2' : 'Orbit.Console v1'),

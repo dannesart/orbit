@@ -225,7 +225,7 @@ describe('General: Input → what to create → Output', () => {
 describe('What reaches a step (flow.ts)', async () => {
   const { INITIAL_CONNECTIONS, incomingTo, inputRelation } = await import('../app/dev/designer/flow')
   const A = { id: config.mappings[0]!.from.id, version: config.mappings[0]!.from.version }
-  const contracts = { record: A, transform: { reads: A, makes: { id: config.output.id, version: config.output.version } }, definitions: [], label: () => '', features: {} as never, featureLabel: () => '' }
+  const contracts = { record: A, transform: { reads: A, makes: { id: config.output.id, version: config.output.version } }, resolve: () => null, label: () => '', features: {} as never, featureLabel: () => '' }
 
   it('follows the connections: what the step connected into it hands on, or nothing', () => {
     expect(incomingTo('transform', INITIAL_CONNECTIONS, contracts)).toEqual({ from: 'console-in', ref: A })

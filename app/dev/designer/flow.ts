@@ -20,7 +20,7 @@
 // references too) is the domain's own rule (contractCompatibility), for the version that step invokes.
 // A status is a prediction: the boundary (shared/features, invoke) still checks every invocation,
 // and a run stops at the first step it refuses. Nothing here changes a contract, a Mapping or a Definition.
-import { type DefinitionRef, type DefinitionVersion, propertyPathWords, sameDefinition, sameFields } from '#shared/features/definitions'
+import { type DefinitionRef, type Resolve, propertyPathWords, sameDefinition, sameFields } from '#shared/features/definitions'
 import { type Catalog, type FeatureRef, type Input, type InvocationResult, type MappingFeature, type PassThroughFeature, contractCompatibility, invoke } from '#shared/features/features'
 import { RECORD_ID } from '../features/experiment'
 
@@ -68,8 +68,13 @@ export interface Contracts {
   /** The chosen Record's name, for words; Record A's unless given. */
   readonly recordName?: string
   readonly transform: { readonly reads: DefinitionRef; readonly makes: DefinitionRef }
-  /** Definition versions by name, for words (and to recognise a look-alike). */
-  readonly definitions: readonly DefinitionVersion[]
+  /**
+   * Exactly the version named, as a run in the step's workspace resolves it (config.ts scopeOf: the
+   * boundary's own resolver), or null: a version that doesn't exist, or isn't this workspace's to use,
+   * is never known here, so it's never judged compatible and nothing of it is shown.
+   */
+  readonly resolve: Resolve
+  /** A version in words, as the step's workspace may see it (never another workspace's name). */
   readonly label: (ref: DefinitionRef) => string
   /** The exact Feature version each step invokes, and how it's named for people. */
   readonly features: StepFeatures
@@ -89,29 +94,32 @@ export function handsOn(connections: readonly Connection[], contracts: Contracts
 }
 
 /**
- * Why `ref` can't go into `target`, in words; null when it can. Transform reads exactly its applied
- * Mapping's input; and any step's Feature version may not accept the Definition at all.
+ * Why `ref` can't go into `target`, in words; null when it can. Only with evidence: the version must
+ * resolve in the step's workspace (as the boundary resolves it first); then Transform reads exactly its
+ * applied Mapping's input, and any step's Feature version may not accept the Definition at all.
  */
-function contractProblem(target: FeatureStep, ref: DefinitionRef, contracts: Contracts): string | null {
+function contractProblem(target: FeatureStep, ref: DefinitionRef, contracts: Contracts): { readonly reason: string; readonly unresolved?: true } | null {
+  // The very first thing the boundary does: resolve it here. Unresolved is never compatible.
+  const definition = contracts.resolve(ref)
+  if (!definition) return { reason: `${contracts.label(ref)} can’t be found here, so ${isConsole(target) ? 'this Console' : stepTitle(target)} can’t take it.`, unresolved: true }
   const mismatch = target === 'transform' ? readsProblem(ref, contracts) : null
-  if (mismatch) return mismatch
+  if (mismatch) return { reason: mismatch }
   // The very check the boundary makes before running, for the version this step invokes.
-  const definition = contracts.definitions.find((d) => sameDefinition(d, ref))
-  const refused = definition ? contractCompatibility(contracts.features[target], definition) : []
+  const refused = contractCompatibility(contracts.features[target], definition)
   if (!refused.length) return null
   // The first few places, then how many more: a large Definition can have many (the inspector and the run say each).
   const places = refused.map(propertyPathWords)
   const what = `it has objects or other Definitions inside it (${places.length > 3 ? `${places.slice(0, 3).join(', ')} and ${places.length - 3} more` : places.join(', ')})`
-  return `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}: ${what}.`
+  return { reason: `${contracts.featureLabel(target)} doesn’t accept ${contracts.label(ref)}: ${what}.` }
 }
 
 /** Transform reads exactly its applied Mapping's input Definition version. */
 function readsProblem(ref: DefinitionRef, contracts: Contracts): string | null {
   const reads = contracts.transform.reads
   if (sameDefinition(reads, ref)) return null
-  const find = (r: DefinitionRef) => contracts.definitions.find((d) => sameDefinition(d, r))
-  const a = find(reads)
-  const b = find(ref)
+  // A look-alike is recognised only among versions this workspace may see.
+  const a = contracts.resolve(reads)
+  const b = contracts.resolve(ref)
   const lookalike = a && b && a.id !== b.id && sameFields(a.fields, b.fields) ? ' Same properties, but a different Definition.' : ''
   return `Transform reads ${contracts.label(reads)}, but receives ${contracts.label(ref)}.${lookalike}`
 }
@@ -122,8 +130,11 @@ const object = (id: StepId, c: Pick<Contracts, 'recordName'>) => (isConsole(id) 
 /** Whether what arrives along a connection fits the step it arrives at: derived, never stored. */
 export type ConnectionStatus =
   | { readonly kind: 'compatible' }
-  /** What arrives (`receives`) is known, and the receiving step's contract can't accept it (`reason`). */
-  | { readonly kind: 'incompatible'; readonly reason: string; readonly receives: DefinitionRef }
+  /**
+   * What arrives (`receives`) is known, and the receiving step can't take it (`reason`): its contract
+   * refuses it, or (`unresolved`) the version it names can't be resolved in the step's workspace.
+   */
+  | { readonly kind: 'incompatible'; readonly reason: string; readonly receives: DefinitionRef; readonly unresolved?: true }
   /** What arrives isn't known yet, so nothing is judged (`reason`). */
   | { readonly kind: 'pending'; readonly reason: string }
 
@@ -142,7 +153,7 @@ export function connectionStatuses(connections: readonly Connection[], contracts
       continue
     }
     const problem = contractProblem(c.target, ref, contracts)
-    statuses.set(connectionKey(c), problem ? { kind: 'incompatible', reason: problem, receives: ref } : { kind: 'compatible' })
+    statuses.set(connectionKey(c), problem ? { kind: 'incompatible', ...problem, receives: ref } : { kind: 'compatible' })
   }
   return statuses
 }

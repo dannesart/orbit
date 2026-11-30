@@ -47,8 +47,9 @@ const term = 'w-36 shrink-0 text-slate-500'
           <dd class="min-w-0 [overflow-wrap:anywhere] font-medium text-slate-800">{{ label(contracts.draft) }} <span class="font-normal text-amber-700">· not applied</span></dd>
         </div>
       </dl>
-      <p v-if="!contracts.incomingFitsApplied && contracts.incomingFitsDraft" class="mt-2 text-slate-600">The draft reads what arrives. Apply it to use it; until then a run stops at the Transform.</p>
-      <p v-else-if="!contracts.incomingFitsApplied" class="mt-2 text-slate-600">A run stops at the Transform until its applied Mapping reads what arrives.</p>
+      <!-- "Can't get past": a run may stop earlier, at a step before the Transform that can't take its input -->
+      <p v-if="!contracts.incomingFitsApplied && contracts.incomingFitsDraft" class="mt-2 text-slate-600">The draft reads what arrives. Apply it to use it; until then a run can’t get past the Transform.</p>
+      <p v-else-if="!contracts.incomingFitsApplied" class="mt-2 text-slate-600">A run can’t get past the Transform until its applied Mapping reads what arrives.</p>
       <template v-if="configure">
         <button v-if="configure.ok" type="button" class="mt-2 rounded-full bg-accent-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-configure-input @click="emit('configure')">
           Configure for {{ configure.label }}

@@ -67,7 +67,9 @@ describe('The canvas’s graph: positions are only a picture', () => {
 
   it('removes a focused arrow with Delete or Backspace, and keeps focus on the step it came from', () => {
     const page = readFileSync(join(import.meta.dirname, '../app/dev/designer/SpatialDesigner.vue'), 'utf8')
-    expect(page).toMatch(/function deleteFocusedArrow\(event: KeyboardEvent\) \{\s*if \(!active\.value \|\| \(event\.key !== 'Delete' && event\.key !== 'Backspace'\)\) return[\s\S]*?disconnect\(\[\{ id \}\]\)[\s\S]*?\.vue-flow__node\[data-id="\$\{source\}"\][\s\S]*?\.focus\(\)/)
+    expect(page).toMatch(/function focusedArrowKeys\(event: KeyboardEvent\) \{[\s\S]*?if \(event\.key !== 'Delete' && event\.key !== 'Backspace'\) return[\s\S]*?disconnect\(\[\{ id \}\]\)[\s\S]*?\.vue-flow__node\[data-id="\$\{source\}"\][\s\S]*?\.focus\(\)/)
+    // Enter or Space selects it, as a click does, and focus goes to what can be done about it (Mission #55A).
+    expect(page).toMatch(/if \(event\.key === 'Enter' \|\| event\.key === ' '\) \{\s*event\.preventDefault\(\)\s*selectedEdge\.value = id\s*nextTick\(\(\) => document\.querySelector<HTMLElement>\('\[data-connection-detail\] button'\)\?\.focus\(\)\)/)
     // An arrow the library is handed is always drawn, even one that stopped fitting.
     expect(page).toMatch(/const isValidConnection = \(c: \{ source: string; target: string \}\) =>\s*connections\.value\.some\(\(x\) => connectionKey\(x\) === connectionKey\(asConnection\(c\)\)\) \|\| verdict\(asConnection\(c\)\)\.ok/)
   })

@@ -129,8 +129,9 @@ const contracts = computed<Contracts>(() => ({
   record: pin.value.ref,
   recordName: currentRecord.value.name,
   transform: { reads: appliedMapping.value.from, makes: appliedMapping.value.to },
-  definitions: allDefinitions(config.value),
-  // As this workspace may see each version (scopeOf): never another workspace's name, in any reason.
+  // Resolved and named exactly as this workspace's runs resolve them (scopeOf): what can't be resolved
+  // here is never judged compatible, and another workspace's version is never named.
+  resolve,
   label: (ref: DefinitionRef) => scope.value.label(ref),
   features: features.value,
   featureLabel: featureWords,
@@ -393,20 +394,40 @@ function disconnect(removed: readonly { id: string }[]) {
   connections.value = connections.value.filter((c) => !ids.has(connectionKey(c)))
   if (selectedEdge.value && ids.has(selectedEdge.value)) selectedEdge.value = null
 }
-/** From the keyboard: Tab to an arrow, then Delete (or Backspace) removes it. */
-function deleteFocusedArrow(event: KeyboardEvent) {
-  if (!active.value || (event.key !== 'Delete' && event.key !== 'Backspace')) return
+/**
+ * From the keyboard: Tab to an arrow, then Delete (or Backspace) removes it, and Enter (or Space)
+ * selects it, as a click does. The canvas library's own key handling on an arrow never fires (it
+ * binds "onKeyDown" on an SVG element, which listens for no real event; its tabIndex likewise does
+ * nothing, hence the tabindex given in graph.ts), so the page handles both. An arrow that doesn't
+ * fit, or whose input isn't known, then explains itself; focus moves to what can be done about it,
+ * and Escape there comes back to the arrow.
+ */
+function focusedArrowKeys(event: KeyboardEvent) {
+  if (!active.value) return
   const arrow = (event.target as Element | null)?.closest?.('.vue-flow__edge')
   const id = arrow?.getAttribute('data-id')
   if (!id) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    selectedEdge.value = id
+    nextTick(() => document.querySelector<HTMLElement>('[data-connection-detail] button')?.focus())
+    return
+  }
+  if (event.key !== 'Delete' && event.key !== 'Backspace') return
   event.preventDefault()
   disconnect([{ id }])
   // Focus stays where you were: on the step the arrow came from.
   const source = id.split('->')[0]
   nextTick(() => document.querySelector<HTMLElement>(`.vue-flow__node[data-id="${source}"]`)?.focus())
 }
-onMounted(() => document.addEventListener('keydown', deleteFocusedArrow))
-onBeforeUnmount(() => document.removeEventListener('keydown', deleteFocusedArrow))
+onMounted(() => document.addEventListener('keydown', focusedArrowKeys))
+onBeforeUnmount(() => document.removeEventListener('keydown', focusedArrowKeys))
+/** Leaving an arrow's explanation from the keyboard: back to the arrow it's about. */
+function closeArrowDetail() {
+  const id = selectedEdge.value
+  selectedEdge.value = null
+  if (id) nextTick(() => document.querySelector<HTMLElement>(`.vue-flow__edge[data-id="${CSS.escape(id)}"]`)?.focus())
+}
 /** Selecting an arrow, and removing it (Delete or Backspace once it's selected). */
 function edgesChange(changeset: EdgeChangeset) {
   const changes = changeset.toArray()
@@ -483,7 +504,18 @@ const inputInto = (id: StepId): StepView['input'] => {
   if (!status || status.kind === 'compatible') return null
   if (status.kind === 'pending') return { kind: 'pending', label: 'Input not known yet', reason: status.reason }
   const what = scope.value.label(status.receives)
+  if (status.unresolved) return { kind: 'incompatible', label: `${what} not found here`, reason: status.reason }
   return { kind: 'incompatible', label: id === 'transform' ? `Receives ${what}` : `Can’t take ${what}`, reason: status.reason }
+}
+/**
+ * Whether everything before a step on the path fits, so a run could reach it. A Console still says
+ * what it would observe when something before it doesn't fit (compatibility is judged connection by
+ * connection), but never that it observes it: a run stops at the first step it refuses.
+ */
+const reachable = (id: StepId) => {
+  const p = path.value
+  const at = p.indexOf(id)
+  return at > 0 && p.slice(0, at + 1).every((step, i) => i === 0 || statusInto(step)?.kind === 'compatible')
 }
 
 const views = computed<Record<StepId, StepView>>(() => {
@@ -503,7 +535,10 @@ const views = computed<Record<StepId, StepView>>(() => {
     const observes = p.includes(step) ? known.get(step) : undefined
     return {
       badge: stepBadge(step, p), icon: 'eye', title: stepTitle(step),
-      flow: { text: observes ? `Observes ${label(observes)}` : 'Nothing arrives yet' }, detail: 'Hands it on unchanged',
+      flow: { text: !observes ? 'Nothing arrives yet' : reachable(step) ? `Observes ${scope.value.label(observes)}` : `Would observe ${scope.value.label(observes)}` },
+      // Never that anything passed: it can't take what arrives, or a step before it can't take its own.
+      detail: !observes || reachable(step) ? 'Hands it on unchanged'
+        : statusInto(step)?.kind !== 'compatible' ? 'Nothing passes while it can’t take its input' : 'Nothing reaches it while a step before it can’t take its input',
       meta: versionWords(features.value[step]), metaTitle: `${featureWords(step)} · ${stepFeatures.value[step]}`,
       config: features.value[step].id.startsWith('orbit.') ? null : { label: 'Misbehaving on purpose', tone: 'info' },
       input: inputInto(step), outcome: outcome(step), stale: stale.value,
@@ -515,7 +550,8 @@ const views = computed<Record<StepId, StepView>>(() => {
   return {
     'record': {
       badge: stepBadge('record', p), icon: 'record', title: currentRecord.value.name,
-      flow: { text: definitionLabel(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,
+      // As this workspace may see it: a version it can't resolve is named by its identity only.
+      flow: { text: scope.value.label(pin.value.ref) }, detail: pinned ? count(pinned.fields.length) : null,
       meta: 'Record · in memory', config: recordStatus.value, input: null, outcome: null, stale: false,
     },
     'console-in': consoleView('console-in'),
@@ -825,10 +861,11 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
               role="group"
               :aria-label="`${stepTitle(selectedStatus.source, currentRecord.name)} to ${stepTitle(selectedStatus.target)}`"
               :data-connection-detail="selectedStatus.status.kind"
+              @keydown.escape.stop="closeArrowDetail"
             >
               <DesignerIcon :name="selectedStatus.status.kind === 'incompatible' ? 'error' : 'clock'" class="mt-0.5 size-4 shrink-0" :class="selectedStatus.status.kind === 'incompatible' ? 'text-red-600' : 'text-slate-400'" />
               <div class="min-w-0 flex-1">
-                <p class="font-medium text-slate-800">{{ selectedStatus.status.kind === 'incompatible' ? 'Doesn’t fit' : 'Not known yet' }}</p>
+                <p class="font-medium text-slate-800">{{ selectedStatus.status.kind === 'pending' ? 'Not known yet' : selectedStatus.status.unresolved ? 'Not found here' : 'Doesn’t fit' }}</p>
                 <p class="mt-0.5 [overflow-wrap:anywhere] text-slate-600">{{ selectedStatus.status.reason }}</p>
                 <p v-if="selectedStatus.target === 'transform' && configureOffer && !configureOffer.ok" class="mt-1 [overflow-wrap:anywhere] text-slate-500" data-configure-unavailable>{{ configureOffer.reason }}</p>
                 <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -836,7 +873,7 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
                   <button type="button" class="link" data-disconnect @click="disconnect([{ id: selectedStatus.key }])">Disconnect</button>
                 </div>
               </div>
-              <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" @click="selectedEdge = null">✕</button>
+              <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" @click="closeArrowDetail">✕</button>
             </div>
             <p v-if="showHint && !refusal && !selectedStatus" class="flex items-center gap-2 rounded-full border border-white/80 bg-white/75 py-1.5 pr-1.5 pl-4 text-xs text-slate-600 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md" :class="{ 'max-lg:hidden': selectedId }">
               The arrows are the order. Drag from a dot to connect; drag an arrow’s end away to disconnect.

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Data, type DefinitionRef, deepFreeze, refOf } from '../shared/features/definitions'
-import { type MappingFeature, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3, orbitTransformV4 } from '../shared/features/features'
+import { type MappingFeature, orbitConsole, orbitConsoleV2, orbitTransformV2, orbitTransformV3, orbitTransformV4, resolverIn } from '../shared/features/features'
 import { A1, APPLICANT, CONSOLES, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, PINS, RECORD_ID, TRANSFORMS, WORKSPACE, definitionLabel, featureKey } from '../app/dev/features/experiment'
 import { CANDIDATE_TO_ACCOUNT } from '../app/dev/features/realistic'
 import {
@@ -28,7 +28,7 @@ const link = (source: StepId, target: StepId): Connection => ({ source, target }
 const chain = (...steps: StepId[]) => steps.slice(1).map((s, i) => link(steps[i]!, s))
 const steps = (transform: MappingFeature = orbitTransformV2, consoleIn = orbitConsole): StepFeatures => ({ 'console-in': consoleIn, 'transform': transform, 'console-out': orbitConsole })
 const contracts = (record: DefinitionRef = refOf(A1), features = steps(), reads: DefinitionRef = INITIAL_MAPPING.from): Contracts => deepFreeze({
-  record, transform: { reads, makes: INITIAL_MAPPING.to }, definitions: DEFINITIONS, label: definitionLabel, features,
+  record, transform: { reads, makes: INITIAL_MAPPING.to }, resolve: resolverIn(DEFINITIONS, WORKSPACE), label: definitionLabel, features,
   featureLabel: (step: 'console-in' | 'transform' | 'console-out') => (step === 'transform' ? `Orbit.Transform v${features.transform.version}` : `Orbit.Console v${features[step].version}`),
 })
 const status = (connections: readonly Connection[], c: Contracts, key: string) => connectionStatuses(connections, c).get(key)
@@ -127,6 +127,58 @@ describe('2. Three contracts, kept apart', () => {
   it('differs, naming each, when any of them is another version; the draft’s input is never the applied one', () => {
     const contracts2 = inputContracts({ connected: true, ref: A2 }, config, { ...draft, input: A2 })
     expect(contracts2).toEqual({ situation: 'differs', incoming: A2, applied: refOf(A1), draft: A2, incomingFitsApplied: false, incomingFitsDraft: true, draftChanged: true })
+  })
+})
+
+describe('1b. Compatible only with evidence: a version must resolve in the workspace (final refinement)', () => {
+  const ELSEWHERE: DefinitionRef = { id: 'their-person-name', version: 1 }
+  const MISSING: DefinitionRef = { id: 'person-name', version: 9 }
+  const scope = scopeOf(initialConfiguration(), WORKSPACE)
+  // Worded exactly as the Designer words it: the workspace's own labels.
+  const scoped = (record: DefinitionRef, features = steps()): Contracts => ({ ...contracts(record, features), label: scope.label })
+  const PRIVATE = ['Another workspace', 'Definition A']
+
+  it('another workspace’s version into a Console: incompatible (not found here), never compatible, and never named as its owner names it', () => {
+    const s = status([link('record', 'console-in')], scoped(ELSEWHERE), 'record->console-in')
+    expect(s).toEqual({ kind: 'incompatible', unresolved: true, receives: ELSEWHERE, reason: 'their-person-name · v1 can’t be found here, so this Console can’t take it.' })
+    for (const words of PRIVATE) expect(JSON.stringify(s)).not.toContain(words)
+  })
+
+  it('a version that doesn’t exist: the same, into a Console or the Transform', () => {
+    expect(status([link('record', 'console-in')], scoped(MISSING), 'record->console-in')).toMatchObject({ kind: 'incompatible', unresolved: true, reason: 'person-name · v9 can’t be found here, so this Console can’t take it.' })
+    expect(status([link('record', 'transform')], scoped(MISSING), 'record->transform')).toMatchObject({ kind: 'incompatible', unresolved: true, reason: 'person-name · v9 can’t be found here, so Transform can’t take it.' })
+  })
+
+  it('unknown is pending; known but unresolved is incompatible: neither is compatible', () => {
+    expect(status([link('console-in', 'console-out')], scoped(ELSEWHERE), 'console-in->console-out')).toMatchObject({ kind: 'pending' })
+    expect(status(chain('record', 'console-in', 'console-out'), scoped(ELSEWHERE), 'console-in->console-out')).toMatchObject({ kind: 'incompatible', unresolved: true })
+  })
+
+  it('the boundary stays authoritative: a run with it is refused at the first step, not found, and nothing after it runs', () => {
+    const catalog = deepFreeze({ definitions: DEFINITIONS, records: [{ id: RECORD_ID, workspaceId: WORKSPACE, definition: ELSEWHERE, data: INITIAL_DATA }], mappings: [INITIAL_MAPPING] })
+    const r = runFlow(catalog, INITIAL_CONNECTIONS, { features: steps(), mapping: { id: INITIAL_MAPPING.id, version: 1 }, workspaceId: WORKSPACE })
+    expect(r.steps['console-in']!.evidence.outcome).toEqual({ kind: 'not_attempted', reason: 'not_found' })
+    expect(r.steps.transform).toBeUndefined()
+    expect(flowOutcome(r)).toEqual({ kind: 'stopped', at: 'console-in' })
+  })
+
+  it('compatibility is local, executability follows the path: after a Console that can’t take its input, the next connection is judged by what that Console would hand on, yet nothing reaches it', () => {
+    const features: StepFeatures = { 'console-in': orbitConsole, 'transform': orbitTransformV2, 'console-out': orbitConsoleV2 }
+    const composed = refOf(APPLICANT)
+    const connections = chain('record', 'console-in', 'console-out')
+    expect(status(connections, scoped(composed, features), 'record->console-in')).toMatchObject({ kind: 'incompatible' })
+    expect(status(connections, scoped(composed, features), 'console-in->console-out')).toEqual({ kind: 'compatible' })
+    const pin = PINS.find((p) => p.key === 'applicant')!
+    const catalog = deepFreeze({ definitions: DEFINITIONS, records: [{ id: RECORD_ID, workspaceId: WORKSPACE, definition: composed, data: pin.example! }], mappings: [INITIAL_MAPPING] })
+    const r = runFlow(catalog, connections, { features, mapping: { id: INITIAL_MAPPING.id, version: 1 }, workspaceId: WORKSPACE })
+    expect(r.steps['console-in']!.evidence.outcome).toMatchObject({ kind: 'not_attempted', reason: 'unsupported_contract' })
+    expect(r.steps['console-out']).toBeUndefined()
+  })
+
+  it('a Console never says it observes what a refused step before it would never let through', () => {
+    const page = readFileSync(join(import.meta.dirname, '../app/dev/designer/SpatialDesigner.vue'), 'utf8')
+    expect(page).toMatch(/reachable\(step\) \? `Observes \$\{scope\.value\.label\(observes\)\}` : `Would observe \$\{scope\.value\.label\(observes\)\}`/)
+    expect(page).toMatch(/const reachable = \(id: StepId\) => \{[\s\S]*?statusInto\(step\)\?\.kind === 'compatible'/)
   })
 })
 
@@ -262,7 +314,7 @@ describe('5. Existing workflows are unchanged', () => {
       const config = initialConfiguration([], preset.mapping)
       const mapping = findMapping(config, config.mapping)!
       const c: Contracts = {
-        record: recordOf(preset.record).definition, transform: { reads: mapping.from, makes: mapping.to }, definitions: allDefinitions(config), label: definitionLabel,
+        record: recordOf(preset.record).definition, transform: { reads: mapping.from, makes: mapping.to }, resolve: scopeOf(config, WORKSPACE).resolve, label: definitionLabel,
         features: { 'console-in': featureOf(preset.features['console-in']), 'transform': featureOf(preset.features.transform), 'console-out': featureOf(preset.features['console-out']) } as StepFeatures,
         featureLabel: () => '',
       }
@@ -291,7 +343,7 @@ describe('6. The surfaces', () => {
     const html = await general({ step: 'Console · Step 1', ref: A2, configure: { ok: true, label: 'Definition A · v2' } })
     expect(html).toMatch(/data-input-contracts="differs"/)
     expect(text(html)).toMatch(/Receives Definition A · v2 from Console · Step 1 Applied Mapping reads Definition A · v1/)
-    expect(text(html)).toContain('A run stops at the Transform until its applied Mapping reads what arrives.')
+    expect(text(html)).toContain('A run can’t get past the Transform until its applied Mapping reads what arrives.')
     expect(html).toMatch(/<button[^>]*data-configure-input[^>]*>\s*Configure for Definition A · v2/)
     const unavailable = await general({ step: 'Console · Step 1', ref: refOf(APPLICANT), configure: { ok: false, label: 'Applicant · v1', reason: 'Transform v2 can’t read Applicant · v1.' } })
     expect(unavailable).not.toMatch(/data-configure-input/)
@@ -303,7 +355,7 @@ describe('6. The surfaces', () => {
     const html = await general({ step: 'Console · Step 1', ref: A2, configure: null }, (offer as { draft: TransformDraft }).draft)
     expect(html).toMatch(/data-input-pinned[^>]*>\s*Definition A · v2\s*<span[^>]*data-input-draft[^>]*>Draft · not applied/)
     expect(text(html)).toMatch(/Applied Mapping reads Definition A · v1 Draft reads Definition A · v2 · not applied/)
-    expect(text(html)).toContain('The draft reads what arrives. Apply it to use it; until then a run stops at the Transform.')
+    expect(text(html)).toContain('The draft reads what arrives. Apply it to use it; until then a run can’t get past the Transform.')
   })
 
   it('General says when nothing is connected, and keeps the configuration', async () => {

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type DefinitionRef, refOf } from '../shared/features/definitions'
-import { orbitConsole, orbitConsoleV2, orbitTransformV2 } from '../shared/features/features'
+import { orbitConsole, orbitConsoleV2, orbitTransformV2, resolverIn } from '../shared/features/features'
 import { A1, APPLICANT, DEFINITIONS, INITIAL_DATA, INITIAL_MAPPING, PINS, RECORD_ID, WORKSPACE, definitionLabel } from '../app/dev/features/experiment'
 import { type Contracts, INITIAL_CONNECTIONS, type StepFeatures, checkConnection, connectionProblems, connectionStatuses, runFlow } from '../app/dev/designer/flow'
 
@@ -13,7 +13,7 @@ describe('Connections follow each step’s Feature version', () => {
   const contracts = (record: DefinitionRef, features: StepFeatures): Contracts => ({
     record,
     transform: { reads: INITIAL_MAPPING.from, makes: INITIAL_MAPPING.to },
-    definitions: DEFINITIONS,
+    resolve: resolverIn(DEFINITIONS, WORKSPACE),
     label: definitionLabel,
     features,
     featureLabel: (step) => (step === 'transform' ? 'Orbit.Transform v2' : `Orbit.Console v${features[step].version}`),
