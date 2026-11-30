@@ -58,6 +58,8 @@ const props = defineProps<{
   runs: readonly RunRecord[]
   /** What reaches the Transform along its connections, beside what the Mapping reads (General). */
   incoming: IncomingView
+  /** The Record whose data the examples come from (the Designer's selected Record), by name. */
+  exampleRecord?: string
   /** Where it opens (the Designer's inspector asks for a segment, or a property's editor); Mapping otherwise. */
   start?: StudioOpening | null
 }>()
@@ -197,6 +199,9 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
         <div class="min-w-0">
           <h1 id="studio-heading" ref="heading" tabindex="-1" class="truncate text-base leading-tight font-semibold text-slate-900 outline-none">Mapping</h1>
           <p class="truncate text-xs text-slate-500" data-studio-contracts>{{ assessment.from.label }} → {{ target.label }}<template v-if="plan.changes"> · <span class="font-medium text-amber-700">unapplied changes</span></template></p>
+          <!-- Where the examples come from: the Designer's Record (chosen there), or why there are none -->
+          <p v-if="'data' in example" class="truncate text-xs text-slate-500" :title="`Examples come from ${exampleRecord ?? 'the selected Record'}. Choose another Record in the Designer.`" data-example-source>Examples from {{ exampleRecord ?? 'the selected Record' }}</p>
+          <p v-else class="truncate text-xs text-slate-500" :title="example.problem" data-example-source="none">No example from {{ exampleRecord ?? 'the selected Record' }}<span class="sr-only">: {{ example.problem }}</span></p>
         </div>
       </div>
       <div ref="tabs" class="flex w-full rounded-full bg-slate-100 p-1 sm:w-auto" role="tablist" aria-label="What you’re looking at" @keydown="onTabKey">
@@ -321,7 +326,7 @@ const panel = 'rounded-3xl bg-white p-5 ring-1 ring-slate-200/80 sm:p-6'
         <!-- The selected property: docked beside the trees on very wide screens, floating over the output below that, a sheet on phones -->
         <StudioInspector
           v-if="node && field"
-          class="fixed inset-0 z-50 animate-rise lg:inset-auto lg:top-4 lg:right-4 lg:bottom-28 lg:w-[26rem] lg:rounded-3xl lg:border lg:border-slate-200/80 lg:shadow-xl lg:shadow-slate-900/10 xl:sticky xl:top-4 xl:right-auto xl:bottom-auto xl:z-20 xl:max-h-[calc(100dvh-8rem)] xl:shrink-0"
+          class="fixed inset-0 z-50 animate-rise lg:inset-auto lg:top-4 lg:right-4 lg:bottom-auto lg:max-h-[calc(100dvh-8rem)] lg:w-[26rem] lg:rounded-3xl lg:border lg:border-slate-200/80 lg:shadow-xl lg:shadow-slate-900/10 xl:sticky xl:top-4 xl:right-auto xl:z-20 xl:max-h-[calc(100dvh-14rem)] xl:shrink-0"
           data-floating-surface
           :node="node"
           :field="field"

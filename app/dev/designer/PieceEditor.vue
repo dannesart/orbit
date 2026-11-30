@@ -266,7 +266,7 @@ const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-
       <ShownText :value="start.value" />
     </div>
 
-    <!-- Then what's done to it, in order, and Adjust (not for fixed text, unless it already has steps) -->
+    <!-- Then what's done to it, in order, and Adjust (fixed text too: whether a composition is worth it is the author's call) -->
     <OperationSteps
       v-if="hasSteps(piece)"
       :piece="piece"
@@ -277,7 +277,6 @@ const control = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-
       :label="label"
       :scope="piece.kind === 'combine' ? (top ? 'result' : 'group') : 'value'"
       :need="need"
-      :offer="piece.kind !== 'text'"
       @update:steps="setSteps"
     />
 

@@ -230,8 +230,11 @@ describe('Mapping Studio shows steps where they are, and offers only the version
   it('with v3, the same Mapping shows each step v3 doesn’t have, and why, with v3’s name', async () => {
     const html = await inspector(orbitTransformV3, CANDIDATE_TO_ACCOUNT, ['initials'])
     expect(attrs(html, 'data-step-name')).toEqual(['trim', 'firstCharacter', 'uppercase', 'trim', 'firstCharacter', 'uppercase'])
-    expect((html.match(/Transform v3 doesn’t support the function “firstCharacter”/g) ?? []).length).toBe(2)
-    expect((html.match(/Transform v3 doesn’t support the function “uppercase”/g) ?? []).length).toBe(2)
+    // On each step it's about (the footer's example result says the expression makes none, separately)
+    const body = html.slice(0, html.indexOf('<footer'))
+    expect((body.match(/Transform v3 doesn’t support the function “firstCharacter”/g) ?? []).length).toBe(2)
+    expect((body.match(/Transform v3 doesn’t support the function “uppercase”/g) ?? []).length).toBe(2)
+    expect(attrs(html, 'data-inspector-result')).toEqual(['invalid'])
   })
 
   it('an existing trim/join Mapping (Simple, v2) opens as it always was: Remove spaces on firstName', async () => {

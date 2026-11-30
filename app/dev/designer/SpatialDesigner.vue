@@ -905,6 +905,7 @@ const control = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
           :run-number="runNumber"
           :runs="runs"
           :start="studioStart"
+          :example-record="currentRecord.name"
           :incoming="incoming"
           @update:draft="setDraft"
           @apply="apply"

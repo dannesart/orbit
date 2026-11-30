@@ -26,8 +26,6 @@ const props = defineProps<{
   scope: 'value' | 'group' | 'result'
   /** The type the value must have where it is (text inside a group). */
   need?: FieldType
-  /** Whether to offer Adjust when there are no steps yet (not for fixed text, where it adds nothing). */
-  offer?: boolean
 }>()
 const emit = defineEmits<{ 'update:steps': [Steps] }>()
 
@@ -81,7 +79,7 @@ const icon = 'flex size-7 shrink-0 items-center justify-center rounded-md text-s
 </script>
 
 <template>
-  <div v-if="steps.length || (offer !== false && offered.length)" ref="root" class="min-w-0" :data-operation-steps="scope">
+  <div v-if="steps.length || offered.length" ref="root" class="min-w-0" :data-operation-steps="scope">
     <ol v-if="steps.length" class="mt-1.5 flex flex-col gap-1" :aria-label="`${label}: adjustments to ${what}, in order`" data-steps>
       <li v-for="(fn, i) in steps" :key="i" :data-step="i" class="min-w-0 rounded-lg bg-slate-50 py-0.5 pr-0.5 pl-2 ring-1 ring-slate-200/70">
         <div class="flex min-w-0 items-center gap-2">
