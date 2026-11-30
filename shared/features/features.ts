@@ -318,7 +318,8 @@ export type Input = { readonly record: string } | Value
 
 export type Invocation =
   | { readonly workspaceId: string; readonly feature: PassThroughFeature; readonly input: Input }
-  | { readonly workspaceId: string; readonly feature: MappingFeature; readonly input: Input; readonly mapping: FeatureRef }
+  /** `mapping`: the applied Mapping version, or null when the step has none yet (not_configured). */
+  | { readonly workspaceId: string; readonly feature: MappingFeature; readonly input: Input; readonly mapping: FeatureRef | null }
 
 /**
  * How an invocation ended. Exactly one, and only what the boundary actually saw:
@@ -331,6 +332,8 @@ export type Invocation =
 export type Outcome =
   | { readonly kind: 'succeeded' }
   | { readonly kind: 'not_attempted'; readonly reason: 'not_found' }
+  /** A mapping Feature with no applied Mapping: the step isn't configured yet, so there's nothing to run. */
+  | { readonly kind: 'not_attempted'; readonly reason: 'not_configured' }
   | { readonly kind: 'not_attempted'; readonly reason: 'invalid_input'; readonly issues: readonly Issue[] }
   | { readonly kind: 'not_attempted'; readonly reason: 'contract_mismatch'; readonly expected: DefinitionRef; readonly actual: DefinitionRef }
   /** Path-located issues from flat versions (v1, v2); two-part located ones from nested versions (v3). */
@@ -369,7 +372,7 @@ export interface InvocationResult {
 /** Runs one Feature on one input, within one workspace, and reports truthfully what happened. */
 export function invoke(catalog: Catalog, invocation: Invocation): InvocationResult {
   const { workspaceId, feature, input } = invocation
-  const mappingRef = 'mapping' in invocation ? { id: invocation.mapping.id, version: invocation.mapping.version } : undefined
+  const mappingRef = 'mapping' in invocation && invocation.mapping ? { id: invocation.mapping.id, version: invocation.mapping.version } : undefined
   const evidence: { -readonly [K in keyof Omit<Evidence, 'outcome' | 'output'>]: Evidence[K] } = {
     workspaceId,
     feature: { id: feature.id, version: feature.version },
@@ -429,8 +432,10 @@ export function invoke(catalog: Catalog, invocation: Invocation): InvocationResu
     return end({ kind: 'succeeded' }, { output: handedOn, observations }, handedOn.definition)
   }
 
-  // A mapping Feature: the Mapping, from this workspace, gives the contracts.
-  const ref = mappingRef!
+  // A mapping Feature: the Mapping, from this workspace, gives the contracts. With none applied, the
+  // step isn't configured: nothing to run, and nothing is made up to run it with.
+  if (!mappingRef) return end({ kind: 'not_attempted', reason: 'not_configured' })
+  const ref = mappingRef
   const mapping = catalog.mappings.find((m) => m.id === ref.id && m.version === ref.version && m.workspaceId === workspaceId)
   const outputDefinition = mapping && definition(mapping.to)
   if (!mapping || !definition(mapping.from) || !outputDefinition) return end({ kind: 'not_attempted', reason: 'not_found' })

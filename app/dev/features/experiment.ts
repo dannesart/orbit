@@ -287,6 +287,7 @@ export function describeOutcome(outcome: Outcome): string {
   if (outcome.kind === 'succeeded') return ''
   switch (outcome.reason) {
     case 'not_found': return 'Something it refers to doesn’t exist in this workspace, so the Feature didn’t run.'
+    case 'not_configured': return 'It isn’t configured yet: no Mapping has been applied, so the Feature didn’t run.'
     case 'invalid_input': return 'The input doesn’t match its own Definition, so the Feature didn’t run.'
     case 'contract_mismatch': return `It reads ${definitionLabel(outcome.expected)}, but received ${definitionLabel(outcome.actual)}. Exact versions only, so the Feature didn’t run.`
     case 'invalid_mapping': return 'The Mapping can’t be applied to this input, so the Feature didn’t run.'
