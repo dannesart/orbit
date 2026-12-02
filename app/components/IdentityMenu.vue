@@ -11,6 +11,12 @@ function changeName() {
   open.value = false
   navigateTo({ path: '/welcome', query: { change: '1', back: route.fullPath } })
 }
+
+// Closed first: if the page asks (unsaved work) and the answer is to stay, the menu isn't left open.
+function chooseSignOut() {
+  open.value = false
+  signOut()
+}
 </script>
 
 <template>
@@ -55,7 +61,7 @@ function changeName() {
           </template>
           Change name
         </MenuItem>
-        <MenuItem @click="signOut">
+        <MenuItem @click="chooseSignOut">
           <template #icon>
             <svg viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M6.5 13.5h-3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3M10.5 11 13.5 8l-3-3M13.5 8H6" />

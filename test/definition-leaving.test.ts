@@ -7,6 +7,7 @@ import type { DefinitionDetail } from '../server/utils/definitions'
 import { addField, blankDraft, removeField, updateField } from '../app/definitions/draft'
 import { createDefinitionEditor } from '../app/definitions/editor'
 import { createLeaveGuard, hasUnsavedWork, leaveDecision } from '../app/definitions/leaving'
+import { setSignOutCheck, signOutWith } from '../app/utils/signOut'
 
 const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }] }
 
@@ -156,5 +157,85 @@ describe('the creation page’s protection', () => {
     expect(refused.guard.asking.value).toBe(true)
     refused.guard.answer(false)
     expect(await leaving).toBe(false)
+  })
+})
+
+// Signing out on purpose (app/utils/signOut.ts) with the creation page open: its question comes
+// before the session ends, and the navigation to sign-in that follows never asks again. The steps
+// are recorded in order, so "ended the session" can only appear after the person agreed.
+describe('signing out with the creation page open', () => {
+  function signingOut(p: ReturnType<typeof page>) {
+    const done: string[] = []
+    const stop = setSignOutCheck(p.guard.beforeLeave)
+    const signOut = () => signOutWith({
+      endSession: async () => { done.push('session ended') },
+      forget: () => { done.push('account forgotten') },
+      // As navigateTo would: the page's route guard runs, and may keep the page.
+      goToSignIn: async () => { done.push(await p.guard.beforeLeave() ? 'at sign-in' : 'navigation refused') },
+    })
+    return { done, signOut, stop }
+  }
+
+  it('is exactly as before with nothing unsaved: no question', async () => {
+    const p = page()
+    const s = signingOut(p)
+    expect(await s.signOut()).toBe(true)
+    expect(p.guard.asking.value).toBe(false)
+    expect(s.done).toEqual(['session ended', 'account forgotten', 'at sign-in'])
+    s.stop()
+  })
+
+  it('asks before the session ends; Keep editing (or Escape) keeps both the draft and the session', async () => {
+    const p = page()
+    p.write()
+    const s = signingOut(p)
+    const out = s.signOut()
+    expect(p.guard.asking.value).toBe(true)
+    expect(s.done).toEqual([]) // nothing has happened yet: the question comes first
+    p.guard.answer(false) // DiscardDialog answers false for Keep editing and for Escape alike
+    expect(await out).toBe(false)
+    expect(s.done).toEqual([])
+    expect(p.editor.request()).toEqual({ name: 'Person', fields: [{ name: 'email', type: 'string' }] })
+    expect(p.unload()).toBe(true) // still protected
+    s.stop()
+  })
+
+  it('signs out after an explicit Discard, without asking again on the way to sign-in', async () => {
+    const p = page()
+    p.write()
+    const s = signingOut(p)
+    const out = s.signOut()
+    p.guard.answer(true)
+    expect(await out).toBe(true)
+    expect(s.done).toEqual(['session ended', 'account forgotten', 'at sign-in'])
+    expect(p.guard.asking.value).toBe(false) // one question, not two
+    expect(p.unload()).toBe(false)
+    s.stop()
+  })
+
+  it('is held while a Save is with the server, as any leaving is: the session stays', async () => {
+    let finish!: (d: DefinitionDetail) => void
+    const p = page(() => new Promise((resolve) => { finish = resolve }))
+    p.write()
+    const s = signingOut(p)
+    const saving = p.editor.submit()
+    expect(await s.signOut()).toBe(false)
+    expect(p.guard.held.value).toBe(true)
+    expect(p.guard.asking.value).toBe(false) // never "discard" what may be saved
+    expect(s.done).toEqual([])
+    finish(MADE)
+    await saving
+    expect(await s.signOut()).toBe(true) // saved: signing out is as before
+    expect(s.done).toEqual(['session ended', 'account forgotten', 'at sign-in'])
+    s.stop()
+  })
+
+  it('asks nothing once the page is gone', async () => {
+    const p = page()
+    p.write()
+    const s = signingOut(p)
+    s.stop() // unmounted
+    expect(await signOutWith({ endSession: async () => {}, forget: () => {}, goToSignIn: async () => {} })).toBe(true)
+    expect(p.guard.asking.value).toBe(false)
   })
 })

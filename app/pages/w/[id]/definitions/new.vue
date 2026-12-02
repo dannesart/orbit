@@ -37,13 +37,21 @@ const editor = createDefinitionEditor({
 const { name, draft, saving, saved, notes, shown } = editor
 
 // Unsaved work is never lost by accident: in-app navigation asks (DiscardDialog), and so does the
-// browser before a reload or closing the tab. While a Save is with the server, the page stays.
+// browser before a reload or closing the tab, and signing out before the session ends. While a
+// Save is with the server, the page stays.
 const guard = createLeaveGuard(() => ({ dirty: editor.dirty.value, saving: saving.value, saved: !!saved.value }))
 const { asking, held } = guard
 onBeforeRouteLeave(guard.beforeLeave)
 const onBeforeUnload = (event: BeforeUnloadEvent) => { guard.beforeUnload(event) }
-onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+let stopAskingAtSignOut = () => {}
+onMounted(() => {
+  window.addEventListener('beforeunload', onBeforeUnload)
+  stopAskingAtSignOut = setSignOutCheck(guard.beforeLeave) // asks before the session ends, not after
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  stopAskingAtSignOut()
+})
 watch(saving, (now) => { if (!now) held.value = false })
 
 async function save() {

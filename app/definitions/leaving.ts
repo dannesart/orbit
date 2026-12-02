@@ -11,6 +11,9 @@
 //          Discard. Once the server answers: saved goes to the Library; refused keeps the draft as
 //          it was, and leaving asks again. Only the browser's reload or close can't be held (its
 //          own wording, "changes may not be saved"); it asks too.
+//
+// Signing out is leaving too, and asks the same way before the session ends (utils/signOut.ts):
+// once someone has agreed to leave, the navigation that follows doesn't ask again.
 import { ref } from 'vue'
 import { type Draft, type DraftField, blankDraft } from './draft'
 
@@ -58,9 +61,9 @@ export function createLeaveGuard(state: () => LeaveState) {
   /** Someone tried to leave while saving: the page says why it stayed. */
   const held = ref(false)
   let pending: ((leave: boolean) => void) | null = null
-  /** Leaving was allowed (nothing to lose, saved, or Discard): the page is going, so the browser
-   *  needn't ask about it any more, even in the moment before it's gone. */
-  let left = false
+  /** Discard was chosen: the page is going (by navigation or signing out), so neither the router
+   *  nor the browser asks about it again, even in the moment before it's gone. */
+  let discarded = false
 
   function answer(leave: boolean) {
     const resolve = pending
@@ -70,12 +73,7 @@ export function createLeaveGuard(state: () => LeaveState) {
   }
 
   async function beforeLeave(): Promise<boolean> {
-    const go = await decide()
-    if (go) left = true
-    return go
-  }
-
-  async function decide(): Promise<boolean> {
+    if (discarded) return true // already agreed (Discard before signing out): never asked twice
     const decision = leaveDecision(state())
     if (decision === 'leave') return true
     if (decision === 'hold') {
@@ -84,12 +82,14 @@ export function createLeaveGuard(state: () => LeaveState) {
     }
     answer(false) // a second attempt while asking (Back twice): the first one stays
     asking.value = true
-    return new Promise<boolean>((resolve) => (pending = resolve))
+    const go = await new Promise<boolean>((resolve) => (pending = resolve))
+    if (go) discarded = true
+    return go
   }
 
   /** For `beforeunload`: asks the browser to confirm whenever leaving wouldn't simply be fine. */
   function beforeUnload(event: { preventDefault: () => void; returnValue: unknown }): boolean {
-    if (left || leaveDecision(state()) === 'leave') return false
+    if (discarded || leaveDecision(state()) === 'leave') return false
     event.preventDefault()
     event.returnValue = '' // older browsers ask only when this is set
     return true
