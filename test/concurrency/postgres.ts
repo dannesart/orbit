@@ -35,7 +35,8 @@ export async function startPostgres() {
   /** One backend session, like one request's connection; as orbit_app unless `superuser`. */
   async function session(name: string, { superuser = false } = {}): Promise<Session> {
     const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {} })
-    const [{ pid }] = await sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+    const [backend] = await sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+    const pid = backend!.pid
     await sql.unsafe(`${superuser ? '' : 'SET ROLE orbit_app; '}SET lock_timeout = '10s'`)
     const s = { name, sql, pid }
     sessions.push(s)

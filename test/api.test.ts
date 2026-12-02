@@ -47,7 +47,7 @@ describe('signed-out visitors', () => {
   })
 
   it('are sent to sign-in from any page, remembering where they were going', async () => {
-    for (const [path, location] of [['/', '/sign-in'], ['/w/anything', '/sign-in?next=%2Fw%2Fanything']]) {
+    for (const [path, location] of [['/', '/sign-in'], ['/w/anything', '/sign-in?next=%2Fw%2Fanything']] as const) {
       const res = await api(path)
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe(location)
@@ -320,8 +320,8 @@ describe('returning after sign-in', () => {
 
   it('brings a returning person back to the page they opened, path and query intact', async () => {
     const person = await named('returner@example.com', 'Rhea')
-    const [{ id }] = await db<{ id: string }[]>`SELECT id FROM orbit.users WHERE email = 'returner@example.com'`
-    const ws = await createWorkspaceFor(db, id!, 'Return Trip')
+    const [user] = await db<{ id: string }[]>`SELECT id FROM orbit.users WHERE email = 'returner@example.com'`
+    const ws = await createWorkspaceFor(db, user!.id, 'Return Trip')
     const destination = `/w/${ws.id}/people?tab=stewards&q=caf%C3%A9`
 
     const signInAt = await location(undefined, destination)
@@ -666,7 +666,7 @@ describe('moving between workspaces', () => {
 
   it('sends signed-out visitors to sign in, remembered workspace or not', async () => {
     const [ws] = await db<{ id: string }[]>`SELECT id FROM orbit.workspaces LIMIT 1`
-    for (const [path, signIn] of [['/', '/sign-in'], ['/new', '/sign-in?next=%2Fnew']]) {
+    for (const [path, signIn] of [['/', '/sign-in'], ['/new', '/sign-in?next=%2Fnew']] as const) {
       const res = await api(path, `orbit_last_workspace=${ws!.id}`, html)
       expect(location(res), path).toEqual([302, signIn])
     }

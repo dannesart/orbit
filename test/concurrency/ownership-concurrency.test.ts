@@ -25,7 +25,7 @@ let C: Session // declining
 let X: Session // controlling: holds row locks to force an order (superuser)
 beforeAll(async () => {
   pg = await startPostgres()
-  ;[P, P2, A, R, D, I, C] = await Promise.all(['transfer', 'second transfer', 'accept', 'remove', 'change role', 'invite', 'decline'].map((name) => pg.session(name)))
+  ;[P, P2, A, R, D, I, C] = await Promise.all((['transfer', 'second transfer', 'accept', 'remove', 'change role', 'invite', 'decline'] as const).map((name) => pg.session(name))) as [Session, Session, Session, Session, Session, Session, Session]
   X = await pg.session('control', { superuser: true })
 })
 afterAll(() => pg?.stop())

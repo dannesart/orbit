@@ -1,0 +1,21 @@
+{
+  // The tests, type-checked like the code they test (#47). `npm run typecheck` (nuxt typecheck,
+  // vue-tsc -b) checks every project the root tsconfig.json references, this one included.
+  //
+  // Tests run on the server side of Orbit: they import server utilities, which rely on Nitro's
+  // auto-imported globals, so this extends Nuxt's generated server project. `include` replaces the
+  // base's, so its type declarations are listed again beside the tests.
+  "extends": "../.nuxt/tsconfig.server.json",
+  "compilerOptions": {
+    // Some tests also exercise browser utilities (app/utils), which use DOM types such as Clipboard.
+    "lib": ["esnext", "dom", "dom.iterable"],
+    // vue-tsc -b records what it checked; kept with Nuxt's generated files (ignored), not beside the tests.
+    "tsBuildInfoFile": "../.nuxt/tsconfig.test.tsbuildinfo"
+  },
+  "include": [
+    "./**/*.ts",
+    "../.nuxt/types/nitro-nuxt.d.ts",
+    "../.nuxt/types/nitro.d.ts",
+    "../shared/**/*.d.ts"
+  ]
+}

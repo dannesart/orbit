@@ -96,7 +96,7 @@ describe('removing someone', () => {
     const actions = createMemberActions({
       workspaceId: () => WS, workspaceName: () => 'Harbour',
       send: (r) => { sent.push(r); return new Promise<void>((resolve) => { finish = resolve }) },
-      refresh: async () => {},
+      refresh: async () => true,
     })
     await actions.choose(MIA, 'remove')
     const pending = actions.confirmRemoval()
