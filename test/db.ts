@@ -25,7 +25,7 @@ export async function startTestDatabase({
 
   const server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port: 0, maxConnections: 20 })
   await server.start()
-  const url = `postgres://postgres:postgres@127.0.0.1:${server.port}/postgres`
+  const url = `postgres://postgres:postgres@${server.getServerConn()}/postgres`
   const sql = postgres(url, { max: 1, prepare: false, ssl: false, onnotice: () => {} })
   await migrate(sql, { upTo })
   if (prepare) await prepare(sql)

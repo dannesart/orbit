@@ -96,7 +96,7 @@ describe('editing the purpose', () => {
   it('sends one save however often Save is pressed, and can’t be dismissed until it settles', async () => {
     const { editor, save } = workspace('Steady')
     let finish!: () => void
-    save.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({}) }))
+    save.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ description: 'Pressed twice' }) }))
     editor.start()
     editor.draft.value = 'Pressed twice'
 
