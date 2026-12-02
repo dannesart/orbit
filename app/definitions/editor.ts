@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import type { Field } from '#shared/features/definitions'
 import type { DefinitionDetail } from '~~/server/utils/definitions'
 import { type Draft, blankDraft, draftProblems, fieldsOf, nameNotes, nameProblem } from './draft'
+import { hasUnsavedWork } from './leaving'
 import { statusOf } from './library'
 
 /** Exactly what the server is sent. */
@@ -42,6 +43,10 @@ export function createDefinitionEditor(options: DefinitionEditorOptions) {
   const attempted = ref(false)
   /** The server's refusal, as it said it; cleared by any change. */
   const refused = ref<string[]>([])
+  /** What the server made, once it has: from then on there's nothing unsaved here. */
+  const saved = ref<DefinitionDetail | null>(null)
+  /** Something to lose if this were left now (leaving.ts). A failed Save keeps it, as written. */
+  const dirty = computed(() => hasUnsavedWork(name.value, draft.value))
 
   const problems = computed(() => [...(nameProblem(name.value) ? [nameProblem(name.value)!] : []), ...draftProblems(draft.value)])
   const notes = computed(() => nameNotes(name.value, options.existingNames(), options.workspaceName()))
@@ -54,13 +59,14 @@ export function createDefinitionEditor(options: DefinitionEditorOptions) {
 
   /** Saves it, once: the Definition the server made, or null (with why, in `shown`). */
   async function submit(): Promise<DefinitionDetail | null> {
-    if (saving.value) return null
+    if (saving.value || saved.value) return null // once, and never again after it's made
     attempted.value = true
     refused.value = []
     if (problems.value.length) return null
     saving.value = true
     try {
-      return await options.create(request())
+      saved.value = await options.create(request())
+      return saved.value
     } catch (error) {
       refused.value = failureWords(error)
       return null
@@ -69,5 +75,5 @@ export function createDefinitionEditor(options: DefinitionEditorOptions) {
     }
   }
 
-  return { name, draft, saving, problems, notes, shown, request, setName, setDraft, submit }
+  return { name, draft, saving, saved, dirty, problems, notes, shown, request, setName, setDraft, submit }
 }

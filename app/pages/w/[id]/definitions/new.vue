@@ -3,9 +3,11 @@
 // in the way is Orbit's own check, in the approved words, shown once Save is pressed; the server
 // decides, and nothing is reported as saved unless it said so. Once saved, back to the Library,
 // where it's named and marked. Only the owner and stewards may (the server's `mayCreate`); anyone
-// else is told so, with no form to fill in.
+// else is told so, with no form to fill in. Leaving with unsaved work asks first (leaving.ts).
 import type { DefinitionLibrary } from '~~/server/utils/definitions'
+import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createDefinitionEditor } from '~/definitions/editor'
+import { createLeaveGuard } from '~/definitions/leaving'
 import { libraryKey, libraryPath, statusOf } from '~/definitions/library'
 import ModelBuilder from '~/definitions/ModelBuilder.vue'
 
@@ -32,7 +34,17 @@ const editor = createDefinitionEditor({
   workspaceName: () => ws.value.name,
   existingNames: () => library.value?.definitions.map((d) => d.name) ?? [],
 })
-const { name, draft, saving, notes, shown } = editor
+const { name, draft, saving, saved, notes, shown } = editor
+
+// Unsaved work is never lost by accident: in-app navigation asks (DiscardDialog), and so does the
+// browser before a reload or closing the tab. While a Save is with the server, the page stays.
+const guard = createLeaveGuard(() => ({ dirty: editor.dirty.value, saving: saving.value, saved: !!saved.value }))
+const { asking, held } = guard
+onBeforeRouteLeave(guard.beforeLeave)
+const onBeforeUnload = (event: BeforeUnloadEvent) => { guard.beforeUnload(event) }
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+watch(saving, (now) => { if (!now) held.value = false })
 
 async function save() {
   const made = await editor.submit()
@@ -101,12 +113,15 @@ async function retry() {
       </div>
 
       <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
+        <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
         <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">Cancel</NuxtLink>
-        <button type="submit" class="btn-primary" :disabled="saving" data-save-definition>
+        <button type="submit" class="btn-primary" :disabled="saving || !!saved" data-save-definition>
           <Spinner v-if="saving" />
           {{ saving ? 'Saving…' : 'Save Definition' }}
         </button>
       </div>
     </form>
+
+    <DiscardDialog :open="asking" @stay="guard.answer(false)" @discard="guard.answer(true)" />
   </main>
 </template>
