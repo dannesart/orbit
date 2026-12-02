@@ -1,10 +1,11 @@
 <!--
   The workspace navigation's icons, in the style of Orbit's menu icons (16×16, 1.5 stroke).
-  Home is a small orbit with its moon; Settings and About are the icons the workspace menu used.
+  Home is a small orbit with its moon; Definitions is a card listing what something contains (the
+  Definitions Library's own icon); Settings and About are the icons the workspace menu used.
   Decorative: the navigation always shows the label beside it.
 -->
 <script setup lang="ts">
-defineProps<{ name: 'home' | 'people' | 'settings' | 'about' }>()
+defineProps<{ name: 'home' | 'definitions' | 'people' | 'settings' | 'about' }>()
 </script>
 
 <template>
@@ -13,6 +14,10 @@ defineProps<{ name: 'home' | 'people' | 'settings' | 'about' }>()
       <circle cx="8" cy="8" r="5.5" />
       <circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none" />
       <circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'definitions'">
+      <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" />
+      <path d="M5.5 6h5M5.5 8.25h5M5.5 10.5h2.75" />
     </template>
     <template v-else-if="name === 'people'">
       <circle cx="6" cy="5.5" r="2.25" />

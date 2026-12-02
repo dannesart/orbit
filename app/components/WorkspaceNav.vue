@@ -1,6 +1,6 @@
 <!--
-  The workspace navigation (concept E3, "The Workspace Frame"): Home, People and Settings in a
-  small floating glass object, with a pink moon that glides to where you are.
+  The workspace navigation (concept E3, "The Workspace Frame"): Home, Definitions, People and
+  Settings in a small floating glass object, with a pink moon that glides to where you are.
 
     rail  From lg up: a slim vertical rail in Orbit's frame, directly beneath the logo. It lives
           in the workspace layout (pages/w/[id].vue), so it stays mounted between pages and the
@@ -57,10 +57,10 @@ const icon = (key: Place) => (key === 'settings' && !props.canManage ? 'about' :
     aria-label="Workspace"
     class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in justify-center px-4 lg:hidden"
   >
-    <ul class="relative grid grid-cols-3 rounded-full border border-white/80 bg-white/75 p-1 shadow-lg shadow-slate-900/[0.08] ring-1 ring-slate-900/5 backdrop-blur-md">
+    <ul class="relative grid grid-cols-4 rounded-full border border-white/80 bg-white/75 p-1 shadow-lg shadow-slate-900/[0.08] ring-1 ring-slate-900/5 backdrop-blur-md">
       <li
         aria-hidden="true"
-        class="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-accent-50/90 ring-1 ring-accent-200/60 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
+        class="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/4)] rounded-full bg-accent-50/90 ring-1 ring-accent-200/60 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
         :style="{ transform: `translateX(${index * 100}%)` }"
       >
         <span class="absolute top-1.5 right-3 size-1.5 rounded-full bg-accent-400" />
@@ -69,7 +69,7 @@ const icon = (key: Place) => (key === 'settings' && !props.canManage ? 'about' :
         <NuxtLink
           :to="p.to"
           :aria-current="p.key === current ? 'page' : undefined"
-          class="flex min-h-12 min-w-22 flex-col items-center justify-center gap-0.5 rounded-full px-4 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          class="flex min-h-12 min-w-19 flex-col items-center justify-center gap-0.5 rounded-full px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
           :class="p.key === current ? 'text-accent-700' : 'text-slate-500 hover:text-slate-800'"
         >
           <WorkspaceNavIcon :name="icon(p.key)" class="size-4" />

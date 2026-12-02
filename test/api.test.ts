@@ -792,11 +792,11 @@ describe('workspace navigation', () => {
         current: /aria-current="page"/.test(attrs!),
       })))
 
-  it('offers Home, People and Settings on every page, marking where you are', async () => {
+  it('offers Home, Definitions, People and Settings on every page, marking where you are', async () => {
     const steward = await setName(db, (await upsertAccount(db, 'supabase-nav-steward', 'nav-steward@example.com')).id, 'Nia')
     const ws = await createWorkspaceFor(db, steward.id, 'Wayfinding')
     const cookie = await cookieFor(steward.id)
-    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
+    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
       const res = await page(path, cookie)
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
@@ -804,6 +804,7 @@ describe('workspace navigation', () => {
       for (const links of found) {
         expect(links, path).toEqual([
           { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
+          { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
           { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
           { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
         ])
@@ -821,8 +822,8 @@ describe('workspace navigation', () => {
     await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws.id}, 'member')`
     const res = await page(`/w/${ws.id}/settings`, await cookieFor(member.id))
     for (const links of navs(res.text)) {
-      expect(links.map((l) => l.label)).toEqual(['Home', 'People', 'About'])
-      expect(links[2]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
+      expect(links.map((l) => l.label)).toEqual(['Home', 'Definitions', 'People', 'About'])
+      expect(links[3]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
     }
     expect(res.text).toMatch(/<h1[^>]*>About this workspace<\/h1>/)
   })
