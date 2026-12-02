@@ -1,6 +1,7 @@
 // Authorization boundaries and the email-code sign-in over real HTTP against a built Orbit server.
 // PostgreSQL is an in-process PGlite with the real migrations (test/db.ts); Supabase Auth is a
 // local fake (test/fake-supabase.ts). No test sends email or reaches the network.
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -55,11 +56,34 @@ describe('signed-out visitors', () => {
     expect((await api('/sign-in')).status).toBe(200)
   })
 
-  it('are rejected with a forged or expired session', async () => {
-    const expired = `orbit_session=${await createSession(db, ada.id, Date.now() - SESSION_TTL_MS - 1)}`
-    for (const cookie of ['orbit_session=forged', expired]) {
-      expect((await api('/api/workspaces', cookie)).status).toBe(401)
+  it('are rejected with a forged session', async () => {
+    expect((await api('/api/workspaces', 'orbit_session=forged')).status).toBe(401)
+  })
+
+  // Expired 1 ms before this test reads the clock; the server reads its own clock later, in another
+  // process. #46: this once returned 200 under load, and the cause isn't established yet, so a
+  // failure says what was stored and when each side looked. The exact boundary is covered without
+  // any wall clock in accounts.test.ts ("expires exactly at its expiry, to the millisecond").
+  it('are rejected with an expired session', async () => {
+    const createdAt = Date.now() - SESSION_TTL_MS - 1
+    const token = await createSession(db, ada.id, createdAt)
+    const sent = Date.now()
+    const res = await api('/api/workspaces', `orbit_session=${token}`)
+    const received = Date.now()
+    if (res.status !== 401) {
+      const [row] = await db<{ ms: string }[]>`
+        SELECT (extract(epoch FROM expires_at) * 1000)::bigint AS ms FROM orbit.sessions
+        WHERE token_hash = ${createHash('sha256').update(token).digest('hex')}`
+      expect.fail(`Expected 401 for an expired session, got ${res.status}. Stored expires_at: ${row?.ms} ms; `
+        + `test clock: ${createdAt + SESSION_TTL_MS + 1} at creation, ${sent} when sent, ${received} when answered; `
+        + `server Date header: ${res.headers.get('date')}`)
     }
+    expect(res.status).toBe(401)
+  })
+
+  it('are accepted with a session that hasn’t expired (the control for both)', async () => {
+    const valid = `orbit_session=${await createSession(db, ada.id, Date.now() - SESSION_TTL_MS + 60_000)}`
+    expect((await api('/api/workspaces', valid)).status).toBe(200)
   })
 })
 

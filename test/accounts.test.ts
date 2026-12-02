@@ -61,6 +61,18 @@ describe('sessions', () => {
     await deleteSession(testDb.sql, token)
     expect(await resolveSession(testDb.sql, token)).toBeNull()
   })
+
+  // Exactly at the boundary, from fixed instants rather than the wall clock (#46): a session is valid
+  // strictly before its expiry, to the millisecond, so milliseconds survive the trip through the database.
+  it('expires exactly at its expiry, to the millisecond', async () => {
+    const ada = await upsertAccount(testDb.sql, 'subject-boundary', 'boundary@example.com')
+    const createdAt = Date.UTC(2026, 10, 30, 10, 58, 12, 345) // an instant with milliseconds
+    const token = await createSession(testDb.sql, ada.id, createdAt)
+    const expiresAt = createdAt + SESSION_TTL_MS
+    expect(await resolveSession(testDb.sql, token, expiresAt - 1)).toEqual(ada)
+    expect(await resolveSession(testDb.sql, token, expiresAt)).toBeNull()
+    expect(await resolveSession(testDb.sql, token, expiresAt + 1)).toBeNull()
+  })
 })
 
 describe('parseEmail', () => {
