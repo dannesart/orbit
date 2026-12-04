@@ -487,7 +487,7 @@ describe('migration 007 on a database from before it (as deployed with 001–006
     try {
       const before = [...await db.sql`SELECT user_id, workspace_id, role, created_at FROM orbit.memberships ORDER BY user_id`]
       const { migrate } = await import('../server/db/migrate')
-      expect(await migrate(db.sql)).toEqual(['007_invitation_roles_and_membership_authority.sql', '008_ownership_transfer.sql'])
+      expect(await migrate(db.sql)).toEqual(['007_invitation_roles_and_membership_authority.sql', '008_ownership_transfer.sql', '009_definitions.sql'])
       expect((await db.sql`SELECT role FROM orbit.invitations WHERE id = ${ids.invitation!}`)[0]!.role).toBe('member')
       expect([...await db.sql`SELECT user_id, workspace_id, role, created_at FROM orbit.memberships ORDER BY user_id`]).toEqual(before)
       expect((await db.sql`SELECT count(*)::int AS n FROM orbit.memberships WHERE id IS NULL`)[0]!.n).toBe(0)

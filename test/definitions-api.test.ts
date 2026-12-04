@@ -1,0 +1,177 @@
+// The Definitions endpoints over real HTTP against a built Orbit server, as orbit_app. The domain and
+// its database rules are tested in definitions.test.ts and test/concurrency; this tests the boundary:
+// who may do what, the request contract, how each outcome is answered and what it reveals, caching,
+// and that the Library is what was saved (another session, later, sees the same).
+import { fileURLToPath } from 'node:url'
+import { fetch, setup } from '@nuxt/test-utils/e2e'
+import { afterAll, describe, expect, it } from 'vitest'
+import { createSession, setName, upsertAccount } from '../server/utils/accounts'
+import { createWorkspace } from '../server/utils/workspaces'
+import { startTestDatabase } from './db'
+import { startFakeSupabase } from './fake-supabase'
+
+const supabase = await startFakeSupabase()
+const testDb = await startTestDatabase({ asApp: true })
+afterAll(async () => {
+  supabase.close()
+  await testDb.close()
+})
+process.env.NUXT_DATABASE_URL = testDb.url
+process.env.NUXT_SUPABASE_URL = supabase.url
+process.env.NUXT_SUPABASE_KEY = 'sb_publishable_test'
+await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false })
+
+const db = testDb.sql
+let n = 0
+async function person(name: string) {
+  const email = `${name.toLowerCase()}${++n}@example.com`
+  const account = await setName(db, (await upsertAccount(db, `supabase-${email}`, email)).id, name)
+  return { id: account.id, cookie: `orbit_session=${await createSession(db, account.id)}` }
+}
+type Person = Awaited<ReturnType<typeof person>>
+/** A workspace with its owner, a steward, a member and an outsider. */
+async function world() {
+  const owner = await person('Olive')
+  const steward = await person('Sam')
+  const member = await person('Alex')
+  const outsider = await person('Stan')
+  const ws = await createWorkspace(db, owner.id, `Place ${n}`)
+  await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${steward.id}, ${ws.id}, 'admin'), (${member.id}, ${ws.id}, 'member')`
+  return { ws: ws.id, owner, steward, member, outsider }
+}
+
+const api = (path: string, who?: Person, init: RequestInit = {}) =>
+  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+const create = (ws: string, who: Person | undefined, body: unknown) =>
+  api(`/api/workspaces/${ws}/definitions`, who, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+const library = (ws: string, who?: Person) => api(`/api/workspaces/${ws}/definitions`, who)
+const failure = async (res: Response) => ({ http: res.status, ...(await res.json()).data })
+const count = async (ws: string) => (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit.definitions WHERE workspace_id = ${ws}`)[0]!.n
+
+const PERSON = { name: 'Person', fields: [{ name: 'email', type: 'string' }, { name: 'age', type: 'number', optional: true }, { name: 'subscribed', type: 'boolean', optional: false }] }
+
+describe('making a Definition', () => {
+  it('answers 201 with its server-issued identity, version 1, and exactly the properties sent', async () => {
+    const w = await world()
+    const res = await create(w.ws, w.steward, PERSON)
+    expect(res.status).toBe(201)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    const made = await res.json()
+    expect(made).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      name: 'Person',
+      createdAt: expect.any(String),
+      versions: [{ version: 1, name: 'Person', createdAt: made.createdAt, fields: [
+        { name: 'email', type: 'string' },
+        { name: 'age', type: 'number', optional: true },
+        { name: 'subscribed', type: 'boolean' }, // required is the absence of optional
+      ] }],
+    })
+  })
+
+  it('is for the owner and stewards; a member is refused, and an outsider learns nothing', async () => {
+    const w = await world()
+    expect((await create(w.ws, w.owner, PERSON)).status).toBe(201)
+    expect((await create(w.ws, w.steward, PERSON)).status).toBe(201)
+    const refused = await create(w.ws, w.member, PERSON)
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).statusMessage).toBe('Only the owner and stewards can make Definitions here.')
+    // An outsider gets what a workspace that doesn't exist gets.
+    expect(await failure(await create(w.ws, w.outsider, PERSON))).toEqual({ http: 404, reason: 'not_found' })
+    expect(await failure(await create('00000000-0000-4000-8000-000000000000', w.owner, PERSON))).toEqual({ http: 404, reason: 'not_found' })
+    expect(await failure(await create('not-a-uuid', w.owner, PERSON))).toEqual({ http: 404, reason: 'not_found' })
+    expect((await create(w.ws, undefined, PERSON)).status).toBe(401)
+    expect(await count(w.ws)).toBe(2)
+  })
+
+  it('never takes an identity, version, owner, workspace or time from the request', async () => {
+    const w = await world()
+    for (const extra of [{ id: '11111111-1111-4111-8111-111111111111' }, { version: 7 }, { createdBy: w.member.id }, { workspaceId: w.ws }, { createdAt: '2000-01-01' }]) {
+      expect(await failure(await create(w.ws, w.owner, { ...PERSON, ...extra })), JSON.stringify(extra)).toEqual({ http: 422, reason: 'unexpected_property', field: Object.keys(extra)[0] })
+    }
+    expect(await count(w.ws)).toBe(0)
+  })
+
+  it('refuses malformed requests and unsound Definitions, in Orbit’s words, saving nothing', async () => {
+    const w = await world()
+    for (const body of ['{not json', '[]', 'null', '"x"', '1', '{"name":"Person"}', '{"fields":[]}']) {
+      expect((await create(w.ws, w.owner, body)).status, body).toBe(422)
+    }
+    const cases: [unknown, string, string][] = [
+      [{ name: '   ', fields: PERSON.fields }, 'invalid_name', 'Give it a name, such as Person or Invoice.'],
+      [{ name: 'x'.repeat(65), fields: PERSON.fields }, 'invalid_name', expect.any(String) as unknown as string],
+      [{ name: 7, fields: PERSON.fields }, 'invalid_name', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: [] }, 'invalid_fields', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: 'email' }, 'invalid_fields', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: [{ name: '', type: 'string' }] }, 'invalid_fields', 'Every property needs a name.'],
+      [{ name: 'Person', fields: [{ name: 'a', type: 'string' }, { name: 'a', type: 'number' }] }, 'invalid_fields', 'Two properties are called “a”.'],
+      [{ name: 'Person', fields: [{ name: 'a', type: 'date' }] }, 'invalid_fields', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: [{ name: 'a', type: 'string', optional: 'yes' }] }, 'invalid_fields', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: [{ name: 'a', type: 'string', id: 'x' }] }, 'invalid_fields', expect.any(String) as unknown as string],
+      [{ name: 'Person', fields: [{ name: 'home', type: 'object', fields: [{ name: 'city', type: 'string' }] }] }, 'invalid_fields', 'Property 1 would be an object: only text, number and yes or no properties can be made here.'],
+    ]
+    for (const [body, reason, first] of cases) {
+      const res = await create(w.ws, w.owner, body)
+      const answer = await res.json()
+      expect({ http: res.status, reason: answer.data.reason, first: answer.data.problems[0] }, JSON.stringify(body)).toEqual({ http: 422, reason, first })
+    }
+    expect(await count(w.ws)).toBe(0)
+  })
+
+  it('makes two Definitions with one name: two identities, not one', async () => {
+    const w = await world()
+    const a = await (await create(w.ws, w.owner, PERSON)).json()
+    const b = await (await create(w.ws, w.steward, PERSON)).json()
+    expect(a.id).not.toBe(b.id)
+    const listed = (await (await library(w.ws, w.member)).json()).definitions
+    expect(listed.map((d: { id: string }) => d.id).sort()).toEqual([a.id, b.id].sort())
+  })
+})
+
+describe('the Library', () => {
+  it('is what was saved: everyone in the workspace sees it, from any session, later', async () => {
+    const w = await world()
+    const empty = await library(w.ws, w.member)
+    expect(empty.status).toBe(200)
+    expect(empty.headers.get('cache-control')).toBe('private, no-store')
+    expect(await empty.json()).toEqual({ definitions: [], mayCreate: false })
+    expect(await (await library(w.ws, w.steward)).json()).toEqual({ definitions: [], mayCreate: true })
+
+    const made = await (await create(w.ws, w.owner, PERSON)).json()
+    const laterSession = { ...w.member, cookie: `orbit_session=${await createSession(db, w.member.id)}` }
+    for (const who of [w.owner, w.steward, w.member, laterSession]) {
+      const res = await library(w.ws, who)
+      expect((await res.json()).definitions).toEqual([{ id: made.id, name: 'Person', version: 1, properties: 3, createdAt: made.createdAt }])
+      const one = await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, who)
+      expect(one.status).toBe(200)
+      expect(one.headers.get('cache-control')).toBe('private, no-store')
+      expect(await one.json()).toEqual(made)
+    }
+  })
+
+  it('shows nothing to outsiders or signed-out visitors, and nothing across workspaces', async () => {
+    const w = await world()
+    const other = await world()
+    const made = await (await create(w.ws, w.owner, PERSON)).json()
+    expect(await failure(await library(w.ws, w.outsider))).toEqual({ http: 404, reason: 'not_found' })
+    expect((await library(w.ws)).status).toBe(401)
+    expect((await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, w.outsider)).status).toBe(404)
+    expect((await api(`/api/workspaces/${w.ws}/definitions/${made.id}`)).status).toBe(401)
+    // The owner of another workspace: not through theirs, and not through this one.
+    expect((await api(`/api/workspaces/${other.ws}/definitions/${made.id}`, other.owner)).status).toBe(404)
+    expect((await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, other.owner)).status).toBe(404)
+    expect((await (await library(other.ws, other.owner)).json()).definitions).toEqual([])
+    // Nor can anyone make one in a workspace through another's address.
+    expect((await create(other.ws, w.owner, PERSON)).status).toBe(404)
+    expect(await count(other.ws)).toBe(0)
+  })
+
+  it('answers 404 for a Definition that isn’t there', async () => {
+    const w = await world()
+    for (const id of ['00000000-0000-4000-8000-000000000000', 'not-a-uuid']) {
+      const res = await api(`/api/workspaces/${w.ws}/definitions/${id}`, w.member)
+      expect(res.status, id).toBe(404)
+      expect((await res.json()).statusMessage).toBe('Definition not found')
+    }
+  })
+})
