@@ -1,0 +1,33 @@
+// The Workflows Library's places and states, apart from its pages so they can be tested without a
+// browser, as app/definitions/library.ts is for Definitions. What a workspace's Workflows are, and
+// who may make or change them, is always the server's answer (server/utils/workflows.ts).
+import type { WorkflowLibrary } from '~~/server/utils/workflows'
+
+export const workflowsPath = (workspaceId: string) => `/w/${workspaceId}/workflows`
+export const newWorkflowPath = (workspaceId: string) => `/w/${workspaceId}/workflows/new`
+export const workflowPath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}`
+/** The key the Library's list is fetched (and refreshed) under. */
+export const workflowsKey = (workspaceId: string) => `workflows:${workspaceId}`
+
+/**
+ * What the Library shows: still loading, the request failed, there are none, or the list. An empty
+ * list is only ever the server's answer, never what a failed or unfinished request looks like.
+ */
+export type WorkflowsState = 'loading' | 'failed' | 'empty' | 'listed'
+export function workflowsState(pending: boolean, error: unknown, data: WorkflowLibrary | null | undefined): WorkflowsState {
+  if (error) return 'failed'
+  if (!data) return pending ? 'loading' : 'failed'
+  return data.workflows.length ? 'listed' : 'empty'
+}
+
+/** The Workflows whose name or description contains the search, ignoring case and surrounding spaces; all for an empty one. */
+export function searchWorkflows<W extends { name: string; description: string }>(workflows: readonly W[], query: string): W[] {
+  const q = query.trim().toLocaleLowerCase()
+  if (!q) return [...workflows]
+  return workflows.filter((w) => w.name.toLocaleLowerCase().includes(q) || w.description.toLocaleLowerCase().includes(q))
+}
+
+/** Cards in a grid, or compact rows: remembered per browser, apart from the Definitions Library's choice. */
+export type WorkflowsView = 'grid' | 'list'
+export const WORKFLOWS_VIEW_KEY = 'orbit:workflows-view'
+export const workflowsViewOf = (stored: unknown): WorkflowsView => (stored === 'list' ? 'list' : 'grid')

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
 import { SESSION_TTL_MS, createSession, setName, upsertAccount } from '../server/utils/accounts'
+import { createWorkflow } from '../server/utils/workflows'
 import { createWorkspace as createWorkspaceFor } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { EMAIL_CAP_REACHED, SEND_FAILS, startFakeSupabase } from './fake-supabase'
@@ -792,11 +793,11 @@ describe('workspace navigation', () => {
         current: /aria-current="page"/.test(attrs!),
       })))
 
-  it('offers Home, Definitions, People and Settings on every page, marking where you are', async () => {
+  it('offers Home, Workflows, Definitions, People and Settings on every page, marking where you are', async () => {
     const steward = await setName(db, (await upsertAccount(db, 'supabase-nav-steward', 'nav-steward@example.com')).id, 'Nia')
     const ws = await createWorkspaceFor(db, steward.id, 'Wayfinding')
     const cookie = await cookieFor(steward.id)
-    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
+    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/workflows`, 'Workflows'], [`/w/${ws.id}/workflows/new`, 'Workflows'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
       const res = await page(path, cookie)
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
@@ -804,6 +805,7 @@ describe('workspace navigation', () => {
       for (const links of found) {
         expect(links, path).toEqual([
           { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
+          { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
           { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
           { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
           { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
@@ -815,6 +817,21 @@ describe('workspace navigation', () => {
     expect((await page(`/w/${ws.id}`, cookie)).text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))
   })
 
+  it('gives a Workflow’s Designer the whole screen: no workspace header or navigation, and its own way back', async () => {
+    const owner = await setName(db, (await upsertAccount(db, 'supabase-nav-designer', 'nav-designer@example.com')).id, 'Dee')
+    const ws = await createWorkspaceFor(db, owner.id, 'Immersion')
+    const made = await createWorkflow(db, owner.id, ws.id, { name: 'Welcome a new employee' })
+    if (!made.ok) throw new Error('not made')
+    const designer = `/w/${ws.id}/workflows/${made.workflow.id}`
+    const res = await page(designer, await cookieFor(owner.id))
+    expect(res.status).toBe(200)
+    expect(navs(res.text)).toHaveLength(0)
+    expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/workflows"[^>]*data-back-to-workflows`))
+    // Still only for members: the workspace decides first.
+    const stranger = await setName(db, (await upsertAccount(db, 'supabase-nav-stranger', 'nav-stranger@example.com')).id, 'Stan')
+    expect((await page(designer, await cookieFor(stranger.id))).status).toBe(404)
+  })
+
   it('names Settings for what members can do there: About', async () => {
     const owner = await upsertAccount(db, 'supabase-nav-owner', 'nav-owner@example.com')
     const member = await setName(db, (await upsertAccount(db, 'supabase-nav-member', 'nav-member@example.com')).id, 'Mo')
@@ -822,8 +839,8 @@ describe('workspace navigation', () => {
     await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws.id}, 'member')`
     const res = await page(`/w/${ws.id}/settings`, await cookieFor(member.id))
     for (const links of navs(res.text)) {
-      expect(links.map((l) => l.label)).toEqual(['Home', 'Definitions', 'People', 'About'])
-      expect(links[3]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
+      expect(links.map((l) => l.label)).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'About'])
+      expect(links[4]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
     }
     expect(res.text).toMatch(/<h1[^>]*>About this workspace<\/h1>/)
   })

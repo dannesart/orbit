@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { placeOf, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
-  it('lists Home, Definitions, People and Settings for the workspace, in that order', () => {
+  it('lists Home, Workflows, Definitions, People and Settings for the workspace, in that order', () => {
     expect(workspacePlaces('abc', true)).toEqual([
       { key: 'home', label: 'Home', to: '/w/abc' },
+      { key: 'workflows', label: 'Workflows', to: '/w/abc/workflows' },
       { key: 'definitions', label: 'Definitions', to: '/w/abc/definitions' },
       { key: 'people', label: 'People', to: '/w/abc/people' },
       { key: 'settings', label: 'Settings', to: '/w/abc/settings' },
@@ -12,7 +13,7 @@ describe('workspacePlaces', () => {
   })
 
   it('calls Settings “About” for people who can only read it', () => {
-    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Definitions', 'People', 'About'])
+    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'About'])
   })
 })
 
@@ -32,6 +33,14 @@ describe('placeOf', () => {
     expect(placeOf('/w/abc/definitions/new', 'abc')).toBe('definitions')
     expect(placeOf('/w/abc/definitions/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01?x=1', 'abc')).toBe('definitions')
     expect(placeOf('/w/abc/definitionsx', 'abc')).toBe('home')
+  })
+
+  it('treats the Workflows Library and everything in it (a new one, a Designer) as Workflows', () => {
+    expect(placeOf('/w/abc/workflows', 'abc')).toBe('workflows')
+    expect(placeOf('/w/abc/workflows/', 'abc')).toBe('workflows')
+    expect(placeOf('/w/abc/workflows/new', 'abc')).toBe('workflows')
+    expect(placeOf('/w/abc/workflows/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', 'abc')).toBe('workflows')
+    expect(placeOf('/w/abc/workflowsx', 'abc')).toBe('home')
   })
 
   it('treats anything else in the workspace as Home', () => {

@@ -1,0 +1,256 @@
+<!--
+  A Workflow's Designer: the whole screen, in the approved experiment's language (d166c65,
+  SpatialDesigner and DesignerToolbar): Orbit's distant orbits behind a dotted canvas, and a floating
+  glass toolbar with the way back, the Workflow's identity, and how its draft stands.
+
+  What's here is what works today: its name and description (Details) and Save draft. The canvas
+  is honestly empty: steps, connections and running come with later steps of the Designer, and
+  nothing here offers them.
+
+  The draft as saved and the edits here are kept apart (draftEditor.ts): the toolbar always says
+  which you're looking at. Unsaved edits are protected like any unsaved work (definitions/leaving.ts):
+  leaving, reloading, closing the tab and signing out ask first; a save that's with the server holds
+  them; a failed or refused save keeps every edit. If someone else saved meanwhile, nothing is
+  merged: you choose to load the latest.
+-->
+<script setup lang="ts">
+import type { WorkflowDetail } from '~~/server/utils/workflows'
+import DiscardDialog from '~/definitions/DiscardDialog.vue'
+import { createLeaveGuard } from '~/definitions/leaving'
+import { type DraftSaved, createDraftEditor } from './draftEditor'
+import { workflowsKey, workflowsPath } from './library'
+import WorkflowTile from './WorkflowTile.vue'
+
+const props = defineProps<{ workflow: WorkflowDetail; workspace: { id: string; name: string } }>()
+
+const url = `/api/workspaces/${props.workspace.id}/workflows/${props.workflow.id}`
+const editor = createDraftEditor({
+  saved: props.workflow,
+  // (A plain string: the typed router would otherwise narrow this path to its GET.)
+  save: (request) => $fetch<DraftSaved>(`${url}/draft` as string, { method: 'PUT', body: request }),
+})
+const { saved, name, description, saving, stale, dirty, shown, ready, status } = editor
+const mayEdit = computed(() => saved.value.mayEdit)
+const title = computed(() => name.value.trim() || saved.value.draft.name)
+useHead({ title: () => `${saved.value.draft.name} · ${props.workspace.name} · Orbit` })
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const standing = computed(() => {
+  if (status.value === 'saving') return 'Saving…'
+  if (status.value === 'unsaved') return 'Unsaved changes'
+  return mayEdit.value ? `Draft, revision ${saved.value.draft.revision}` : 'Draft · view only'
+})
+const madeBy = computed(() => (saved.value.createdBy.you ? 'you' : saved.value.createdBy.name ?? 'someone in this workspace'))
+
+// Details: the name and description, in a floating panel (a sheet on phones).
+const detailsOpen = ref(false)
+const nameInput = useTemplateRef<HTMLInputElement>('nameInput')
+const detailsButton = useTemplateRef<HTMLButtonElement>('detailsButton')
+function openDetails() {
+  detailsOpen.value = !detailsOpen.value
+  if (detailsOpen.value) nextTick(() => nameInput.value?.focus())
+}
+function closeDetails() {
+  detailsOpen.value = false
+  detailsButton.value?.focus()
+}
+
+// Protection: only someone who may change it has anything to lose.
+const guard = createLeaveGuard(() => ({ dirty: mayEdit.value && dirty.value, saving: saving.value, saved: false }))
+const { asking, held } = guard
+onBeforeRouteLeave(guard.beforeLeave)
+const onBeforeUnload = (event: BeforeUnloadEvent) => { guard.beforeUnload(event) }
+let stopAskingAtSignOut = () => {}
+onMounted(() => {
+  window.addEventListener('beforeunload', onBeforeUnload)
+  stopAskingAtSignOut = setSignOutCheck(guard.beforeLeave)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  stopAskingAtSignOut()
+})
+watch(saving, (now) => { if (!now) held.value = false })
+watch(dirty, (now) => { if (now) guard.rearm() })
+
+async function save() {
+  const answer = await editor.submit()
+  if (answer) clearNuxtData(workflowsKey(props.workspace.id)) // the Library asks again next time
+}
+
+// Someone else saved meanwhile: load theirs, after asking (it replaces the edits here).
+const confirmingLatest = ref(false)
+const loadingLatest = ref(false)
+const latestFailed = ref(false)
+async function loadLatest() {
+  confirmingLatest.value = false
+  loadingLatest.value = true
+  latestFailed.value = false
+  try {
+    editor.reset(await $fetch<WorkflowDetail>(url))
+  } catch {
+    latestFailed.value = true
+  } finally {
+    loadingLatest.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="designer relative h-dvh overflow-hidden bg-slate-50" data-workflow-designer>
+    <!-- Orbit's distant orbits, far behind the canvas; they never move. -->
+    <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
+      <div class="size-[56rem] rounded-full border border-accent-100/60" />
+      <div class="absolute size-[36rem] rounded-full border border-accent-secondary-100/50" />
+    </div>
+
+    <!-- The canvas: dotted, as the experiment's, and empty. -->
+    <section class="designer-canvas absolute inset-0 grid place-items-center px-4" aria-label="The Workflow, as a canvas" data-workflow-canvas>
+      <div class="flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/75 px-8 py-7 text-center shadow-lg shadow-slate-900/[0.05] ring-1 ring-slate-900/5 backdrop-blur-md" data-workflow-empty>
+        <WorkflowTile />
+        <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
+        <p class="text-sm text-pretty text-slate-500">This draft is an empty Workflow, and that’s fine to save. Steps can’t be added yet.</p>
+      </div>
+    </section>
+
+    <!-- The toolbar: the way back, the Workflow and how its draft stands, Details, and Save draft. -->
+    <header class="pointer-events-none absolute inset-x-0 top-0 z-30 flex p-3 sm:p-4">
+      <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md">
+        <NuxtLink
+          :to="workflowsPath(workspace.id)"
+          class="flex h-10 shrink-0 items-center gap-1 rounded-full px-2.5 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          :aria-label="`Back to ${workspace.name}’s Workflows`"
+          data-back-to-workflows
+        >
+          <span aria-hidden="true" class="text-base leading-none text-slate-500">‹</span>
+          <OrbitSymbol class="size-5" />
+        </NuxtLink>
+        <div class="min-w-0 px-2">
+          <h1 class="truncate text-sm font-semibold text-slate-900" data-workflow-name>{{ title }}</h1>
+          <p class="truncate text-xs text-slate-500" aria-live="polite" data-draft-status="status">
+            <span class="hidden sm:inline">{{ workspace.name }} · </span>
+            <span :class="{ 'font-medium text-amber-700': status === 'unsaved' }">{{ standing }}</span>
+          </p>
+        </div>
+        <button
+          ref="detailsButton"
+          type="button"
+          class="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          :class="{ 'bg-slate-100 text-slate-900': detailsOpen }"
+          aria-label="Details"
+          title="Details"
+          :aria-expanded="detailsOpen"
+          aria-controls="workflow-details"
+          data-open-details
+          @click="openDetails"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4">
+            <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
+          </svg>
+        </button>
+        <button v-if="mayEdit" type="button" class="btn-primary ml-1 w-auto shrink-0 rounded-full px-4 py-2 text-sm" :disabled="!ready" data-save-draft @click="save">
+          <Spinner v-if="saving" />
+          {{ saving ? 'Saving…' : 'Save draft' }}
+        </button>
+      </div>
+    </header>
+
+    <!-- Details: floating beside the toolbar; a sheet on phones. -->
+    <aside
+      v-show="detailsOpen"
+      id="workflow-details"
+      aria-labelledby="workflow-details-title"
+      class="fixed inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-y-auto rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:top-20 sm:bottom-auto sm:left-4 sm:w-[24rem] sm:rounded-3xl sm:shadow-xl sm:shadow-slate-900/10"
+      data-workflow-details
+      @keydown.escape="closeDetails"
+    >
+      <div class="mx-auto mt-2 h-1 w-10 rounded-full bg-slate-200 sm:hidden" aria-hidden="true" />
+      <div class="flex items-center justify-between gap-3 px-5 pt-3 sm:pt-4">
+        <h2 id="workflow-details-title" class="text-sm font-semibold text-slate-900">Details</h2>
+        <button type="button" class="grid size-8 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close details" @click="closeDetails">✕</button>
+      </div>
+      <div class="px-5 pt-3 pb-5">
+        <template v-if="mayEdit">
+          <label for="workflow-name" class="block text-sm font-medium text-slate-700">Name</label>
+          <input id="workflow-name" ref="nameInput" :value="name" type="text" maxlength="64" autocomplete="off" class="field" data-workflow-name-input @input="editor.edit({ name: ($event.target as HTMLInputElement).value })">
+          <label for="workflow-description" class="mt-4 flex items-baseline justify-between text-sm font-medium text-slate-700">
+            <span>Description <span class="font-normal text-slate-400">Optional</span></span>
+            <span class="text-xs font-normal text-slate-400" aria-hidden="true">{{ [...description].length }}/280</span>
+          </label>
+          <textarea id="workflow-description" :value="description" rows="3" maxlength="280" class="field resize-none" placeholder="What it’s for, in a sentence" data-workflow-description-input @input="editor.edit({ description: ($event.target as HTMLTextAreaElement).value })" />
+          <!-- Phones: what the floating message says, here in the sheet that would cover it -->
+          <div v-if="shown.length || latestFailed" class="mt-3 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 sm:hidden" data-details-problems>
+            <ul class="flex flex-col gap-1"><li v-for="p in shown" :key="p">{{ p }}</li></ul>
+            <p v-if="latestFailed">The latest draft couldn’t be loaded. Your changes are still here.</p>
+            <button v-if="stale !== null" type="button" class="link mt-2 text-sm" :disabled="loadingLatest" data-load-latest @click="dirty ? (confirmingLatest = true) : loadLatest()">
+              {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
+            </button>
+          </div>
+          <p v-if="held && saving" class="mt-3 text-sm text-slate-600 sm:hidden">Still saving. You can leave once Orbit has answered.</p>
+          <p class="mt-3 flex items-center gap-3 text-xs text-slate-500">
+            <span>Changes are kept here until you save the draft.</span>
+            <button v-if="dirty" type="button" class="link ml-auto shrink-0" data-revert-draft @click="editor.revert()">Revert</button>
+          </p>
+        </template>
+        <dl v-else class="grid gap-4 text-sm" data-workflow-details-view>
+          <div>
+            <dt class="text-xs font-medium text-slate-500">Name</dt>
+            <dd class="mt-1 text-slate-900">{{ saved.draft.name }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium text-slate-500">Description</dt>
+            <dd class="mt-1 whitespace-pre-line text-slate-700">{{ saved.draft.description || '—' }}</dd>
+          </div>
+          <p class="text-xs text-slate-500">Only its maker, the owner and stewards can change it.</p>
+        </dl>
+        <dl class="mt-5 grid gap-1 border-t border-slate-100 pt-4 text-xs text-slate-500" data-workflow-facts>
+          <div class="flex gap-1"><dt>Draft:</dt><dd>revision {{ saved.draft.revision }}, saved {{ when(saved.draft.updatedAt) }}</dd></div>
+          <div class="flex gap-1"><dt>Made by</dt><dd>{{ madeBy }}, {{ when(saved.createdAt) }}</dd></div>
+        </dl>
+      </div>
+    </aside>
+
+    <!-- Why a save didn't happen: what was refused, and, if someone else saved meanwhile, the way on. -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+      <div
+        v-if="shown.length || held || latestFailed"
+        id="workflow-problems"
+        class="pointer-events-auto w-[min(34rem,100%)] rounded-2xl border bg-white/95 px-4 py-3 text-sm shadow-lg shadow-slate-900/[0.06] backdrop-blur-md"
+        :class="[shown.length || latestFailed ? 'border-red-200 text-red-800' : 'border-slate-200 text-slate-600', { 'max-sm:hidden': detailsOpen }]"
+        role="alert"
+        data-workflow-problems
+      >
+        <ul v-if="shown.length" class="flex flex-col gap-1"><li v-for="p in shown" :key="p">{{ p }}</li></ul>
+        <p v-if="latestFailed">The latest draft couldn’t be loaded. Your changes are still here.</p>
+        <p v-if="held && saving" class="text-slate-600" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
+        <button v-if="stale !== null" type="button" class="link mt-2 text-sm" :disabled="loadingLatest" data-load-latest @click="dirty ? (confirmingLatest = true) : loadLatest()">
+          {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
+        </button>
+      </div>
+    </div>
+
+    <DiscardDialog
+      :open="asking"
+      :title="`Discard changes to ${saved.draft.name}?`"
+      text="Its name and description stay as they were last saved."
+      confirm="Discard changes"
+      @stay="guard.answer(false)"
+      @discard="editor.revert(); guard.answer(true)"
+    />
+    <DiscardDialog
+      :open="confirmingLatest"
+      title="Load the latest draft?"
+      :text="`It replaces your unsaved changes here with revision ${stale}.`"
+      confirm="Load the latest"
+      @stay="confirmingLatest = false"
+      @discard="loadLatest"
+    />
+  </div>
+</template>
+
+<style scoped>
+/* The experiment's canvas dots (its Background: 22 px apart, 1.2 px, slate-300). */
+.designer-canvas {
+  background-image: radial-gradient(circle, #cbd5e1 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+}
+</style>
