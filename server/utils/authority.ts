@@ -70,7 +70,7 @@ export function offerableRoles(actor: Standing): Role[] {
 }
 
 /**
- * Whether `actor` may make Definitions here: the owner and stewards. Every member may discover and
+ * Whether `actor` may make Definitions here, and their next versions: the owner and stewards. Every member may discover and
  * view the workspace's Definitions; making them is looking after the workspace's shared language.
  */
 export function mayCreateDefinitions(actor: Standing): boolean {
@@ -116,7 +116,7 @@ export const SQL_MAY = {
   revoke: `(${IS_OWNER} OR (m.role = 'admin' AND i.role = 'member'))`,
   /** Handing ownership of `w` to the member `t` (mayTransferOwnership). */
   transfer: `(${IS_OWNER} AND ${NOT_SELF_OR_OWNER})`,
-  /** Making a Definition in `w` (mayCreateDefinitions). */
+  /** Making a Definition in `w`, or a next version of one (mayCreateDefinitions). */
   createDefinition: `(${IS_OWNER} OR m.role = 'admin')`,
 } as const
 

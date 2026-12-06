@@ -66,6 +66,7 @@ describe('making a Definition', () => {
         { name: 'age', type: 'number', optional: true },
         { name: 'subscribed', type: 'boolean' }, // required is the absence of optional
       ] }],
+      mayCreateVersions: true,
     })
   })
 
@@ -145,7 +146,7 @@ describe('the Library', () => {
       const one = await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, who)
       expect(one.status).toBe(200)
       expect(one.headers.get('cache-control')).toBe('private, no-store')
-      expect(await one.json()).toEqual(made)
+      expect(await one.json()).toEqual({ ...made, mayCreateVersions: who === w.owner || who === w.steward })
     }
   })
 
@@ -172,6 +173,99 @@ describe('the Library', () => {
       const res = await api(`/api/workspaces/${w.ws}/definitions/${id}`, w.member)
       expect(res.status, id).toBe(404)
       expect((await res.json()).statusMessage).toBe('Definition not found')
+    }
+  })
+})
+
+describe('a Definition’s next version', () => {
+  const nextVersion = (ws: string, id: string, who: Person | undefined, body: unknown) =>
+    api(`/api/workspaces/${ws}/definitions/${id}/versions`, who, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+  const versions = async (id: string) => (await db<{ version: number; fields: unknown; created_at: Date }[]>`SELECT version, fields, created_at FROM orbit.definition_versions WHERE definition_id = ${id} ORDER BY version`)
+  const PHONE = [...PERSON.fields, { name: 'phone', type: 'string', optional: true }]
+  async function withPerson() {
+    const w = await world()
+    const made = await (await create(w.ws, w.owner, PERSON)).json()
+    return { ...w, id: made.id as string, made }
+  }
+
+  it('answers 201 with the Definition and every version: version 2 from version 1, which is exactly as it was', async () => {
+    const w = await withPerson()
+    const before = await versions(w.id)
+    const res = await nextVersion(w.ws, w.id, w.steward, { basedOn: 1, fields: PHONE })
+    expect(res.status).toBe(201)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    const d = await res.json()
+    expect(d.id).toBe(w.id)
+    expect(d.versions[0]).toEqual(w.made.versions[0])
+    expect(d.versions[1]).toEqual({ version: 2, name: 'Person', createdAt: expect.any(String), fields: [
+      { name: 'email', type: 'string' }, { name: 'age', type: 'number', optional: true }, { name: 'subscribed', type: 'boolean' }, { name: 'phone', type: 'string', optional: true },
+    ] })
+    expect((await versions(w.id))[0]).toEqual(before[0])
+  })
+
+  it('is for the owner and stewards; a member is refused, an outsider and the signed-out learn nothing', async () => {
+    const w = await withPerson()
+    const refused = await nextVersion(w.ws, w.id, w.member, { basedOn: 1, fields: PHONE })
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).statusMessage).toBe('Only the owner and stewards can make new versions here.')
+    expect(await failure(await nextVersion(w.ws, w.id, w.outsider, { basedOn: 1, fields: PHONE }))).toEqual({ http: 404, reason: 'not_found' })
+    expect((await nextVersion(w.ws, w.id, undefined, { basedOn: 1, fields: PHONE })).status).toBe(401)
+    expect(await versions(w.id)).toHaveLength(1)
+    expect((await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: PHONE })).status).toBe(201)
+  })
+
+  it('never reaches another workspace’s Definition, or one that isn’t there', async () => {
+    const w = await withPerson()
+    const other = await world()
+    for (const [ws, id, who] of [[other.ws, w.id, other.owner], [w.ws, w.id, other.owner], [w.ws, '00000000-0000-4000-8000-000000000000', w.owner], [w.ws, 'not-a-uuid', w.owner]] as const) {
+      const res = await nextVersion(ws, id, who, { basedOn: 1, fields: PHONE })
+      expect(res.status, `${ws} ${id}`).toBe(404)
+      expect((await res.json()).statusMessage).toBe('Definition not found')
+    }
+    expect(await versions(w.id)).toHaveLength(1)
+  })
+
+  it('takes exactly { basedOn, fields }: never a number, name, identity or time from the request', async () => {
+    const w = await withPerson()
+    for (const extra of [{ version: 7 }, { name: 'Other' }, { id: w.id }, { createdAt: '2000-01-01' }, { createdBy: w.member.id }]) {
+      expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: PHONE, ...extra })), JSON.stringify(extra))
+        .toEqual({ http: 422, reason: 'unexpected_property', field: Object.keys(extra)[0] })
+    }
+    for (const body of ['{not json', '[]', 'null', '{"fields":[]}', `{"basedOn":1}`]) expect((await nextVersion(w.ws, w.id, w.owner, body)).status, body).toBe(422)
+    expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: '1', fields: PHONE }))).toMatchObject({ http: 422, reason: 'invalid_base' })
+    expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 5, fields: PHONE }))).toMatchObject({ http: 422, reason: 'invalid_base' })
+    expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: [{ name: 'a', type: 'string' }, { name: 'a', type: 'number' }] })))
+      .toMatchObject({ http: 422, reason: 'invalid_fields', problems: ['Two properties are called “a”.'] })
+    expect(await versions(w.id)).toHaveLength(1)
+  })
+
+  it('refuses an unchanged or reordered contract, naming the version that already says it', async () => {
+    const w = await withPerson()
+    expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: [...PERSON.fields].reverse() })))
+      .toEqual({ http: 422, reason: 'unchanged', version: 1, problems: [expect.stringContaining('Nothing in the contract has changed from version 1')] })
+    expect(await versions(w.id)).toHaveLength(1)
+  })
+
+  it('refuses a stale draft with 409 and the latest version, publishing nothing', async () => {
+    const w = await withPerson()
+    expect((await nextVersion(w.ws, w.id, w.steward, { basedOn: 1, fields: PHONE })).status).toBe(201)
+    const res = await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: PERSON.fields.slice(1) })
+    expect(await failure(res)).toEqual({ http: 409, reason: 'stale', latest: 2, problems: [expect.stringContaining('Version 2 was published while you were editing')] })
+    expect(await versions(w.id)).toHaveLength(2)
+  })
+
+  it('keeps every version, readable by every member, from any session, later; the Library shows the latest', async () => {
+    const w = await withPerson()
+    const two = await (await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: PHONE })).json()
+    const three = await (await nextVersion(w.ws, w.id, w.steward, { basedOn: 2, fields: PERSON.fields.slice(0, 1) })).json()
+    expect(three.versions.map((v: { version: number }) => v.version)).toEqual([1, 2, 3])
+    const laterSession = { ...w.member, cookie: `orbit_session=${await createSession(db, w.member.id)}` }
+    for (const who of [w.member, laterSession]) {
+      const seen = await (await api(`/api/workspaces/${w.ws}/definitions/${w.id}`, who)).json()
+      expect(seen).toEqual({ ...three, mayCreateVersions: false })
+      expect(seen.versions[0]).toEqual(w.made.versions[0])
+      expect(seen.versions[1]).toEqual(two.versions[1])
+      expect((await (await library(w.ws, who)).json()).definitions).toEqual([expect.objectContaining({ id: w.id, version: 3, properties: 1 })])
     }
   })
 })

@@ -1,4 +1,5 @@
 import { type DefinitionVersion, type Field, checkFields, defineVersion } from '#shared/features/definitions'
+import { staleWords, unchangedWords, versionLike } from '#shared/features/definitionVersions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
 import { SQL_MAY, mayCreateDefinitions } from './authority'
 import type { Db, Queryable } from './db'
@@ -7,7 +8,8 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
 /**
  * Definitions made in a workspace (migration 009): what some information is, as Orbit's model has
  * it (shared/features/definitions.ts). A Definition is a server-issued identity with immutable
- * versions; this slice makes a Definition together with version 1, and lists and shows them.
+ * versions: it's made together with version 1, each next version follows the latest (and only when
+ * its contract differs from every version there is), and they're listed and shown.
  *
  * The contract is Orbit's own check (checkFields, defineVersion), with the approved naming rule and
  * the approved words for its problems. The database holds the integrity (one workspace per
@@ -51,6 +53,8 @@ export interface DefinitionDetail {
   createdAt: string
   /** Every version, oldest first. */
   versions: DefinitionVersionView[]
+  /** Whether the asking person may make its next version (mayCreateDefinitions: the owner and stewards). */
+  mayCreateVersions: boolean
 }
 
 export type NewDefinition = { name: string; fields: Field[] }
@@ -79,13 +83,13 @@ const SCALAR_TYPES = new Set(['string', 'number', 'boolean'])
 const typeWords: Record<string, string> = { object: 'an object', reference: 'another Definition' }
 
 /**
- * A first version's properties, from a request: exactly Orbit's model, nothing more. Each property
+ * A version's properties, from a request: exactly Orbit's model, nothing more. Each property
  * is `{ name, type, optional? }` with a text, number or yes/no type; `optional` is true or false, and
  * written only when true (Orbit's canonical form). Anything else is refused, never tidied: names
  * are checked by Orbit's one naming rule. Local objects and references are part of Orbit's model,
  * but this Library doesn't make them yet, so they're refused here.
  */
-export function parseFirstVersionFields(input: unknown): { fields: Field[] } | { problems: string[] } {
+export function parseVersionFields(input: unknown): { fields: Field[] } | { problems: string[] } {
   if (!Array.isArray(input)) return { problems: ['Send its properties as a list.'] }
   if (input.length === 0) return { problems: ['Add at least one property.'] }
   if (input.length > PROPERTIES_MAX) return { problems: [`A Definition has at most ${PROPERTIES_MAX} properties.`] }
@@ -115,7 +119,7 @@ export function parseFirstVersionFields(input: unknown): { fields: Field[] } | {
 export function parseNewDefinition(nameInput: unknown, fieldsInput: unknown): { ok: true; value: NewDefinition } | ({ ok: false } & DefinitionProblem) {
   const name = parseDefinitionName(nameInput)
   if ('error' in name) return { ok: false, reason: 'invalid_name', problems: [name.error] }
-  const parsed = parseFirstVersionFields(fieldsInput)
+  const parsed = parseVersionFields(fieldsInput)
   if ('problems' in parsed) return { ok: false, reason: 'invalid_fields', problems: parsed.problems }
   return { ok: true, value: { name: name.name, fields: parsed.fields } }
 }
@@ -155,9 +159,104 @@ export async function createDefinition(db: Db, actorId: string, workspaceId: str
       INSERT INTO orbit.definition_versions (definition_id, workspace_id, version, name, fields, created_by)
       VALUES (${made.id}, ${workspaceId}, 1, ${version.name}, ${tx.json(JSON.parse(JSON.stringify(version.fields)))}, ${actorId})
     `
-    const definition = await readDefinition(tx, workspaceId, made.id)
+    const definition = await readDefinition(tx, workspaceId, made.id, true)
     return { ok: true, definition: definition! }
   })
+}
+
+/** The version a next version's draft started from: a whole version number. */
+export function parseBasedOn(input: unknown): { basedOn: number } | { error: string } {
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 1) return { error: 'Say which version this draft started from.' }
+  return { basedOn: input }
+}
+
+export type CreateVersionResult =
+  | { ok: true; definition: DefinitionDetail }
+  | { ok: false; reason: 'not_found' | 'forbidden' }
+  | ({ ok: false } & DefinitionProblem)
+  | { ok: false; reason: 'invalid_base'; problems: string[] }
+  /** Exactly like an existing version (`version`): nothing to make. */
+  | { ok: false; reason: 'unchanged'; version: number; problems: string[] }
+  /** Started from an older version than the latest (`latest`): refused, never moved onto it. */
+  | { ok: false; reason: 'stale'; latest: number; problems: string[] }
+
+/** Whether a write collided with a version made meanwhile: its number taken (primary key), or no longer next (the sequence). */
+const collided = (error: unknown) => ['23505', '23000'].includes((error as { code?: string } | null)?.code ?? '')
+
+async function latestVersion(db: Queryable, workspaceId: string, definitionId: string): Promise<number | null> {
+  const [row] = await db<{ latest: number | null }[]>`
+    SELECT max(version) AS latest FROM orbit.definition_versions WHERE definition_id = ${definitionId} AND workspace_id = ${workspaceId}
+  `
+  return row?.latest ?? null
+}
+
+/**
+ * Makes the next version of a Definition from a draft started from version `basedOn`, for an owner
+ * or steward. Earlier versions are never touched; the identity stays the same. Within one
+ * transaction (the actor's standing locked, as for creating), the server reads the latest version
+ * and decides:
+ *   - started from an older version than the latest: 'stale', with the latest. It's never
+ *     published, merged or moved onto the newer version: the person decides what to do.
+ *   - exactly like an existing version (in any order): 'unchanged', naming that version.
+ *   - otherwise: version latest + 1, published under the Definition's name.
+ * Two drafts from the same version at once can't both win: the second's insert collides with the
+ * first's (the primary key, or the sequence trigger once the first has committed), and is answered
+ * as 'stale'. Outsiders, other workspaces' Definitions and unknown ids are 'not_found'; members
+ * 'forbidden'.
+ */
+export async function createDefinitionVersion(
+  db: Db, actorId: string, workspaceId: string, definitionId: string, basedOnInput: unknown, fieldsInput: unknown,
+): Promise<CreateVersionResult> {
+  const base = parseBasedOn(basedOnInput)
+  if ('error' in base) return { ok: false, reason: 'invalid_base', problems: [base.error] }
+  const parsed = parseVersionFields(fieldsInput)
+  if ('problems' in parsed) return { ok: false, reason: 'invalid_fields', problems: parsed.problems }
+  const { basedOn } = base
+  const { fields } = parsed
+  if (!isOrbitId(definitionId)) return { ok: false, reason: 'not_found' }
+
+  try {
+    return await db.begin(async (tx): Promise<CreateVersionResult> => {
+      const actor = await lockStanding(tx, actorId, workspaceId)
+      if (!actor) return { ok: false, reason: 'not_found' }
+      const [definition] = await tx<{ id: string; name: string }[]>`
+        SELECT id, name FROM orbit.definitions WHERE id = ${definitionId} AND workspace_id = ${workspaceId}
+      `
+      if (!definition) return { ok: false, reason: 'not_found' }
+      if (!mayCreateDefinitions(actor)) return { ok: false, reason: 'forbidden' }
+
+      const versions = await tx<{ version: number; fields: Field[] }[]>`
+        SELECT version, fields FROM orbit.definition_versions
+        WHERE definition_id = ${definitionId} AND workspace_id = ${workspaceId} ORDER BY version
+      `
+      const latest = versions.at(-1)!.version
+      if (basedOn > latest) return { ok: false, reason: 'invalid_base', problems: [`There’s no version ${basedOn} of this Definition to start from.`] }
+      if (basedOn < latest) return { ok: false, reason: 'stale', latest, problems: [staleWords(basedOn, latest)] }
+      const same = versionLike(versions, fields)
+      if (same) return { ok: false, reason: 'unchanged', version: same.version, problems: [unchangedWords(same.version, basedOn)] }
+
+      // Orbit makes the version (defineVersion checks it once more and freezes it): exactly what's stored.
+      const next: DefinitionVersion = defineVersion({ id: definitionId, version: latest + 1, name: definition.name, workspaceId, fields })
+      const [made] = await tx<{ version: number }[]>`
+        INSERT INTO orbit.definition_versions (definition_id, workspace_id, version, name, fields, created_by)
+        SELECT d.id, d.workspace_id, ${next.version}, ${next.name}, ${tx.json(JSON.parse(JSON.stringify(next.fields)))}, m.user_id
+        FROM orbit.definitions d
+        JOIN orbit.workspaces w ON w.id = d.workspace_id
+        JOIN orbit.memberships m ON m.workspace_id = w.id
+        WHERE d.id = ${definitionId} AND w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.createDefinition)}
+        RETURNING version
+      `
+      if (!made) return { ok: false, reason: 'forbidden' }
+      const definitionNow = await readDefinition(tx, workspaceId, definitionId, true)
+      return { ok: true, definition: definitionNow! }
+    })
+  } catch (error) {
+    if (!collided(error)) throw error
+    // Another version was made from the same one meanwhile: this draft is now stale, never published.
+    const latest = await latestVersion(db, workspaceId, definitionId)
+    if (latest === null || latest <= basedOn) throw error
+    return { ok: false, reason: 'stale', latest, problems: [staleWords(basedOn, latest)] }
+  }
 }
 
 /** The asking person's standing here (not locked), or null when they don't belong. */
@@ -195,11 +294,13 @@ export async function listDefinitions(db: Db, userId: string, workspaceId: strin
 
 /** One Definition with all its versions, for a member of its workspace; null for anyone else, or a Definition that isn't here. */
 export async function getDefinition(db: Db, userId: string, workspaceId: string, definitionId: string): Promise<DefinitionDetail | null> {
-  if (!isOrbitId(definitionId) || !(await standing(db, userId, workspaceId))) return null
-  return readDefinition(db, workspaceId, definitionId)
+  if (!isOrbitId(definitionId)) return null
+  const actor = await standing(db, userId, workspaceId)
+  if (!actor) return null
+  return readDefinition(db, workspaceId, definitionId, mayCreateDefinitions(actor))
 }
 
-async function readDefinition(db: Queryable, workspaceId: string, definitionId: string): Promise<DefinitionDetail | null> {
+async function readDefinition(db: Queryable, workspaceId: string, definitionId: string, mayCreateVersions: boolean): Promise<DefinitionDetail | null> {
   const [definition] = await db<{ id: string; name: string; createdAt: Date }[]>`
     SELECT id, name, created_at AS "createdAt" FROM orbit.definitions WHERE id = ${definitionId} AND workspace_id = ${workspaceId}
   `
@@ -213,5 +314,6 @@ async function readDefinition(db: Queryable, workspaceId: string, definitionId: 
     name: definition.name,
     createdAt: definition.createdAt.toISOString(),
     versions: versions.map((v) => ({ version: v.version, name: v.name, fields: v.fields, createdAt: v.createdAt.toISOString() })),
+    mayCreateVersions,
   }
 }
