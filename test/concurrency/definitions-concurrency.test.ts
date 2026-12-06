@@ -4,7 +4,7 @@
 // each order, and pg_stat_activity proves who waits for whom, so every scenario is reproducible
 // rather than timing-dependent.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createDefinition } from '../../server/utils/definitions'
+import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
 import { type Session, startPostgres } from './postgres'
 
 let pg: Awaited<ReturnType<typeof startPostgres>>
@@ -106,5 +106,89 @@ describe('the next version, twice at once', () => {
 
     const versions = await pg.admin<{ version: number }[]>`SELECT version FROM orbit.definition_versions WHERE definition_id = ${id} ORDER BY version`
     expect(versions.map((v) => v.version)).toEqual([1, 2])
+  })
+})
+
+describe('publishing a next version, as Orbit does, at once', () => {
+  /** A Definition made by the owner, at version 1; `versions()` is what's stored. */
+  async function definition(w: Awaited<ReturnType<typeof world>>) {
+    const made = await createDefinition(pg.admin, w.O.id, w.ws, 'Contact', FIELDS)
+    if (!made.ok) throw new Error('not made')
+    const id = made.definition.id
+    const versions = async () => (await pg.admin<{ version: number; fields: { name: string }[]; created_by: string }[]>`
+      SELECT version, fields, created_by FROM orbit.definition_versions WHERE definition_id = ${id} ORDER BY version`)
+    return { id, versions }
+  }
+  const ADD = (name: string) => [...FIELDS, { name, type: 'string' }]
+
+  it('two drafts from the same version: the first publishes version 2, the second is refused as stale and publishes nothing', async () => {
+    const w = await world()
+    const d = await definition(w)
+    await hold('users', w.S.id) // pauses the steward's publish at its insert: version 2 taken, not yet committed
+
+    const first = createDefinitionVersion(C.sql, w.S.id, w.ws, d.id, 1, ADD('phone'))
+    await pg.waitsFor(C, X)
+    const second = createDefinitionVersion(C2.sql, w.O.id, w.ws, d.id, 1, ADD('fax'))
+    await pg.waitsFor(C2, C) // it read version 1 as the latest too, and waits on the same version 2
+    await release()
+
+    expect((await first).ok).toBe(true)
+    expect(await second).toEqual({ ok: false, reason: 'stale', latest: 2, problems: [expect.stringContaining('Version 2 was published while you were editing')] })
+    const stored = await d.versions()
+    expect(stored.map((v) => [v.version, v.fields.at(-1)!.name, v.created_by])).toEqual([[1, 'name', w.O.id], [2, 'phone', w.S.id]])
+  })
+
+  it('a draft whose publish starts while another commits: it reads the newer version and is refused as stale', async () => {
+    const w = await world()
+    const d = await definition(w)
+    await hold('memberships', (await pg.admin<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE user_id = ${w.O.id} AND workspace_id = ${w.ws}`)[0]!.id)
+
+    const late = createDefinitionVersion(C2.sql, w.O.id, w.ws, d.id, 1, ADD('fax')) // waits at its standing
+    await pg.waitsFor(C2, X)
+    expect((await createDefinitionVersion(C.sql, w.S.id, w.ws, d.id, 1, ADD('phone'))).ok).toBe(true)
+    await release()
+
+    expect(await late).toMatchObject({ ok: false, reason: 'stale', latest: 2 })
+    expect((await d.versions()).map((v) => v.version)).toEqual([1, 2])
+  })
+
+  it('many drafts from version 1 at once: exactly one version 2, every other refused as stale', async () => {
+    const w = await world()
+    const d = await definition(w)
+    const sessions = [C, C2, D]
+    const results = await Promise.all(sessions.map((s, i) => createDefinitionVersion(s.sql, i % 2 ? w.O.id : w.S.id, w.ws, d.id, 1, ADD(`p${i}`))))
+    expect(results.filter((r) => r.ok)).toHaveLength(1)
+    expect(results.filter((r) => !r.ok).map((r) => (r as { reason: string }).reason)).toEqual(['stale', 'stale'])
+    expect((await d.versions()).map((v) => v.version)).toEqual([1, 2])
+  })
+
+  it('publishing first: a steward’s demotion waits until version 2 is committed', async () => {
+    const w = await world()
+    const d = await definition(w)
+    await hold('users', w.S.id)
+
+    const publishing = createDefinitionVersion(C.sql, w.S.id, w.ws, d.id, 1, ADD('phone'))
+    await pg.waitsFor(C, X)
+    const demoting = D.sql`UPDATE orbit.memberships SET role = 'member' WHERE user_id = ${w.S.id} AND workspace_id = ${w.ws}`.execute()
+    await pg.waitsFor(D, C)
+    await release()
+
+    expect((await publishing).ok).toBe(true)
+    await demoting
+    expect((await d.versions()).map((v) => v.version)).toEqual([1, 2])
+  })
+
+  it('demotion first: the publish waits for it, then finds a member, who may not', async () => {
+    const w = await world()
+    const d = await definition(w)
+    await D.sql`BEGIN`
+    await D.sql`UPDATE orbit.memberships SET role = 'member' WHERE user_id = ${w.S.id} AND workspace_id = ${w.ws}`
+
+    const publishing = createDefinitionVersion(C.sql, w.S.id, w.ws, d.id, 1, ADD('phone'))
+    await pg.waitsFor(C, D)
+    await D.sql`COMMIT`
+
+    expect(await publishing).toEqual({ ok: false, reason: 'forbidden' })
+    expect((await d.versions()).map((v) => v.version)).toEqual([1])
   })
 })

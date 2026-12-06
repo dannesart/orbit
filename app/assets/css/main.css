@@ -84,10 +84,11 @@ body {
 }
 
 /*
- * Cursor convention: enabled controls show a pointer, disabled ones don't pretend to be
- * clickable. Tailwind v4's preflight leaves buttons at the default cursor; links already
- * get a pointer from the browser. Labels are left alone on purpose: some are headings.
- * Component classes can still refine this (e.g. .btn-primary shows "wait" while saving).
+ * Cursor convention: enabled controls show a pointer, disabled ones show "not-allowed".
+ * Tailwind v4's preflight leaves buttons at the default cursor; links already get a pointer
+ * from the browser. Labels are left alone on purpose: some are headings. "wait" is only for a
+ * control that is explicitly busy processing (e.g. PersonMenu's trigger while its action runs),
+ * never for disabled in general.
  */
 @layer base {
   :where(button, select, summary, [role="button"], [role="menuitem"], [role="tab"], [role="option"],
@@ -95,7 +96,7 @@ body {
     cursor: pointer;
   }
   :where(:disabled, [aria-disabled="true"]) {
-    cursor: default;
+    cursor: not-allowed;
   }
 }
 
@@ -128,7 +129,7 @@ body {
     @apply mt-2 block w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 shadow-xs outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-4 focus:ring-accent-100 aria-invalid:border-red-500 aria-invalid:focus:ring-red-100;
   }
   .btn-primary {
-    @apply flex w-full items-center justify-center gap-2 rounded-xl bg-accent-600 px-4 py-3 font-medium text-white shadow-sm shadow-accent-600/30 transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70;
+    @apply flex w-full items-center justify-center gap-2 rounded-xl bg-accent-600 px-4 py-3 font-medium text-white shadow-sm shadow-accent-600/30 transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70;
   }
   .link {
     @apply rounded font-medium text-accent-700 underline-offset-4 transition hover:text-accent-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:text-slate-400 disabled:no-underline;

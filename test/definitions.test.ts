@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setName, upsertAccount } from '../server/utils/accounts'
 import { type Standing, mayCreateDefinitions } from '../server/utils/authority'
 import {
-  PROPERTIES_MAX, createDefinition, getDefinition, listDefinitions, parseDefinitionName, parseFirstVersionFields,
+  PROPERTIES_MAX, createDefinition, getDefinition, listDefinitions, parseDefinitionName, parseVersionFields,
 } from '../server/utils/definitions'
 import { type Role, createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
@@ -104,7 +104,7 @@ describe('Making a Definition', () => {
   })
 
   it('accepts names Orbit’s rule allows: internal spaces, dots, any script', async () => {
-    expect(parseFirstVersionFields([{ name: 'first name', type: 'string' }, { name: 'a.b', type: 'number' }, { name: 'Straße', type: 'boolean' }])).toEqual({
+    expect(parseVersionFields([{ name: 'first name', type: 'string' }, { name: 'a.b', type: 'number' }, { name: 'Straße', type: 'boolean' }])).toEqual({
       fields: [{ name: 'first name', type: 'string' }, { name: 'a.b', type: 'number' }, { name: 'Straße', type: 'boolean' }],
     })
     expect(parseDefinitionName('Kontaktperson · Ägare')).toEqual({ name: 'Kontaktperson · Ägare' })
@@ -148,7 +148,7 @@ describe('Who may', () => {
     if (!made.ok) throw new Error('not made')
     const library = await listDefinitions(sql(), member.id, ws.id)
     expect(library).toEqual({ definitions: [{ id: made.definition.id, name: 'Invoice', version: 1, properties: 3, createdAt: made.definition.createdAt }], mayCreate: false })
-    expect(await getDefinition(sql(), member.id, ws.id, made.definition.id)).toEqual(made.definition)
+    expect(await getDefinition(sql(), member.id, ws.id, made.definition.id)).toEqual({ ...made.definition, mayCreateVersions: false }) // the same, though only the owner and stewards make versions
     expect(await listDefinitions(sql(), outsider.id, ws.id)).toBeNull()
     expect(await getDefinition(sql(), outsider.id, ws.id, made.definition.id)).toBeNull()
   })
