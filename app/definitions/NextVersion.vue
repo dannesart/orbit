@@ -9,6 +9,7 @@
 // the server holds them; a refused Save keeps the draft exactly as written. Discard draft asks too.
 import { staleWords } from '#shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '~~/server/utils/definitions'
+import type { Catalogue } from './catalogue'
 import DiscardDialog from './DiscardDialog.vue'
 import { changeWords } from './draft'
 import { createLeaveGuard } from './leaving'
@@ -16,7 +17,7 @@ import { versionPath } from './library'
 import ModelBuilder from './ModelBuilder.vue'
 import { createVersionEditor } from './versionEditor'
 
-const props = defineProps<{ workspaceId: string; definitionId: string; base: DefinitionVersionView }>()
+const props = defineProps<{ workspaceId: string; definitionId: string; base: DefinitionVersionView; catalogue: Catalogue }>()
 const emit = defineEmits<{
   /** The server made the version: here it is, with every version. */
   saved: [DefinitionDetail]
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 
 const editor = createVersionEditor({
   base: props.base,
+  context: () => props.catalogue.context,
   publish: (request) => $fetch(`/api/workspaces/${props.workspaceId}/definitions/${props.definitionId}/versions`, { method: 'POST', body: request }),
 })
 const { base, draft, nextNumber, saving, stale, changes, reordered, unchanged, shown, ready } = editor
@@ -80,7 +82,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
       Started from version {{ base.version }}, the latest. Version {{ base.version }} stays exactly as it is; nothing here is published until it’s saved as version {{ nextNumber }}.
     </p>
 
-    <ModelBuilder class="mt-6" :draft="draft" id-prefix="next-version" @update:draft="editor.setDraft($event)" />
+    <ModelBuilder class="mt-6" :draft="draft" id-prefix="next-version" :catalogue="catalogue" :workspace-id="workspaceId" @update:draft="editor.setDraft($event)" />
 
     <section class="mt-6 rounded-2xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200/70" aria-labelledby="changes-title" data-version-changes>
       <h3 id="changes-title" class="font-semibold text-slate-900">What changes from version {{ base.version }}</h3>
@@ -89,7 +91,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
         <template v-else>Nothing yet, so there’s nothing to publish. Add, remove or rename a property, change its type, or whether it’s required, to make version {{ nextNumber }}.</template>
       </p>
       <ul v-else class="mt-1 list-disc pl-5 text-slate-700">
-        <li v-for="(c, i) in changes" :key="i" data-change>{{ changeWords(c) }}</li>
+        <li v-for="(c, i) in changes" :key="i" data-change>{{ changeWords(c, catalogue.label) }}</li>
       </ul>
       <p v-if="!unchanged" class="mt-2 text-xs text-slate-500">
         Whatever uses version {{ base.version }} keeps using it: nothing moves to version {{ nextNumber }} by itself.

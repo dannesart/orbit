@@ -1,18 +1,18 @@
 <script setup lang="ts">
 // One Definition, as it is: its name, a published version with every property (what it holds, and
-// whether it's required), and its other versions. The latest is shown unless another is asked for
+// whether it's required; local objects with their own properties; references naming exactly the
+// version they use, which unfold, read-only, to what it contains), and its other versions. The latest is shown unless another is asked for
 // (?version=2); earlier versions are exactly as they were published, and say they're earlier.
 // Versions never change, so nothing here edits one: the owner and stewards make the next version
 // from the latest, as a draft (NextVersion), which is published only once the server has made it.
 // A Definition that isn't in this workspace is simply not found; loading and failure are said as
 // what they are.
-import type { FieldType } from '#shared/features/definitions'
-import type { DefinitionDetail } from '~~/server/utils/definitions'
-import { typeWords } from '~/definitions/draft'
+import type { DefinitionCatalogue, DefinitionDetail } from '~~/server/utils/definitions'
+import { definitionCatalogue } from '~/definitions/catalogue'
+import ContractTree from '~/definitions/ContractTree.vue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
-import NameText from '~/definitions/NameText.vue'
 import NextVersion from '~/definitions/NextVersion.vue'
-import { askedVersion, libraryKey, libraryPath, propertyCount, statusOf } from '~/definitions/library'
+import { askedVersion, catalogueKey, libraryKey, libraryPath, propertyCount, statusOf, versionPath } from '~/definitions/library'
 
 const { workspace: ws } = useCurrentWorkspace()
 const route = useRoute()
@@ -23,7 +23,15 @@ const { data: definition, pending, error, refresh } = useFetch<DefinitionDetail>
   key: () => `definition:${ws.value.id}:${id.value}`,
   lazy: true,
 })
-watch(error, (e) => {
+// The workspace's Definitions, every version: how references read here, and what a draft may reference.
+const { data: catalogueAnswer, pending: cataloguePending, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, {
+  key: catalogueKey(ws.value.id),
+  lazy: true,
+})
+const catalogue = computed(() => definitionCatalogue(ws.value.id, catalogueAnswer.value))
+const versionHref = (ref: { id: string; version: number }) => versionPath(ws.value.id, ref.id, ref.version)
+watch([error, catalogueError], ([definitionError, blocksError]) => {
+  const e = definitionError ?? blocksError
   if (statusOf(e) === 401) {
     account.value = null
     showError({ statusCode: 401, statusMessage: 'Signed out', fatal: true })
@@ -60,16 +68,17 @@ function onSaved(made: DefinitionDetail) {
   drafting.value = false
   history.value = false
   clearNuxtData(libraryKey(ws.value.id)) // the Library shows the latest version: fetched afresh
+  refreshCatalogue() // and the new version is a building block too
 }
 async function onRestart() {
-  await refresh()
+  await Promise.all([refresh(), refreshCatalogue()])
   draftKey.value++
 }
 
 const retrying = ref(false)
 async function retry() {
   retrying.value = true
-  await refresh()
+  await Promise.all([refresh(), refreshCatalogue()])
   retrying.value = false
 }
 </script>
@@ -78,7 +87,7 @@ async function retry() {
   <main class="mx-auto px-4 pt-10 pb-20 sm:px-6 sm:pt-14" :class="drafting ? 'max-w-5xl' : 'max-w-2xl'">
     <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">‹ Definitions</NuxtLink>
 
-    <div v-if="!definition && pending" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
+    <div v-if="(!definition && pending) || (!notFound && !catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
       <Spinner />
       Loading…
     </div>
@@ -88,7 +97,7 @@ async function retry() {
       <p class="mt-2 text-slate-500">It isn’t one of {{ ws.name }}’s Definitions.</p>
     </section>
 
-    <div v-else-if="!definition || !latest" class="mt-6 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-definition-failed>
+    <div v-else-if="!definition || !latest || !catalogueAnswer" class="mt-6 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-definition-failed>
       <p class="font-medium text-slate-900">We couldn’t load this Definition</p>
       <p class="mt-1 text-sm text-slate-500">Nothing was changed.</p>
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
@@ -113,9 +122,10 @@ async function retry() {
         :workspace-id="ws.id"
         :definition-id="definition.id"
         :base="latest"
+        :catalogue="catalogue"
         @saved="onSaved"
         @close="drafting = false"
-        @stale="refresh()"
+        @stale="refresh(); refreshCatalogue()"
         @restart="onRestart"
       />
 
@@ -142,16 +152,10 @@ async function retry() {
         </p>
 
         <h3 class="mt-6 text-xs font-medium text-slate-500">Properties</h3>
-        <ul class="mt-2 flex flex-col divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200/80" data-definition-properties>
-          <li v-for="f in shown.fields" :key="f.name" class="flex items-center gap-3 px-4 py-3" :data-property="f.name">
-            <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-              <DefinitionsIcon :name="f.type as FieldType" class="size-4" />
-            </span>
-            <span class="min-w-0 flex-1 font-mono text-sm [overflow-wrap:anywhere] text-slate-900"><NameText :name="f.name" /></span>
-            <span class="hidden shrink-0 text-xs text-slate-500 sm:inline">{{ typeWords[f.type] }}</span>
-            <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="f.optional ? 'bg-slate-100 text-slate-500' : 'bg-accent-50 text-accent-700'">{{ f.optional ? 'Optional' : 'Required' }}</span>
-          </li>
-        </ul>
+        <!-- The whole contract: local objects open, references naming exactly the version they use, unfolding to it -->
+        <div class="mt-2 rounded-2xl px-3 py-2 ring-1 ring-slate-200/80" data-definition-properties>
+          <ContractTree :key="shown.version" :fields="shown.fields" :catalogue="catalogue" :version-href="versionHref" />
+        </div>
         <p class="mt-4 text-sm text-pretty text-slate-500">A version never changes: whatever relies on version {{ shown.version }} can always rely on exactly this.</p>
 
         <div v-if="definition.mayCreateVersions" class="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
