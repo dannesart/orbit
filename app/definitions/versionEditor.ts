@@ -5,12 +5,13 @@
 //
 // The server decides (server/utils/definitions.ts, createDefinitionVersion), and its answer is shown
 // as it is. Refused for any reason, the draft stays exactly as written:
-//   - exactly like an existing version: nothing to make, said before asking and by the server;
+//   - exactly like the version it started from (the latest): nothing to make, said before asking and
+//     by the server. Exactly like an earlier version is fine: it's a new version of its own;
 //   - another version published meanwhile (stale): this draft can't be saved from its version, and
 //     is never moved onto the newer one. The person decides: start again from the latest, or leave.
 import { computed, ref } from 'vue'
 import type { Field } from '#shared/features/definitions'
-import { unchangedWords, versionLike } from '#shared/features/definitionVersions'
+import { unchangedFrom, unchangedWords } from '#shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '~~/server/utils/definitions'
 import { type Draft, changesFrom, draftFrom, draftProblems, fieldsOf, onlyReordered } from './draft'
 import { statusOf } from './library'
@@ -24,8 +25,6 @@ export interface NextVersionRequest {
 export interface VersionEditorOptions {
   /** The published version the draft starts from: the latest, when it's started. */
   base: DefinitionVersionView
-  /** Every published version known here (refreshed when another turns up). */
-  versions: () => readonly DefinitionVersionView[]
   publish: (request: NextVersionRequest) => Promise<DefinitionDetail>
 }
 
@@ -71,12 +70,14 @@ export function createVersionEditor(options: VersionEditorOptions) {
   /** Something to lose: any change to the contract. Order alone isn't one. */
   const dirty = computed(() => changes.value.length > 0)
 
-  /** Orbit's checks of the contract, then whether it's exactly a version there is already. */
+  /**
+   * Orbit's checks of the contract, then whether it's exactly the version it started from. (If a
+   * newer one has been published since, the server refuses the draft as stale before comparing.)
+   */
   const problems = computed(() => {
     const unsound = draftProblems(draft.value)
     if (unsound.length) return unsound
-    const same = versionLike(options.versions(), fieldsOf(draft.value))
-    return same ? [unchangedWords(same.version, base.version)] : []
+    return unchangedFrom(base, fieldsOf(draft.value)) ? [unchangedWords(base.version)] : []
   })
   /** What to show as in the way: Orbit's checks after a first Save, then whatever the server said. */
   const shown = computed(() => (attempted.value ? [...new Set([...problems.value, ...refused.value])] : refused.value))

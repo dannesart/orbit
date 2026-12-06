@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Field } from '../shared/features/definitions'
 import { sameFields } from '../shared/features/definitions'
-import { unchangedWords, versionLike } from '../shared/features/definitionVersions'
+import { unchangedFrom, unchangedWords } from '../shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '../server/utils/definitions'
 import { addField, changeWords, changesFrom, draftFrom, fieldsOf, moveField, onlyReordered, removeField, updateField } from '../app/definitions/draft'
 import { createLeaveGuard } from '../app/definitions/leaving'
@@ -32,9 +32,8 @@ function deferred<T>() {
 }
 function editorWith(publish: (r: NextVersionRequest) => Promise<DefinitionDetail> = async (r) => detail(V1.fields, r.fields), versions: DefinitionVersionView[] = [V1]) {
   const requests: NextVersionRequest[] = []
-  const known = { versions }
-  const editor = createVersionEditor({ base: versions.at(-1)!, versions: () => known.versions, publish: async (r) => { requests.push(r); return publish(r) } })
-  return { editor, requests, known }
+  const editor = createVersionEditor({ base: versions.at(-1)!, publish: async (r) => { requests.push(r); return publish(r) } })
+  return { editor, requests }
 }
 const refusal = (status: number, data: Record<string, unknown> = {}, statusMessage?: string) =>
   Object.assign(new Error(String(status)), { statusCode: status, data: { statusMessage, data } })
@@ -75,12 +74,10 @@ describe('A draft of the next version', () => {
     expect(sameFields(fieldsOf(reordered), V1.fields)).toBe(true)
   })
 
-  it('names the version a contract is exactly like, the latest or an earlier one', () => {
-    const v2 = { ...V1, version: 2, fields: V1.fields.slice(0, 2) }
-    expect(versionLike([V1, v2], [...V1.fields].reverse())).toBe(V1)
-    expect(versionLike([V1, v2], V1.fields.slice(0, 1))).toBeNull()
-    expect(unchangedWords(2, 2)).toMatch(/^Nothing in the contract has changed from version 2/)
-    expect(unchangedWords(1, 2)).toBe('This is exactly version 1. Use version 1 instead of making another.')
+  it('is unchanged only when exactly like the latest version, in any order', () => {
+    expect(unchangedFrom(V1, [...V1.fields].reverse())).toBe(true)
+    expect(unchangedFrom(V1, V1.fields.slice(0, 1))).toBe(false)
+    expect(unchangedWords(2)).toBe('Nothing in the contract has changed from version 2, so there’s no new version to make. Changing only the order of properties doesn’t change it.')
   })
 })
 
@@ -97,19 +94,29 @@ describe('Saving the next version', () => {
   it('says there’s nothing to make for an unchanged or reordered draft, without asking the server', async () => {
     const { editor, requests } = editorWith()
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual([unchangedWords(1, 1)])
+    expect(editor.shown.value).toEqual([unchangedWords(1)])
     editor.setDraft(moveField(editor.draft.value, 2, 0))
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual([unchangedWords(1, 1)])
+    expect(editor.shown.value).toEqual([unchangedWords(1)])
     expect(requests).toEqual([])
   })
 
-  it('says when a draft is exactly an earlier version', async () => {
+  it('A → B → A: a draft from version 2 exactly like version 1 is sent, as version 3', async () => {
     const v2: DefinitionVersionView = { ...V1, version: 2, fields: V1.fields.slice(0, 2) }
     const { editor, requests } = editorWith(undefined, [V1, v2])
     editor.setDraft(addField(editor.draft.value, 'boolean', { name: 'subscribed' }))
+    expect(editor.problems.value).toEqual([])
+    expect(editor.nextNumber.value).toBe(3)
+    expect(await editor.submit()).not.toBeNull()
+    expect(requests).toEqual([{ basedOn: 2, fields: V1.fields }])
+  })
+
+  it('A → B → B: a draft from version 2 exactly like version 2 is refused before asking', async () => {
+    const v2: DefinitionVersionView = { ...V1, version: 2, fields: V1.fields.slice(0, 2) }
+    const { editor, requests } = editorWith(undefined, [V1, v2])
+    editor.setDraft(moveField(editor.draft.value, 1, 0)) // only reordered
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual(['This is exactly version 1. Use version 1 instead of making another.'])
+    expect(editor.shown.value).toEqual([unchangedWords(2)])
     expect(requests).toEqual([])
   })
 
@@ -151,7 +158,7 @@ describe('Saving the next version', () => {
 
   it('says each refusal in the server’s words, or plainly when it gave none', async () => {
     const cases: [unknown, string[]][] = [
-      [refusal(422, { reason: 'unchanged', version: 1, problems: [unchangedWords(1, 1)] }), [unchangedWords(1, 1)]],
+      [refusal(422, { reason: 'unchanged', version: 1, problems: [unchangedWords(1)] }), [unchangedWords(1)]],
       [refusal(403, {}, 'Only the owner and stewards can make new versions here.'), ['Only the owner and stewards can make new versions here.']],
       [refusal(401), ['You’ve been signed out. Sign in again to save it; nothing was published.']],
       [refusal(404), ['This Definition can’t be found any more. Nothing was published.']],
@@ -170,15 +177,14 @@ describe('A stale draft', () => {
   const STALE = refusal(409, { reason: 'stale', latest: 2, problems: ['Version 2 was published while you were editing…'] })
 
   it('is refused, kept exactly as written, and never saved onto the newer version', async () => {
-    const { editor, requests, known } = editorWith(async () => { throw STALE })
+    const { editor, requests } = editorWith(async () => { throw STALE })
     const changed = addField(editor.draft.value, 'string', { name: 'fax' })
     editor.setDraft(changed)
     expect(await editor.submit()).toBeNull()
     expect(editor.stale.value).toBe(2)
     expect(editor.draft.value).toEqual(changed)
     expect(editor.dirty.value).toBe(true) // still protected
-    // What's known is refreshed: the draft still starts from version 1, and Save stays refused.
-    known.versions = [V1, { ...V1, version: 2, fields: [...V1.fields, { name: 'phone', type: 'string' }] }]
+    // The draft still starts from version 1, and Save stays refused.
     expect(editor.base.version).toBe(1)
     expect(editor.request()).toEqual({ basedOn: 1, fields: fieldsOf(changed) })
     expect(await editor.submit()).toBeNull()
@@ -190,16 +196,16 @@ describe('A stale draft', () => {
     editor.setDraft(addField(editor.draft.value, 'string', { name: 'phone' }))
     const made = (await editor.submit())!
     expect(() => structuredClone(made)).not.toThrow() // never a reactive proxy
-    const next = createVersionEditor({ base: made.versions.at(-1)!, versions: () => made.versions, publish: async () => made })
+    const next = createVersionEditor({ base: made.versions.at(-1)!, publish: async () => made })
     expect(next.base.version).toBe(2)
     // Even from a reactive version (as a page may hold one), the draft starts as a plain copy.
-    const fromReactive = createVersionEditor({ base: editor.saved.value!.versions.at(-1)!, versions: () => made.versions, publish: async () => made })
+    const fromReactive = createVersionEditor({ base: editor.saved.value!.versions.at(-1)!, publish: async () => made })
     expect(fieldsOf(fromReactive.draft.value).map((f) => f.name)).toEqual(['email', 'age', 'subscribed', 'phone'])
   })
 
   it('starts from a snapshot of its version: refreshing what’s known never moves it', () => {
     const base = structuredClone(V1)
-    const editor = createVersionEditor({ base, versions: () => [base], publish: async () => detail(V1.fields) })
+    const editor = createVersionEditor({ base, publish: async () => detail(V1.fields) })
     ;(base.fields as Field[]).push({ name: 'later', type: 'string' })
     expect(fieldsOf(editor.draft.value)).toEqual(V1.fields)
     expect(editor.dirty.value).toBe(false)

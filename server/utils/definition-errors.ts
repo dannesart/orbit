@@ -7,7 +7,7 @@ type Failure = Exclude<CreateDefinitionResult | CreateVersionResult, { ok: true 
  * to HTTP for them, as membership-errors.ts is for memberships. Each error carries `data.reason`,
  * the domain's own word, and `data.problems` (in plain words) when the request itself can't be made
  * into a version. A stale draft is a conflict (409, with the `latest` version); a draft exactly like
- * an existing version names it (`version`).
+ * the latest version names it (`version`).
  */
 export function definitionFailure(failure: Failure, forbidden = 'Only the owner and stewards can make Definitions here.') {
   switch (failure.reason) {

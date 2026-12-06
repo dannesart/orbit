@@ -1,5 +1,5 @@
 import { type DefinitionVersion, type Field, checkFields, defineVersion } from '#shared/features/definitions'
-import { staleWords, unchangedWords, versionLike } from '#shared/features/definitionVersions'
+import { staleWords, unchangedFrom, unchangedWords } from '#shared/features/definitionVersions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
 import { SQL_MAY, mayCreateDefinitions } from './authority'
 import type { Db, Queryable } from './db'
@@ -9,7 +9,7 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * Definitions made in a workspace (migration 009): what some information is, as Orbit's model has
  * it (shared/features/definitions.ts). A Definition is a server-issued identity with immutable
  * versions: it's made together with version 1, each next version follows the latest (and only when
- * its contract differs from every version there is), and they're listed and shown.
+ * its contract differs from the latest's), and they're listed and shown.
  *
  * The contract is Orbit's own check (checkFields, defineVersion), with the approved naming rule and
  * the approved words for its problems. The database holds the integrity (one workspace per
@@ -175,7 +175,7 @@ export type CreateVersionResult =
   | { ok: false; reason: 'not_found' | 'forbidden' }
   | ({ ok: false } & DefinitionProblem)
   | { ok: false; reason: 'invalid_base'; problems: string[] }
-  /** Exactly like an existing version (`version`): nothing to make. */
+  /** Exactly like the latest version (`version`): nothing to make. */
   | { ok: false; reason: 'unchanged'; version: number; problems: string[] }
   /** Started from an older version than the latest (`latest`): refused, never moved onto it. */
   | { ok: false; reason: 'stale'; latest: number; problems: string[] }
@@ -197,7 +197,8 @@ async function latestVersion(db: Queryable, workspaceId: string, definitionId: s
  * and decides:
  *   - started from an older version than the latest: 'stale', with the latest. It's never
  *     published, merged or moved onto the newer version: the person decides what to do.
- *   - exactly like an existing version (in any order): 'unchanged', naming that version.
+ *   - exactly like the latest version (in any order): 'unchanged'. Being exactly like an earlier
+ *     version is fine: it's a new version all the same, never that one again.
  *   - otherwise: version latest + 1, published under the Definition's name.
  * Two drafts from the same version at once can't both win: the second's insert collides with the
  * first's (the primary key, or the sequence trigger once the first has committed), and is answered
@@ -232,8 +233,7 @@ export async function createDefinitionVersion(
       const latest = versions.at(-1)!.version
       if (basedOn > latest) return { ok: false, reason: 'invalid_base', problems: [`There’s no version ${basedOn} of this Definition to start from.`] }
       if (basedOn < latest) return { ok: false, reason: 'stale', latest, problems: [staleWords(basedOn, latest)] }
-      const same = versionLike(versions, fields)
-      if (same) return { ok: false, reason: 'unchanged', version: same.version, problems: [unchangedWords(same.version, basedOn)] }
+      if (unchangedFrom(versions.at(-1)!, fields)) return { ok: false, reason: 'unchanged', version: latest, problems: [unchangedWords(latest)] }
 
       // Orbit makes the version (defineVersion checks it once more and freezes it): exactly what's stored.
       const next: DefinitionVersion = defineVersion({ id: definitionId, version: latest + 1, name: definition.name, workspaceId, fields })

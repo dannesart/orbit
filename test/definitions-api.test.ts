@@ -239,11 +239,25 @@ describe('a Definition’s next version', () => {
     expect(await versions(w.id)).toHaveLength(1)
   })
 
-  it('refuses an unchanged or reordered contract, naming the version that already says it', async () => {
+  it('refuses an unchanged or reordered contract, naming the latest version', async () => {
     const w = await withPerson()
     expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: [...PERSON.fields].reverse() })))
       .toEqual({ http: 422, reason: 'unchanged', version: 1, problems: [expect.stringContaining('Nothing in the contract has changed from version 1')] })
     expect(await versions(w.id)).toHaveLength(1)
+  })
+
+  it('A → B → A is a new version 3; A → B → B is refused as unchanged from version 2', async () => {
+    const w = await withPerson()
+    const B = PERSON.fields.slice(0, 2)
+    expect((await nextVersion(w.ws, w.id, w.owner, { basedOn: 1, fields: B })).status).toBe(201)
+    expect(await failure(await nextVersion(w.ws, w.id, w.owner, { basedOn: 2, fields: B })))
+      .toMatchObject({ http: 422, reason: 'unchanged', version: 2 })
+    const res = await nextVersion(w.ws, w.id, w.owner, { basedOn: 2, fields: PERSON.fields })
+    expect(res.status).toBe(201)
+    const d = await res.json()
+    expect(d.versions.map((v: { version: number }) => v.version)).toEqual([1, 2, 3])
+    expect(d.versions[2].fields).toEqual(d.versions[0].fields) // the same contract, as its own version 3
+    expect(d.versions[0]).toEqual(w.made.versions[0])
   })
 
   it('refuses a stale draft with 409 and the latest version, publishing nothing', async () => {

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setName, upsertAccount } from '../server/utils/accounts'
 import { createDefinition, createDefinitionVersion, getDefinition, listDefinitions, parseBasedOn } from '../server/utils/definitions'
 import { createWorkspace } from '../server/utils/workspaces'
+import { sameFields } from '../shared/features/definitions'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>> // as orbit_app, as the server runs
@@ -115,12 +116,32 @@ describe('What doesn’t make a version', () => {
     expect(await stored(w.id)).toHaveLength(1)
   })
 
-  it('refuses a contract exactly like an earlier version, and names it: that version already says it', async () => {
+  it('A → B → A: allows a version exactly like an earlier one, as a version of its own', async () => {
     const w = await world()
-    made(await w.next(w.owner, 1, V1.slice(0, 2)))
-    const r = await w.next(w.owner, 2, [...V1].reverse())
-    expect(r).toEqual({ ok: false, reason: 'unchanged', version: 1, problems: ['This is exactly version 1. Use version 1 instead of making another.'] })
+    made(await w.next(w.owner, 1, V1.slice(0, 2))) // B: without subscribed
+    const before = await stored(w.id)
+    const d = made(await w.next(w.owner, 2, [...V1].reverse())) // A again, in another order
+    expect(d.versions.map((v) => v.version)).toEqual([1, 2, 3])
+    // Version 3 has v1's contract, but it's version 3: its own identity, not version 1 again.
+    expect(d.versions[2]!.version).toBe(3)
+    expect(sameFields(d.versions[2]!.fields, d.versions[0]!.fields)).toBe(true)
+    expect(d.versions[2]).not.toEqual(d.versions[0])
+    // Earlier versions are untouched.
+    expect((await stored(w.id)).slice(0, 2)).toEqual(before)
+  })
+
+  it('A → B → B: refuses a version exactly like the latest, said plainly, nothing stored', async () => {
+    const w = await world()
+    const b = V1.slice(0, 2)
+    made(await w.next(w.owner, 1, b))
+    expect(await w.next(w.owner, 2, [...b].reverse())).toEqual({
+      ok: false, reason: 'unchanged', version: 2, problems: [expect.stringContaining('Nothing in the contract has changed from version 2')],
+    })
     expect(await stored(w.id)).toHaveLength(2)
+    // A → B → A → A: once v3 is like v1, a v4 like it is refused as unchanged from v3.
+    made(await w.next(w.owner, 2, V1))
+    expect(await w.next(w.owner, 3, V1)).toMatchObject({ ok: false, reason: 'unchanged', version: 3 })
+    expect(await stored(w.id)).toHaveLength(3)
   })
 
   it('refuses unsound properties in Orbit’s words, and objects and references as in version 1', async () => {

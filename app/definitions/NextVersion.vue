@@ -16,7 +16,7 @@ import { versionPath } from './library'
 import ModelBuilder from './ModelBuilder.vue'
 import { createVersionEditor } from './versionEditor'
 
-const props = defineProps<{ workspaceId: string; definitionId: string; base: DefinitionVersionView; versions: readonly DefinitionVersionView[] }>()
+const props = defineProps<{ workspaceId: string; definitionId: string; base: DefinitionVersionView }>()
 const emit = defineEmits<{
   /** The server made the version: here it is, with every version. */
   saved: [DefinitionDetail]
@@ -30,7 +30,6 @@ const emit = defineEmits<{
 
 const editor = createVersionEditor({
   base: props.base,
-  versions: () => props.versions,
   publish: (request) => $fetch(`/api/workspaces/${props.workspaceId}/definitions/${props.definitionId}/versions`, { method: 'POST', body: request }),
 })
 const { base, draft, nextNumber, saving, saved, stale, changes, reordered, shown } = editor

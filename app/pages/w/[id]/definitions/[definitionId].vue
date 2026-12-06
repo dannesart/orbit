@@ -113,7 +113,6 @@ async function retry() {
         :workspace-id="ws.id"
         :definition-id="definition.id"
         :base="latest"
-        :versions="versions"
         @saved="onSaved"
         @close="drafting = false"
         @stale="refresh()"
