@@ -1,7 +1,10 @@
 import {
   type WorkflowDraftContent, type WorkflowGraph, parseDraftContent, parseWorkflowDescription, parseWorkflowName, sameDraft, staleDraftWords,
 } from '#shared/features/workflows'
+import { authoredProblems } from '#shared/features/exampleData'
+import { exampleDefinitions } from '#shared/features/workflowGraph'
 import { SQL_MAY, type Standing, mayCreateWorkflows, mayEditWorkflowDraft } from './authority'
+import { workspaceVersions } from './definitions'
 import type { Db, Queryable } from './db'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
@@ -146,6 +149,10 @@ export async function saveWorkflowDraft(
     if (!mayEditWorkflowDraft(actor, current.createdBy)) return { ok: false, reason: 'forbidden' }
     if (basedOn > current.revision) return { ok: false, reason: 'invalid_base', problems: [`This draft has no revision ${basedOn} to start from.`] }
     if (basedOn < current.revision) return { ok: false, reason: 'stale', latest: current.revision, problems: [staleDraftWords(basedOn, current.revision)] }
+    // Example data names this workspace's own Definition versions, exactly, and what's authored fits them
+    // (unfinished is fine; something the contract doesn't have isn't). Another workspace's is never found.
+    const examples = await exampleProblems(tx, workspaceId, graph)
+    if (examples.length) return { ok: false, reason: 'invalid_workflow', problems: examples }
     if (sameDraft(current, content.value)) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
 
     const [saved] = await tx<{ revision: number }[]>`
@@ -161,6 +168,27 @@ export async function saveWorkflowDraft(
     if (!saved) return { ok: false, reason: 'forbidden' }
     return { ok: true, changed: true, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
   })
+}
+
+/**
+ * What can't be kept about a graph's Example data in this workspace: a Definition version that isn't
+ * this workspace's (or doesn't exist: the two are never told apart), or values authored for
+ * properties the version doesn't have, or of the wrong kind. Whether the information is complete and
+ * valid is its readiness, never a reason to refuse a draft.
+ */
+async function exampleProblems(db: Queryable, workspaceId: string, graph: WorkflowGraph): Promise<string[]> {
+  const refs = exampleDefinitions(graph)
+  if (!refs.length) return []
+  const { resolve } = await workspaceVersions(db, workspaceId, refs)
+  const problems: string[] = []
+  graph.steps.forEach((step, i) => {
+    if (step.kind !== 'example' || !step.example) return
+    const where = `Step ${i + 1}`
+    const version = resolve(step.example.definition)
+    if (!version) return problems.push(`${where}: its example’s Definition version isn’t one of this workspace’s.`)
+    problems.push(...authoredProblems(version.fields, step.example.values, resolve).map((p) => `${where}: ${p}`))
+  })
+  return [...new Set(problems)]
 }
 
 /** The asking person's standing here (not locked), or null when they don't belong. */

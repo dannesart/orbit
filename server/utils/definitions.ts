@@ -210,8 +210,17 @@ const refKey = (ref: DefinitionRef) => `${ref.id}@${ref.version}`
  * a model) can reach an answer.
  */
 async function workspaceResolver(db: Queryable, workspaceId: string, fields: readonly Field[]): Promise<{ resolve: Resolve; label: (ref: DefinitionRef) => string }> {
+  return workspaceVersions(db, workspaceId, referencesIn(fields))
+}
+
+/**
+ * These exact versions, and everything they reference at any distance, from this workspace's own
+ * versions only (as workspaceResolver): another workspace's can't be told apart from one that doesn't
+ * exist. For whatever else names Definition versions: a Workflow's Example data, for one.
+ */
+export async function workspaceVersions(db: Queryable, workspaceId: string, refs: readonly DefinitionRef[]): Promise<{ resolve: Resolve; label: (ref: DefinitionRef) => string }> {
   const known = new Map<string, DefinitionVersion>()
-  let pending = referencesIn(fields)
+  let pending = [...refs]
   // References only ever point at earlier, stored versions, so this ends; bounded all the same.
   for (let step = 0; pending.length && step <= MAX_OBJECT_LEVELS + 1; step++) {
     const asked = [...new Map(pending.filter((r) => isOrbitId(r.id) && !known.has(refKey(r))).map((r) => [refKey(r), r])).values()]

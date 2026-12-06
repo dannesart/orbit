@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
+import { createDefinition } from '../server/utils/definitions'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { startFakeSupabase } from './fake-supabase'
@@ -181,6 +182,23 @@ describe('saving a draft', () => {
     expect((await (await library(w.ws, w.other)).json()).workflows[0].steps).toBe(2)
     expect(await failure(await save(w.ws, workflow.id, w.other, draft({ basedOn: 2, graph: { steps: graph.steps, connections: [] } })))).toEqual({ http: 403, reason: 'forbidden' })
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.graph).toEqual(graph)
+  })
+
+  it('keeps Example data for this workspace’s own Definition across sessions, and refuses another workspace’s (422)', async () => {
+    const w = await world()
+    const elsewhere = await world()
+    const ours = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'name', type: 'string' }, { name: 'age', type: 'number', optional: true }])
+    const theirs = await createDefinition(db, elsewhere.owner.id, elsewhere.ws, 'Secret', [{ name: 'x', type: 'string' }])
+    if (!ours.ok || !theirs.ok) throw new Error('not made')
+    const workflow = await made(w, w.member)
+    const step = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9c01'
+    const graph = (definition: unknown, values: unknown) => ({ steps: [{ id: step, kind: 'example', position: { x: 0, y: 0 }, example: { definition, values } }], connections: [] })
+    const example = graph({ id: ours.definition.id, version: 1 }, { age: '12a' }) // incomplete and not yet valid: kept as authored
+    expect((await save(w.ws, workflow.id, w.member, draft({ graph: example }))).status).toBe(200)
+    expect((await (await read(w.ws, workflow.id, w.other)).json()).draft.graph).toEqual(example)
+    expect(await failure(await save(w.ws, workflow.id, w.member, draft({ basedOn: 2, graph: graph({ id: theirs.definition.id, version: 1 }, {}) }))))
+      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1: its example’s Definition version isn’t one of this workspace’s.'] })
+    expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.revision).toBe(2)
   })
 
   it('is for its maker, the owner and stewards (403 for another member); 404 for anyone outside', async () => {
