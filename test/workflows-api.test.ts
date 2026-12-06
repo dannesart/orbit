@@ -153,7 +153,7 @@ describe('saving a draft', () => {
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft).toMatchObject({ revision: 2, name: 'Theirs' })
   })
 
-  it('takes exactly its revision, name, description and graph; refuses steps and anything else', async () => {
+  it('takes exactly its revision, name, description and graph; refuses a graph that isn’t Orbit’s model', async () => {
     const w = await world()
     const workflow = await made(w, w.owner)
     expect(await failure(await save(w.ws, workflow.id, w.owner, { ...draft(), revision: 5 }))).toMatchObject({ http: 422, reason: 'unexpected_property' })
@@ -161,8 +161,26 @@ describe('saving a draft', () => {
     expect(await failure(await save(w.ws, workflow.id, w.owner, draft({ basedOn: 9 })))).toMatchObject({ http: 422, reason: 'invalid_base' })
     expect(await failure(await save(w.ws, workflow.id, w.owner, { basedOn: 1, name: 'No graph', description: '' }))).toMatchObject({ http: 422, reason: 'invalid_workflow' })
     expect(await failure(await save(w.ws, workflow.id, w.owner, draft({ graph: { steps: [{ id: 'a' }], connections: [] } }))))
-      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Steps can’t be added to a Workflow yet.'] })
+      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
     expect((await (await read(w.ws, workflow.id, w.owner)).json()).draft.revision).toBe(1)
+  })
+
+  it('keeps a graph across sessions exactly as saved, and refuses a graph change from someone who may only look', async () => {
+    const w = await world()
+    const workflow = await made(w, w.member)
+    const graph = {
+      steps: [
+        { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', kind: 'example', position: { x: 0, y: 0 } },
+        { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a02', kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 288, y: 0 } },
+      ],
+      connections: [{ source: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', target: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a02' }],
+    }
+    const res = await save(w.ws, workflow.id, w.member, draft({ graph }))
+    expect(res.status).toBe(200)
+    expect((await (await read(w.ws, workflow.id, w.other)).json()).draft).toMatchObject({ revision: 2, graph })
+    expect((await (await library(w.ws, w.other)).json()).workflows[0].steps).toBe(2)
+    expect(await failure(await save(w.ws, workflow.id, w.other, draft({ basedOn: 2, graph: { steps: graph.steps, connections: [] } })))).toEqual({ http: 403, reason: 'forbidden' })
+    expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.graph).toEqual(graph)
   })
 
   it('is for its maker, the owner and stewards (403 for another member); 404 for anyone outside', async () => {
