@@ -9,7 +9,7 @@ import { createDefinitionEditor } from '../app/definitions/editor'
 import { createLeaveGuard, hasUnsavedWork, leaveDecision } from '../app/definitions/leaving'
 import { setSignOutCheck, signOutWith } from '../app/utils/signOut'
 
-const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }] }
+const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
 
 describe('unsaved work', () => {
   const blank = blankDraft()

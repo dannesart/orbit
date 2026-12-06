@@ -1,8 +1,8 @@
 // A Definition being written, before it becomes a version: the Definitions Library's only model of
 // what someone is editing. Ported from the approved Orbit Studio experiment (d166c65,
-// app/dev/definitions/model.ts), keeping its operations and checks exactly; what this slice doesn't
-// offer yet (next versions, what changed, example data, appearance) stays in the experiment for the
-// slices that bring it.
+// app/dev/definitions/model.ts), keeping its operations and checks exactly: a first version's draft,
+// and a next version's (draftFrom) with what changes from the version it started from (changesFrom).
+// What isn't offered yet (example data, appearance) stays in the experiment for the slices that bring it.
 //
 // What is Orbit's (shared/features/definitions.ts): a Definition version is an exact identity
 // (id + version), immutable once made, with text, number or yes/no properties, local objects and
@@ -15,7 +15,7 @@
 //     Library doesn't offer to create them yet.
 import {
   type DefinitionRef, type Field, type PropertyPath, type PropertyType, type Resolve,
-  checkFields, refOf,
+  checkFields, propertyPathWords, refOf, sameDefinition,
 } from '#shared/features/definitions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
 
@@ -36,13 +36,31 @@ export interface DraftField {
   readonly definition?: DefinitionRef
 }
 
-/** What someone is editing: the properties of a first version. */
+/** What someone is editing: the properties of a first version, or of a next one (draftFrom). */
 export interface Draft {
   readonly fields: readonly DraftField[]
   readonly nextKey: number
 }
 
 export const blankDraft = (): Draft => ({ fields: [{ key: 0, name: '', type: 'string', optional: false }], nextKey: 1 })
+
+/**
+ * A draft that starts as an exact copy of a version: every property, at every level, with its own
+ * key (numbered depth-first, so the same version always gives the same keys: changesFrom relies on
+ * it). A local object's properties stay inside it; a reference stays a reference to exactly the
+ * version it names. Nothing is flattened, copied in or dropped.
+ */
+export function draftFrom(version: { readonly fields: readonly Field[] }): Draft {
+  let next = 0
+  const from = (fields: readonly Field[]): DraftField[] => fields.map((f): DraftField => {
+    const base = { key: next++, name: f.name, optional: f.optional === true }
+    if (f.type === 'object') return { ...base, type: 'object', fields: from(f.fields) }
+    if (f.type === 'reference') return { ...base, type: 'reference', definition: refOf(f.definition) }
+    return { ...base, type: f.type }
+  })
+  const fields = from(version.fields)
+  return { fields, nextKey: next }
+}
 
 /** A draft property and where it is: the object holding it (null: the top level), its index there, and its path of names. */
 export interface Located {
@@ -183,6 +201,73 @@ export function nameNotes(name: string, others: readonly string[], workspaceName
 }
 
 export const typeWords: Record<PropertyType, string> = { string: 'Text', number: 'Number', boolean: 'Yes or no', object: 'Object', reference: 'Definition' }
+
+// --- What changed ---
+
+/**
+ * One change from the version a draft started from, located by path (names, outermost first).
+ * `path` is where the property is now; `from` is where it was, when that's what changed.
+ */
+export type Change =
+  | { readonly kind: 'added'; readonly path: PropertyPath; readonly type: PropertyType }
+  | { readonly kind: 'removed'; readonly path: PropertyPath }
+  | { readonly kind: 'renamed'; readonly from: PropertyPath; readonly path: PropertyPath }
+  | { readonly kind: 'moved'; readonly from: PropertyPath; readonly path: PropertyPath }
+  | { readonly kind: 'retyped'; readonly path: PropertyPath; readonly from: PropertyType; readonly to: PropertyType }
+  | { readonly kind: 'requirement'; readonly path: PropertyPath; readonly optional: boolean }
+  | { readonly kind: 'repointed'; readonly path: PropertyPath; readonly from: DefinitionRef; readonly to: DefinitionRef }
+
+/**
+ * How a draft differs from the version it started from, property by property, at every level. Rows
+ * are followed by key (draftFrom numbers the version's properties the same way every time), so a
+ * renamed or moved property is told apart from one removed and another added. Inside something
+ * added or removed, nothing more is listed: "Adds contact" says it all. Order within a level isn't
+ * a change: it's for people.
+ */
+export function changesFrom(base: { readonly fields: readonly Field[] }, draft: Draft): Change[] {
+  const before = new Map(locate(draftFrom(base).fields).map((l) => [l.field.key, l]))
+  const now = new Map(locate(draft.fields).map((l) => [l.field.key, l]))
+  const changes: Change[] = []
+  for (const [key, was] of before) {
+    const is = now.get(key)
+    if (!is) {
+      if (was.parent === null || now.has(was.parent)) changes.push({ kind: 'removed', path: was.path })
+      continue
+    }
+    const named = is.field.name.trim() ? is.path : [...is.path.slice(0, -1), was.field.name]
+    if (is.field.name.trim() && is.field.name !== was.field.name) changes.push({ kind: 'renamed', from: was.path, path: named })
+    if (is.parent !== was.parent) changes.push({ kind: 'moved', from: was.path, path: named })
+    if (is.field.type !== was.field.type) changes.push({ kind: 'retyped', path: named, from: was.field.type, to: is.field.type })
+    if (is.field.optional !== was.field.optional) changes.push({ kind: 'requirement', path: named, optional: is.field.optional })
+    if (is.field.type === 'reference' && was.field.type === 'reference' && !sameDefinition(is.field.definition!, was.field.definition!)) {
+      changes.push({ kind: 'repointed', path: named, from: was.field.definition!, to: is.field.definition! })
+    }
+  }
+  for (const [key, is] of now) {
+    if (before.has(key)) continue
+    if (is.parent === null || before.has(is.parent)) changes.push({ kind: 'added', path: is.path, type: is.field.type })
+  }
+  return changes
+}
+
+/** Whether the draft has the same top-level properties as the version, only in another order. */
+export function onlyReordered(base: { readonly fields: readonly Field[] }, draft: Draft): boolean {
+  const names = (list: readonly { name: string }[]) => JSON.stringify(list.map((f) => f.name))
+  return !changesFrom(base, draft).length && names(base.fields) !== names(draft.fields)
+}
+
+export function changeWords(change: Change, label: (ref: DefinitionRef) => string = (r) => `${r.id} · v${r.version}`): string {
+  const at = (path: PropertyPath) => (path.at(-1) ? propertyPathWords(path) : [...path.slice(0, -1), 'an unnamed property'].join(' › '))
+  switch (change.kind) {
+    case 'added': return `Adds ${at(change.path)} (${typeWords[change.type].toLowerCase()})`
+    case 'removed': return `Removes ${at(change.path)}`
+    case 'renamed': return `Renames ${at(change.from)} to ${change.path.at(-1)}`
+    case 'moved': return `Moves ${at(change.from)} ${change.path.length > 1 ? `into ${propertyPathWords(change.path.slice(0, -1))}` : 'to the top level'}`
+    case 'retyped': return `Changes ${at(change.path)} from ${typeWords[change.from].toLowerCase()} to ${typeWords[change.to].toLowerCase()}`
+    case 'requirement': return `Makes ${at(change.path)} ${change.optional ? 'optional' : 'required'}`
+    case 'repointed': return `Changes ${at(change.path)} from ${label(change.from)} to ${label(change.to)}`
+  }
+}
 
 /**
  * Whether a row is shown while searching the model by property name (ignoring case): its own name

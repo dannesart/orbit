@@ -6,6 +6,13 @@ import type { DefinitionLibrary } from '~~/server/utils/definitions'
 export const libraryPath = (workspaceId: string) => `/w/${workspaceId}/definitions`
 export const newDefinitionPath = (workspaceId: string) => `/w/${workspaceId}/definitions/new`
 export const definitionPath = (workspaceId: string, definitionId: string) => `/w/${workspaceId}/definitions/${definitionId}`
+/** One published version of a Definition, on its own page (the latest has no `?version`). */
+export const versionPath = (workspaceId: string, definitionId: string, version: number) => `${definitionPath(workspaceId, definitionId)}?version=${version}`
+/** The version asked for in the address (?version=2), or null: none asked for, or not a version number. */
+export function askedVersion(query: unknown): number | null {
+  const text = Array.isArray(query) ? query[0] : query
+  return typeof text === 'string' && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null
+}
 /** The key the Library's list is fetched (and refreshed) under. */
 export const libraryKey = (workspaceId: string) => `definitions:${workspaceId}`
 

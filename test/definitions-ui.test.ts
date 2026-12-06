@@ -8,7 +8,7 @@ import { createDefinitionEditor } from '../app/definitions/editor'
 import { definitionPath, libraryPath, libraryState, newDefinitionPath, propertyCount } from '../app/definitions/library'
 
 const LIBRARY = { definitions: [{ id: 'd1', name: 'Person', version: 1, properties: 2, createdAt: '2026-12-02T10:00:00.000Z' }], mayCreate: true }
-const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }] }
+const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
 
 describe('the Library’s states', () => {
   it('is loading, failed, empty or listed: an empty list only ever as the server’s answer', () => {
