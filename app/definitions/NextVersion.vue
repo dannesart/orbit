@@ -32,9 +32,9 @@ const editor = createVersionEditor({
   base: props.base,
   publish: (request) => $fetch(`/api/workspaces/${props.workspaceId}/definitions/${props.definitionId}/versions`, { method: 'POST', body: request }),
 })
-const { base, draft, nextNumber, saving, saved, stale, changes, reordered, shown } = editor
+const { base, draft, nextNumber, saving, stale, changes, reordered, unchanged, shown, ready } = editor
 
-const guard = createLeaveGuard(() => ({ dirty: editor.dirty.value, saving: saving.value, saved: !!saved.value }))
+const guard = createLeaveGuard(() => ({ dirty: editor.dirty.value, saving: saving.value, saved: !!editor.saved.value }))
 const { asking, held } = guard
 onBeforeRouteLeave(guard.beforeLeave)
 // Another version or another Definition is this same page: leaving the draft all the same.
@@ -84,13 +84,14 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
 
     <section class="mt-6 rounded-2xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200/70" aria-labelledby="changes-title" data-version-changes>
       <h3 id="changes-title" class="font-semibold text-slate-900">What changes from version {{ base.version }}</h3>
-      <p v-if="!changes.length" class="mt-1 text-slate-500" data-no-changes>
-        {{ reordered ? 'Only the order has changed. Order is for people: it doesn’t change the contract.' : 'Nothing yet.' }}
+      <p v-if="unchanged" class="mt-1 text-slate-500" data-no-changes>
+        <template v-if="reordered">Only the order has changed. Order is for people: it doesn’t change the contract, so there’s nothing to publish yet.</template>
+        <template v-else>Nothing yet, so there’s nothing to publish. Add, remove or rename a property, change its type, or whether it’s required, to make version {{ nextNumber }}.</template>
       </p>
       <ul v-else class="mt-1 list-disc pl-5 text-slate-700">
         <li v-for="(c, i) in changes" :key="i" data-change>{{ changeWords(c) }}</li>
       </ul>
-      <p v-if="changes.length" class="mt-2 text-xs text-slate-500">
+      <p v-if="!unchanged" class="mt-2 text-xs text-slate-500">
         Whatever uses version {{ base.version }} keeps using it: nothing moves to version {{ nextNumber }} by itself.
       </p>
     </section>
@@ -102,7 +103,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
       <button type="button" class="link mt-2" data-start-over @click="startOver">Start a new draft from version {{ stale }}</button>
     </div>
 
-    <div v-else-if="shown.length" id="save-problems" tabindex="-1" class="mt-6 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" role="alert" data-save-problems>
+    <div v-else-if="shown.length" id="save-problems" tabindex="-1" class="mt-6 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" aria-live="polite" data-save-problems>
       <p class="font-medium">Before it can be saved</p>
       <ul class="mt-1 list-disc pl-5">
         <li v-for="p in shown" :key="p">{{ p }}</li>
@@ -112,7 +113,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
     <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
       <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
       <button type="button" class="link text-sm" data-discard-draft @click="discard">Discard draft</button>
-      <button type="submit" class="btn-primary" :disabled="saving || !!saved || stale !== null" data-save-version>
+      <button type="submit" class="btn-primary" :disabled="!ready" data-save-version>
         <Spinner v-if="saving" />
         {{ saving ? 'Saving…' : `Save as version ${nextNumber}` }}
       </button>

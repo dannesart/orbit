@@ -3,15 +3,18 @@
 // nothing is published until the server says it made the version. What changes from the version it
 // started from is listed as it's made (changesFrom); order alone isn't a change.
 //
+// Save is ready only for a sound draft whose contract differs from the version it started from (the
+// server's own comparison, unchangedFrom), not known to be stale, and not already saving. Unchanged
+// isn't an error: there's simply nothing to publish yet, which the change summary says. Exactly like
+// an earlier version is fine: it's a new version of its own.
+//
 // The server decides (server/utils/definitions.ts, createDefinitionVersion), and its answer is shown
 // as it is. Refused for any reason, the draft stays exactly as written:
-//   - exactly like the version it started from (the latest): nothing to make, said before asking and
-//     by the server. Exactly like an earlier version is fine: it's a new version of its own;
 //   - another version published meanwhile (stale): this draft can't be saved from its version, and
 //     is never moved onto the newer one. The person decides: start again from the latest, or leave.
 import { computed, ref } from 'vue'
 import type { Field } from '#shared/features/definitions'
-import { unchangedFrom, unchangedWords } from '#shared/features/definitionVersions'
+import { unchangedFrom } from '#shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '~~/server/utils/definitions'
 import { type Draft, changesFrom, draftFrom, draftProblems, fieldsOf, onlyReordered } from './draft'
 import { statusOf } from './library'
@@ -55,8 +58,6 @@ export function createVersionEditor(options: VersionEditorOptions) {
   const base: DefinitionVersionView = JSON.parse(JSON.stringify(options.base))
   const draft = ref<Draft>(draftFrom(base))
   const saving = ref(false)
-  /** Shown once Save has been pressed: until then, an unfinished draft isn't a problem. */
-  const attempted = ref(false)
   /** The server's refusal, as it said it; cleared by any change. */
   const refused = ref<string[]>([])
   /** The newer version the server has, once it refused this draft as stale; it stays so. */
@@ -70,17 +71,18 @@ export function createVersionEditor(options: VersionEditorOptions) {
   /** Something to lose: any change to the contract. Order alone isn't one. */
   const dirty = computed(() => changes.value.length > 0)
 
+  /** Orbit's own checks of the contract: what makes the draft unsound, in the approved words. */
+  const problems = computed(() => draftProblems(draft.value))
   /**
-   * Orbit's checks of the contract, then whether it's exactly the version it started from. (If a
-   * newer one has been published since, the server refuses the draft as stale before comparing.)
+   * Exactly the version it started from, in any order (the server's own comparison): a natural
+   * state, not a problem. There's simply nothing to publish yet. (If a newer version has been
+   * published since, the server refuses the draft as stale before comparing.)
    */
-  const problems = computed(() => {
-    const unsound = draftProblems(draft.value)
-    if (unsound.length) return unsound
-    return unchangedFrom(base, fieldsOf(draft.value)) ? [unchangedWords(base.version)] : []
-  })
-  /** What to show as in the way: Orbit's checks after a first Save, then whatever the server said. */
-  const shown = computed(() => (attempted.value ? [...new Set([...problems.value, ...refused.value])] : refused.value))
+  const unchanged = computed(() => unchangedFrom(base, fieldsOf(draft.value)))
+  /** What's in the way, shown as it arises: Orbit's checks, then whatever the server said. */
+  const shown = computed(() => [...new Set([...problems.value, ...refused.value])])
+  /** Whether Save can publish now: sound, different from its version, not known to be stale, not saving or saved. */
+  const ready = computed(() => !problems.value.length && !unchanged.value && stale.value === null && !saving.value && !saved.value)
 
   const request = (): NextVersionRequest => ({ basedOn: base.version, fields: fieldsOf(draft.value) })
   function setDraft(next: Draft) {
@@ -90,10 +92,8 @@ export function createVersionEditor(options: VersionEditorOptions) {
 
   /** Saves it as the next version, once: the Definition with it, or null (with why, in `shown` or `stale`). */
   async function submit(): Promise<DefinitionDetail | null> {
-    if (saving.value || saved.value || stale.value !== null) return null
-    attempted.value = true
+    if (!ready.value) return null // once, never stale, and only something worth publishing
     refused.value = []
-    if (problems.value.length) return null
     saving.value = true
     try {
       const made = await options.publish(request())
@@ -108,6 +108,6 @@ export function createVersionEditor(options: VersionEditorOptions) {
     }
   }
 
-  return { base, draft, nextNumber, saving, saved, stale, dirty, changes, reordered, problems, shown, request, setDraft, submit }
+  return { base, draft, nextNumber, saving, saved, stale, dirty, changes, reordered, unchanged, problems, shown, ready, request, setDraft, submit }
 }
 export type VersionEditor = ReturnType<typeof createVersionEditor>

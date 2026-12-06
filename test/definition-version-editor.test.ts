@@ -91,13 +91,14 @@ describe('Saving the next version', () => {
     expect(editor.nextNumber.value).toBe(2)
   })
 
-  it('says there’s nothing to make for an unchanged or reordered draft, without asking the server', async () => {
+  it('treats an unchanged or reordered draft as nothing to publish yet: not ready, no error, no request', async () => {
     const { editor, requests } = editorWith()
+    expect([editor.unchanged.value, editor.ready.value, editor.shown.value]).toEqual([true, false, []])
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual([unchangedWords(1)])
     editor.setDraft(moveField(editor.draft.value, 2, 0))
+    expect([editor.unchanged.value, editor.reordered.value, editor.ready.value, editor.shown.value]).toEqual([true, true, false, []])
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual([unchangedWords(1)])
+    expect(editor.shown.value).toEqual([])
     expect(requests).toEqual([])
   })
 
@@ -111,22 +112,65 @@ describe('Saving the next version', () => {
     expect(requests).toEqual([{ basedOn: 2, fields: V1.fields }])
   })
 
-  it('A → B → B: a draft from version 2 exactly like version 2 is refused before asking', async () => {
+  it('A → B → B: a draft from version 2 exactly like version 2 is never sent', async () => {
     const v2: DefinitionVersionView = { ...V1, version: 2, fields: V1.fields.slice(0, 2) }
     const { editor, requests } = editorWith(undefined, [V1, v2])
     editor.setDraft(moveField(editor.draft.value, 1, 0)) // only reordered
+    expect([editor.unchanged.value, editor.ready.value]).toEqual([true, false])
     expect(await editor.submit()).toBeNull()
-    expect(editor.shown.value).toEqual([unchangedWords(2)])
+    expect(editor.shown.value).toEqual([])
     expect(requests).toEqual([])
   })
 
-  it('shows Orbit’s own problems after Save, never before', async () => {
+  it('shows Orbit’s own problems as they arise, and isn’t ready while there are any', async () => {
     const { editor, requests } = editorWith()
     editor.setDraft(addField(editor.draft.value))
-    expect(editor.shown.value).toEqual([])
-    await editor.submit()
     expect(editor.shown.value).toEqual(['Every property needs a name.'])
+    expect([editor.unchanged.value, editor.ready.value]).toEqual([false, false])
+    expect(await editor.submit()).toBeNull()
+    editor.setDraft(updateField(editor.draft.value, 3, { name: 'phone' }))
+    expect([editor.shown.value, editor.ready.value]).toEqual([[], true])
     expect(requests).toEqual([])
+  })
+
+  it('is ready only with a sound change to the contract, and stops being ready when it’s reverted', () => {
+    const { editor } = editorWith()
+    const untouched = editor.draft.value
+    expect(editor.ready.value).toBe(false)
+    for (const change of [
+      addField(untouched, 'string', { name: 'phone' }), removeField(untouched, 1), updateField(untouched, 0, { name: 'email address' }),
+      updateField(untouched, 2, { type: 'string' }), updateField(untouched, 0, { optional: true }), updateField(untouched, 1, { optional: false }),
+    ]) {
+      editor.setDraft(change)
+      expect(editor.ready.value, JSON.stringify(fieldsOf(change))).toBe(true)
+      editor.setDraft(untouched)
+      expect(editor.ready.value).toBe(false)
+    }
+    // Renamed and renamed back: nothing to publish.
+    editor.setDraft(updateField(updateField(untouched, 0, { name: 'mail' }), 0, { name: 'email' }))
+    expect(editor.ready.value).toBe(false)
+    // Removed and added again exactly as it was: listed row by row, but the contract (Orbit’s comparison) is the same.
+    const readded = addField(removeField(untouched, 1), 'number', { name: 'age' })
+    editor.setDraft(updateField(readded, readded.nextKey - 1, { optional: true }))
+    expect(editor.changes.value.length).toBeGreaterThan(0)
+    expect([editor.unchanged.value, editor.ready.value]).toEqual([true, false])
+  })
+
+  it('isn’t ready while saving, once saved, or once known to be stale', async () => {
+    const answer = deferred<DefinitionDetail>()
+    const { editor } = editorWith(() => answer.promise)
+    editor.setDraft(removeField(editor.draft.value, 1))
+    expect(editor.ready.value).toBe(true)
+    const saving = editor.submit()
+    expect(editor.ready.value).toBe(false)
+    answer.resolve(detail(V1.fields, V1.fields.filter((f) => f.name !== 'age')))
+    await saving
+    expect(editor.ready.value).toBe(false)
+
+    const stale = editorWith(async () => { throw refusal(409, { reason: 'stale', latest: 2, problems: ['…'] }) }).editor
+    stale.setDraft(removeField(stale.draft.value, 1))
+    await stale.submit()
+    expect([stale.stale.value, stale.ready.value]).toEqual([2, false])
   })
 
   it('saves once, however often Save is pressed', async () => {
@@ -271,6 +315,10 @@ describe('The Definition’s page', () => {
     for (const wiring of ['onBeforeRouteLeave(guard.beforeLeave)', 'onBeforeRouteUpdate(', "addEventListener('beforeunload'", "removeEventListener('beforeunload'", 'setSignOutCheck(guard.beforeLeave)', 'stopAskingAtSignOut()']) {
       expect(draft, wiring).toContain(wiring)
     }
+    // Save follows readiness; an unchanged draft is said in the change summary, never as a problem.
+    expect(draft).toMatch(/<button type="submit"[^>]*:disabled="!ready"/)
+    expect(draft).toContain('<p v-if="unchanged"')
+    expect(draft).not.toContain('unchangedWords')
     const page = source('app/pages/w/[id]/definitions/[definitionId].vue')
     expect(page).toMatch(/<NextVersion\s+v-if="drafting"\s+:key="draftKey"/) // a new draft is a new component, with a new guard
     expect(page).toContain(':base="latest"') // always from the latest
