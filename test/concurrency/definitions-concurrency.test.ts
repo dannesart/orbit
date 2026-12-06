@@ -192,3 +192,48 @@ describe('publishing a next version, as Orbit does, at once', () => {
     expect((await d.versions()).map((v) => v.version)).toEqual([1])
   })
 })
+
+describe('composed versions, at once', () => {
+  const ADDRESS = [{ name: 'street', type: 'string' }, { name: 'city', type: 'string' }]
+  const referencesOf = async (id: string) => (await pg.admin<{ version: number; to: string; toVersion: number }[]>`
+    SELECT version, referenced_definition_id AS to, referenced_version AS "toVersion" FROM orbit.definition_version_references
+    WHERE definition_id = ${id} ORDER BY version`).map((r) => [r.version, r.to, r.toVersion])
+
+  it('a consumer published while its referenced Definition gets a newer version: both commit, the consumer keeps its exact version', async () => {
+    const w = await world()
+    const address = await createDefinition(pg.admin, w.O.id, w.ws, 'Address', ADDRESS)
+    if (!address.ok) throw new Error('not made')
+    await hold('users', w.S.id) // pauses the steward's Person at its insert, after its references resolved
+
+    const person = createDefinition(C.sql, w.S.id, w.ws, 'Person', [{ name: 'home', type: 'reference', definition: { id: address.definition.id, version: 1 } }])
+    await pg.waitsFor(C, X)
+    // Meanwhile, Address v2 is published and committed.
+    expect((await createDefinitionVersion(C2.sql, w.O.id, w.ws, address.definition.id, 1, [...ADDRESS, { name: 'postcode', type: 'string' }])).ok).toBe(true)
+    await release()
+
+    const made = await person
+    if (!made.ok) throw new Error(JSON.stringify(made))
+    expect(made.definition.versions[0]!.fields[0]).toEqual({ name: 'home', type: 'reference', definition: { id: address.definition.id, version: 1 } })
+    expect(await referencesOf(made.definition.id)).toEqual([[1, address.definition.id, 1]])
+  })
+
+  it('two composed drafts from the same version: one publishes version 2 with its references, the other is stale and leaves none', async () => {
+    const w = await world()
+    const address = await createDefinition(pg.admin, w.O.id, w.ws, 'Address', ADDRESS)
+    const phone = await createDefinition(pg.admin, w.O.id, w.ws, 'Phone', [{ name: 'number', type: 'string' }])
+    const person = await createDefinition(pg.admin, w.O.id, w.ws, 'Person', [{ name: 'email', type: 'string' }])
+    if (!address.ok || !phone.ok || !person.ok) throw new Error('not made')
+    const id = person.definition.id
+    await hold('users', w.S.id)
+
+    const first = createDefinitionVersion(C.sql, w.S.id, w.ws, id, 1, [{ name: 'email', type: 'string' }, { name: 'home', type: 'reference', definition: { id: address.definition.id, version: 1 } }])
+    await pg.waitsFor(C, X)
+    const second = createDefinitionVersion(C2.sql, w.O.id, w.ws, id, 1, [{ name: 'email', type: 'string' }, { name: 'mobile', type: 'reference', definition: { id: phone.definition.id, version: 1 } }])
+    await pg.waitsFor(C2, C)
+    await release()
+
+    expect((await first).ok).toBe(true)
+    expect(await second).toMatchObject({ ok: false, reason: 'stale', latest: 2 })
+    expect(await referencesOf(id)).toEqual([[2, address.definition.id, 1]])
+  })
+})

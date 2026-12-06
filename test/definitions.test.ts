@@ -89,13 +89,15 @@ describe('Making a Definition', () => {
       ['P', [{ name: ' a', type: 'string' }], 'invalid_fields', ['Property names can’t start or end with a space.']],
       ['P', [{ name: '', type: 'string' }], 'invalid_fields', ['Every property needs a name.']],
       ['P', [{ name: 'a', type: 'date' }, { type: 'string' }, 'a', { name: 'b', type: 'string', optional: 'yes' }], 'invalid_fields', [
-        'Property 1 needs a type: text, number or yes or no.', 'Property 2 needs a name.', 'Property 3 isn’t a property Orbit understands.', 'Property 4 is either required or optional.',
+        'Property 1 needs a type: text, number, yes or no, an object, or another Definition.', 'Property 2 needs a name.', 'Property 3 isn’t a property Orbit understands.', 'Property 4 is either required or optional.',
       ]],
       ['P', [{ name: 'a', type: 'string', id: 'mine' }], 'invalid_fields', ['Property 1 has something properties don’t have: id.']],
-      ['P', [{ name: 'contact', type: 'object', fields: [] }], 'invalid_fields', ['Property 1 would be an object: only text, number and yes or no properties can be made here.']],
-      ['P', [{ name: 'contact', type: 'object' }], 'invalid_fields', ['Property 1 would be an object: only text, number and yes or no properties can be made here.']],
+      ['P', [{ name: 'contact', type: 'object' }], 'invalid_fields', ['Property 1 is an object, so it needs a list of its own properties.']],
+      ['P', [{ name: 'contact', type: 'object', fields: [{ name: 'x', type: 'date' }] }], 'invalid_fields', ['In contact: property 1 needs a type: text, number, yes or no, an object, or another Definition.']],
+      ['P', [{ name: 'home', type: 'reference', definition: { id: 'not-an-id', version: 1 } }], 'invalid_fields', ['Property 1 must refer to exactly one version of a Definition.']],
+      ['P', [{ name: 'home', type: 'reference', definition: { id: '00000000-0000-4000-8000-000000000000', version: 1, name: 'Address' } }], 'invalid_fields', ['Property 1 must refer to exactly one version of a Definition.']],
       ['P', [{ name: 'a'.repeat(65), type: 'string' }], 'invalid_fields', ['Property 1’s name is longer than 64 characters.']],
-      ['P', Array.from({ length: PROPERTIES_MAX + 1 }, (_, i) => ({ name: `p${i}`, type: 'string' })), 'invalid_fields', [`A Definition has at most ${PROPERTIES_MAX} properties.`]],
+      ['P', Array.from({ length: PROPERTIES_MAX + 1 }, (_, i) => ({ name: `p${i}`, type: 'string' })), 'invalid_fields', [`A Definition has at most ${PROPERTIES_MAX} properties, counting those inside objects.`]],
     ]
     for (const [name, fields, reason, problems] of cases) {
       expect(await createDefinition(sql(), owner.id, ws.id, name, fields), JSON.stringify(name).slice(0, 30)).toEqual({ ok: false, reason, problems })

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-// Making a Definition: its name and its first version's properties (ModelBuilder), then Save. What's
+// Making a Definition: its name and its first version's properties (ModelBuilder: text, number and
+// yes/no properties, local objects, and references to exact versions of this workspace's Definitions,
+// from its catalogue), then Save. What's
 // in the way is Orbit's own check, in the approved words, shown once Save is pressed; the server
 // decides, and nothing is reported as saved unless it said so. Once saved, back to the Library,
 // where it's named and marked. Only the owner and stewards may (the server's `mayCreate`); anyone
 // else is told so, with no form to fill in. Leaving with unsaved work asks first (leaving.ts).
-import type { DefinitionLibrary } from '~~/server/utils/definitions'
+import type { DefinitionCatalogue, DefinitionLibrary } from '~~/server/utils/definitions'
+import { definitionCatalogue } from '~/definitions/catalogue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createDefinitionEditor } from '~/definitions/editor'
 import { createLeaveGuard } from '~/definitions/leaving'
-import { libraryKey, libraryPath, statusOf } from '~/definitions/library'
+import { catalogueKey, libraryKey, libraryPath, statusOf } from '~/definitions/library'
 import ModelBuilder from '~/definitions/ModelBuilder.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
@@ -20,7 +23,14 @@ const { data: library, pending, error, refresh } = useFetch<DefinitionLibrary>((
   key: libraryKey(ws.value.id),
   lazy: true,
 })
-watch(error, (e) => {
+// The workspace's Definitions as building blocks: what may be referenced, and how references resolve.
+const { data: catalogueAnswer, pending: cataloguePending, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, {
+  key: catalogueKey(ws.value.id),
+  lazy: true,
+})
+const catalogue = computed(() => definitionCatalogue(ws.value.id, catalogueAnswer.value))
+watch([error, catalogueError], ([libraryError, blocksError]) => {
+  const e = libraryError ?? blocksError
   if (statusOf(e) === 401) {
     account.value = null
     showError({ statusCode: 401, statusMessage: 'Signed out', fatal: true })
@@ -33,6 +43,7 @@ const editor = createDefinitionEditor({
   create: (request) => $fetch(`/api/workspaces/${ws.value.id}/definitions`, { method: 'POST', body: request }),
   workspaceName: () => ws.value.name,
   existingNames: () => library.value?.definitions.map((d) => d.name) ?? [],
+  context: () => catalogue.value.context,
 })
 const { name, draft, saving, saved, notes, shown } = editor
 
@@ -60,13 +71,14 @@ async function save() {
     if (shown.value.length) nextTick(() => document.getElementById('save-problems')?.focus())
     return
   }
+  clearNuxtData(catalogueKey(ws.value.id)) // a new building block
   await refreshNuxtData(libraryKey(ws.value.id))
   await navigateTo({ path: libraryPath(ws.value.id), query: { created: made.id } })
 }
 const retrying = ref(false)
 async function retry() {
   retrying.value = true
-  await refresh()
+  await Promise.all([refresh(), refreshCatalogue()])
   retrying.value = false
 }
 </script>
@@ -75,12 +87,12 @@ async function retry() {
   <main class="mx-auto max-w-5xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
     <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">‹ Definitions</NuxtLink>
 
-    <div v-if="!library && pending" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
+    <div v-if="(!library && pending) || (!catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
       <Spinner />
       Loading…
     </div>
 
-    <div v-else-if="!library" class="mt-6 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-new-failed>
+    <div v-else-if="!library || !catalogueAnswer" class="mt-6 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-new-failed>
       <p class="font-medium text-slate-900">We couldn’t reach this workspace’s Definitions</p>
       <p class="mt-1 text-sm text-slate-500">Nothing was changed.</p>
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
@@ -111,7 +123,7 @@ async function retry() {
         <p v-for="note in notes" :key="note" class="mt-1.5 text-sm text-slate-500" data-name-note>{{ note }}</p>
       </div>
 
-      <ModelBuilder class="mt-8" :draft="draft" id-prefix="new-definition" @update:draft="editor.setDraft($event)" />
+      <ModelBuilder class="mt-8" :draft="draft" id-prefix="new-definition" :catalogue="catalogue" :workspace-id="ws.id" @update:draft="editor.setDraft($event)" />
 
       <div v-if="shown.length" id="save-problems" tabindex="-1" class="mt-6 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" role="alert" data-save-problems>
         <p class="font-medium">Before it can be saved</p>

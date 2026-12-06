@@ -16,7 +16,7 @@ import { computed, ref } from 'vue'
 import type { Field } from '#shared/features/definitions'
 import { unchangedFrom } from '#shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '~~/server/utils/definitions'
-import { type Draft, changesFrom, draftFrom, draftProblems, fieldsOf, onlyReordered } from './draft'
+import { type Draft, type DraftContext, changesFrom, draftFrom, draftProblems, fieldsOf, onlyReordered } from './draft'
 import { statusOf } from './library'
 
 /** Exactly what the server is sent. */
@@ -29,6 +29,8 @@ export interface VersionEditorOptions {
   /** The published version the draft starts from: the latest, when it's started. */
   base: DefinitionVersionView
   publish: (request: NextVersionRequest) => Promise<DefinitionDetail>
+  /** What the properties are checked against: the workspace, and how its references resolve (catalogue.ts). */
+  context?: () => DraftContext
 }
 
 type ServerData = { data?: { problems?: unknown; latest?: unknown; reason?: unknown }; statusMessage?: string }
@@ -72,7 +74,7 @@ export function createVersionEditor(options: VersionEditorOptions) {
   const dirty = computed(() => changes.value.length > 0)
 
   /** Orbit's own checks of the contract: what makes the draft unsound, in the approved words. */
-  const problems = computed(() => draftProblems(draft.value))
+  const problems = computed(() => draftProblems(draft.value, options.context?.()))
   /**
    * Exactly the version it started from, in any order (the server's own comparison): a natural
    * state, not a problem. There's simply nothing to publish yet. (If a newer version has been

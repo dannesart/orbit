@@ -109,7 +109,7 @@ describe('making a Definition', () => {
       [{ name: 'Person', fields: [{ name: 'a', type: 'date' }] }, 'invalid_fields', expect.any(String) as unknown as string],
       [{ name: 'Person', fields: [{ name: 'a', type: 'string', optional: 'yes' }] }, 'invalid_fields', expect.any(String) as unknown as string],
       [{ name: 'Person', fields: [{ name: 'a', type: 'string', id: 'x' }] }, 'invalid_fields', expect.any(String) as unknown as string],
-      [{ name: 'Person', fields: [{ name: 'home', type: 'object', fields: [{ name: 'city', type: 'string' }] }] }, 'invalid_fields', 'Property 1 would be an object: only text, number and yes or no properties can be made here.'],
+      [{ name: 'Person', fields: [{ name: 'home', type: 'object', fields: [{ name: 'city', type: 'number' }, { name: 'city', type: 'string' }] }] }, 'invalid_fields', 'In home: Two properties are called “city”.'],
     ]
     for (const [body, reason, first] of cases) {
       const res = await create(w.ws, w.owner, body)
@@ -281,5 +281,70 @@ describe('a Definition’s next version', () => {
       expect(seen.versions[1]).toEqual(two.versions[1])
       expect((await (await library(w.ws, who)).json()).definitions).toEqual([expect.objectContaining({ id: w.id, version: 3, properties: 1 })])
     }
+  })
+})
+
+describe('composed Definitions', () => {
+  const catalogue = (ws: string, who?: Person) => api(`/api/workspaces/${ws}/definitions/catalogue`, who)
+  const nextVersion = (ws: string, id: string, who: Person, body: unknown) =>
+    api(`/api/workspaces/${ws}/definitions/${id}/versions`, who, { method: 'POST', body: JSON.stringify(body) })
+  const ADDRESS = { name: 'Address', fields: [{ name: 'street', type: 'string' }, { name: 'city', type: 'string' }] }
+
+  it('makes a Definition with a local object and a reference to an exact version, readable by every member, later', async () => {
+    const w = await world()
+    const address = await (await create(w.ws, w.owner, ADDRESS)).json()
+    const res = await create(w.ws, w.steward, { name: 'Person', fields: [
+      { name: 'email', type: 'string' },
+      { name: 'contact', type: 'object', optional: true, fields: [{ name: 'phone', type: 'string' }, { name: 'home', type: 'reference', definition: { id: address.id, version: 1 } }] },
+    ] })
+    expect(res.status).toBe(201)
+    const person = await res.json()
+    expect(person.versions[0].fields[1]).toEqual({ name: 'contact', type: 'object', optional: true, fields: [
+      { name: 'phone', type: 'string' }, { name: 'home', type: 'reference', definition: { id: address.id, version: 1 } },
+    ] })
+    const laterSession = { ...w.member, cookie: `orbit_session=${await createSession(db, w.member.id)}` }
+    expect(await (await api(`/api/workspaces/${w.ws}/definitions/${person.id}`, laterSession)).json()).toEqual({ ...person, mayCreateVersions: false })
+  })
+
+  it('serves the catalogue to members only, privately: every version of this workspace’s Definitions and nothing else', async () => {
+    const w = await world()
+    const other = await world()
+    const address = await (await create(w.ws, w.owner, ADDRESS)).json()
+    await create(other.ws, other.owner, { name: 'Elsewhere', fields: [{ name: 'x', type: 'string' }] })
+    const res = await catalogue(w.ws, w.member)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    expect(await res.json()).toEqual({ mayCreate: false, definitions: [{ id: address.id, name: 'Address', versions: [{ version: 1, name: 'Address', fields: ADDRESS.fields }] }] })
+    expect(await failure(await catalogue(w.ws, w.outsider))).toEqual({ http: 404, reason: 'not_found' })
+    expect((await catalogue(w.ws)).status).toBe(401)
+    expect((await catalogue('not-a-uuid', w.owner)).status).toBe(404)
+  })
+
+  it('refuses a reference to another workspace’s Definition, or one that doesn’t exist, disclosing nothing', async () => {
+    const w = await world()
+    const other = await world()
+    const secret = await (await create(other.ws, other.owner, { name: 'Payroll secrets', fields: [{ name: 'salary', type: 'number' }] })).json()
+    for (const definition of [{ id: secret.id, version: 1 }, { id: '00000000-0000-4000-8000-000000000000', version: 1 }]) {
+      const res = await create(w.ws, w.owner, { name: 'Leak', fields: [{ name: 'x', type: 'reference', definition }] })
+      const body = await res.text()
+      expect(res.status).toBe(422)
+      expect(JSON.parse(body).data).toEqual({ reason: 'invalid_fields', problems: [`x refers to ${definition.id} · v1, which can’t be found here.`] })
+      expect(body).not.toMatch(/Payroll|salary/)
+    }
+    expect(await count(w.ws)).toBe(0)
+  })
+
+  it('publishes a next version that repoints a reference; the earlier version keeps the one it had', async () => {
+    const w = await world()
+    const address = await (await create(w.ws, w.owner, ADDRESS)).json()
+    expect((await nextVersion(w.ws, address.id, w.owner, { basedOn: 1, fields: [{ name: 'street', type: 'string' }] })).status).toBe(201)
+    const person = await (await create(w.ws, w.owner, { name: 'Person', fields: [{ name: 'home', type: 'reference', definition: { id: address.id, version: 1 } }] })).json()
+    expect(await failure(await nextVersion(w.ws, person.id, w.owner, { basedOn: 1, fields: [{ name: 'home', type: 'reference', definition: { id: address.id, version: 1 } }] })))
+      .toMatchObject({ http: 422, reason: 'unchanged' })
+    const res = await nextVersion(w.ws, person.id, w.steward, { basedOn: 1, fields: [{ name: 'home', type: 'reference', definition: { id: address.id, version: 2 } }] })
+    expect(res.status).toBe(201)
+    const d = await res.json()
+    expect(d.versions.map((v: { fields: { definition: unknown }[] }) => v.fields[0]!.definition)).toEqual([{ id: address.id, version: 1 }, { id: address.id, version: 2 }])
+    expect((await nextVersion(w.ws, person.id, w.member, { basedOn: 2, fields: [{ name: 'home', type: 'object', fields: [] }] })).status).toBe(403)
   })
 })

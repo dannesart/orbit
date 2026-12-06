@@ -11,8 +11,9 @@
 //
 //   - The order of properties is for people: Orbit's validation ignores it.
 //   - A draft is only what someone is editing. Orbit has no drafts: only versions.
-//   - Local objects and references are part of the model (and of every check here), though the
-//     Library doesn't offer to create them yet.
+//   - Local objects (properties of their own, at any level) and references to exact versions of the
+//     workspace's Definitions are made here, and judged by the same checks, with the workspace's
+//     catalogue resolving references (catalogue.ts).
 import {
   type DefinitionRef, type Field, type PropertyPath, type PropertyType, type Resolve,
   checkFields, propertyPathWords, refOf, sameDefinition,
@@ -129,6 +130,12 @@ export function removeField(draft: Draft, key: number): Draft {
 export function isWithin(draft: Draft, key: number, ancestor: number): boolean {
   for (let at: number | null = key; at !== null; at = findField(draft, at)?.parent ?? null) if (at === ancestor) return true
   return false
+}
+
+/** Every object a property could live in (the top level first), by path: never the property itself or its contents. */
+export function placesFor(draft: Draft, key: number | null): { key: number | null; path: PropertyPath }[] {
+  const objects = locate(draft.fields).filter((l) => l.field.type === 'object' && (key === null || !isWithin(draft, l.field.key, key)))
+  return [{ key: null, path: [] }, ...objects.map((l) => ({ key: l.field.key, path: l.path }))]
 }
 
 /**
@@ -252,8 +259,9 @@ export function changesFrom(base: { readonly fields: readonly Field[] }, draft: 
 
 /** Whether the draft has the same top-level properties as the version, only in another order. */
 export function onlyReordered(base: { readonly fields: readonly Field[] }, draft: Draft): boolean {
-  const names = (list: readonly { name: string }[]) => JSON.stringify(list.map((f) => f.name))
-  return !changesFrom(base, draft).length && names(base.fields) !== names(draft.fields)
+  // The order of names at every level, inside local objects too.
+  const order = (list: readonly Field[]): unknown => list.map((f) => (f.type === 'object' ? [f.name, order(f.fields)] : f.name))
+  return !changesFrom(base, draft).length && JSON.stringify(order(base.fields)) !== JSON.stringify(order(fieldsOf(draft)))
 }
 
 export function changeWords(change: Change, label: (ref: DefinitionRef) => string = (r) => `${r.id} · v${r.version}`): string {

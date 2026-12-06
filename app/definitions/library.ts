@@ -13,6 +13,8 @@ export function askedVersion(query: unknown): number | null {
   const text = Array.isArray(query) ? query[0] : query
   return typeof text === 'string' && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null
 }
+/** The key the workspace's catalogue (every Definition with every version) is fetched under. */
+export const catalogueKey = (workspaceId: string) => `definitions-catalogue:${workspaceId}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const libraryKey = (workspaceId: string) => `definitions:${workspaceId}`
 
