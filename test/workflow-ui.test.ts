@@ -403,7 +403,11 @@ describe('What the Designer offers, and doesn’t', () => {
     expect(template).toContain('data-open-details')
     expect(template).toContain('data-back-to-workflows')
     expect(template).toContain('data-empty-add-step')
-    expect(template).toContain('data-toolbar-add-step')
+    const tools = source('app/workflows/CanvasToolbar.vue')
+    for (const tool of ['data-canvas-add-step', 'data-zoom-in', 'data-zoom-out', 'data-fit-view']) expect(tools).toContain(tool)
+    expect(template).toContain('<CanvasToolbar')
+    expect(template).not.toContain('data-toolbar-add-step') // Add step lives with the canvas tools, not Workflow management
+    expect(source('app/workflows/WorkflowCanvas.vue')).not.toMatch(/<Controls\b/) // one set of viewport controls
     for (const file of ['app/workflows/WorkflowDesigner.vue', 'app/workflows/StepInspector.vue', 'app/workflows/StepNode.vue', 'app/workflows/StepCatalogue.vue', 'app/workflows/WorkflowCanvas.vue']) {
       const text = source(file)
       const shown = text.slice(text.indexOf('<template>'))

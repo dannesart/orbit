@@ -24,6 +24,7 @@ import { workflowsKey, workflowsPath } from './library'
 import {
   type StepPosition, type WorkflowConnection, addStep, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
 } from '#shared/features/workflowGraph'
+import CanvasToolbar from './CanvasToolbar.vue'
 import StepCatalogue from './StepCatalogue.vue'
 import StepIcon from './StepIcon.vue'
 import StepInspector from './StepInspector.vue'
@@ -107,10 +108,10 @@ function change(next: typeof graph.value) {
   editor.edit({ graph: next })
 }
 
-// Add step: from the toolbar, or the empty canvas.
-const catalogueOpen = ref<'toolbar' | 'empty' | null>(null)
+// Add step: from the canvas toolbar, or the empty canvas.
+const catalogueOpen = ref<'canvas' | 'empty' | null>(null)
 let catalogueFrom: HTMLElement | null = null
-function openCatalogue(where: 'toolbar' | 'empty', event: Event) {
+function openCatalogue(where: 'canvas' | 'empty', event: Event) {
   catalogueFrom = event.currentTarget as HTMLElement
   catalogueOpen.value = catalogueOpen.value === where ? null : where
 }
@@ -183,7 +184,7 @@ async function loadLatest() {
 </script>
 
 <template>
-  <div class="designer relative h-dvh overflow-hidden bg-slate-50" data-workflow-designer>
+  <div class="designer relative h-dvh overflow-clip bg-slate-50" data-workflow-designer>
     <!-- Orbit's distant orbits, far behind the canvas; they never move. -->
     <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
       <div class="size-[56rem] rounded-full border border-accent-100/60" />
@@ -235,12 +236,6 @@ async function loadLatest() {
       @remove="askRemove(selected!)"
     />
 
-    <!-- Why something couldn't be done on the canvas, briefly -->
-    <p v-if="refusal" class="absolute bottom-20 left-1/2 z-20 flex w-[min(34rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
-      <span class="min-w-0 flex-1">{{ refusal }}</span>
-      <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
-    </p>
-
     <!-- The toolbar: the way back, the Workflow and how its draft stands, Details, and Save draft. -->
     <header class="pointer-events-none absolute inset-x-0 top-0 z-30 flex p-3 sm:p-4">
       <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md">
@@ -276,13 +271,6 @@ async function loadLatest() {
             <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
           </svg>
         </button>
-        <div v-if="mayEdit && graph.steps.length" class="relative shrink-0">
-          <button type="button" class="flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" :class="{ 'bg-slate-100 text-slate-900': catalogueOpen === 'toolbar' }" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'toolbar'" aria-label="Add step" data-toolbar-add-step @click="openCatalogue('toolbar', $event)">
-            <StepIcon name="plus" class="size-4" />
-            <span class="hidden sm:inline">Add step</span>
-          </button>
-          <StepCatalogue v-if="catalogueOpen === 'toolbar'" :graph="graph" class="absolute top-full right-0 z-40 mt-2 sm:right-auto sm:left-0" @choose="add" @close="closeCatalogue" />
-        </div>
         <button v-if="mayEdit && dirty" type="button" class="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
           <StepIcon name="undo" class="size-4" />
         </button>
@@ -349,7 +337,14 @@ async function loadLatest() {
     </aside>
 
     <!-- Why a save didn't happen: what was refused, and, if someone else saved meanwhile, the way on. -->
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+    <!-- The bottom of the screen: why something couldn't be done, then the canvas tools. Phones: out of the
+         way while a sheet (the inspector, or Details) is open. -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+      <!-- Why something couldn't be done on the canvas, briefly -->
+      <p v-if="refusal" class="pointer-events-auto flex w-[min(34rem,100%)] items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
+        <span class="min-w-0 flex-1">{{ refusal }}</span>
+        <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
+      </p>
       <div
         v-if="shown.length || held || latestFailed"
         id="workflow-problems"
@@ -365,6 +360,19 @@ async function loadLatest() {
           {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
         </button>
       </div>
+      <CanvasToolbar
+        class="pointer-events-auto"
+        :class="{ 'max-lg:hidden': selected, 'max-sm:hidden': detailsOpen }"
+        :graph="graph"
+        :editable="mayEdit"
+        :open="catalogueOpen === 'canvas'"
+        @toggle="openCatalogue('canvas', $event)"
+        @choose="add"
+        @close="closeCatalogue"
+        @zoom-in="canvas?.zoomIn()"
+        @zoom-out="canvas?.zoomOut()"
+        @fit="canvas?.fit()"
+      />
     </div>
 
     <DiscardDialog

@@ -4,7 +4,7 @@
   control or card they sit in carries the words.
 -->
 <script setup lang="ts">
-defineProps<{ name: 'example' | 'console' | 'transform' | 'plus' | 'trash' | 'undo' | 'close' | 'unlink' }>()
+defineProps<{ name: 'example' | 'console' | 'transform' | 'plus' | 'minus' | 'fit' | 'trash' | 'undo' | 'close' | 'unlink' }>()
 </script>
 
 <template>
@@ -22,6 +22,8 @@ defineProps<{ name: 'example' | 'console' | 'transform' | 'plus' | 'trash' | 'un
       <path d="M13.5 11H5M7.5 8.5 5 11l2.5 2.5" />
     </template>
     <path v-else-if="name === 'plus'" d="M8 3v10M3 8h10" />
+    <path v-else-if="name === 'minus'" d="M3 8h10" />
+    <path v-else-if="name === 'fit'" d="M2.75 5.5V3.75a1 1 0 0 1 1-1H5.5M10.5 2.75h1.75a1 1 0 0 1 1 1V5.5M13.25 10.5v1.75a1 1 0 0 1-1 1H10.5M5.5 13.25H3.75a1 1 0 0 1-1-1V10.5" />
     <template v-else-if="name === 'trash'">
       <path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4.25 4.25l.6 8.6a1 1 0 0 0 1 .9h4.3a1 1 0 0 0 1-.9l.6-8.6" />
     </template>

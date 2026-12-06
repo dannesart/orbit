@@ -14,7 +14,7 @@
 -->
 <script setup lang="ts">
 import {
-  Background, type ConnectEndEvent, type Connection as FlowConnection, Controls, type EdgeChangeset, type EdgeMarker,
+  Background, type ConnectEndEvent, type Connection as FlowConnection, type EdgeChangeset, type EdgeMarker,
   type EdgeReconnectEndEvent, type EdgeReconnectEvent, type Edge, type Node, type NodeChangeset, VueFlow, type VueFlowInstance,
 } from '@xyflow/vue'
 import '@xyflow/vue/dist/style.css'
@@ -201,7 +201,10 @@ function reveal(id: string) {
     document.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
   })
 }
-defineExpose({ fit, centre, reveal })
+/** The canvas library's own zoom, for the canvas toolbar (CanvasToolbar). Never draft content. */
+const zoomIn = () => flow.value?.zoomIn({ duration: 200 })
+const zoomOut = () => flow.value?.zoomOut({ duration: 200 })
+defineExpose({ fit, centre, reveal, zoomIn, zoomOut })
 const isStart = (id: string) => props.graph.steps.some((s) => s.id === id && isStartStep(s))
 const handsOn = (id: string) => props.graph.connections.some((c) => c.source === id)
 const stepOf = (id: string) => props.graph.steps.find((s) => s.id === id)!
@@ -243,7 +246,6 @@ const stepOf = (id: string) => props.graph.steps.find((s) => s.id === id)!
           <StepNode :view="stepCard(graph, stepOf(node.id))" :selected="node.id === selected" :start="isStart(node.id)" :hands-on="handsOn(node.id)" :editable="editable" />
         </template>
         <Background :gap="22" :size="1.2" pattern-color="#cbd5e1" />
-        <Controls v-if="graph.steps.length" :show-interactive="false" :fit-view-options="FIT" position="bottom-left" :class="{ 'workflow-controls--away': selected }" />
       </VueFlow>
       <template #fallback>
         <p class="p-6 pt-24 text-sm text-slate-500">Loading the canvas…</p>
@@ -283,17 +285,5 @@ const stepOf = (id: string) => props.graph.steps.find((s) => s.id === id)!
 @media (pointer: coarse) {
   .workflow-canvas .vue-flow__handle { width: 16px; height: 16px; }
 }
-@media (max-width: 1023.98px) {
-  .workflow-canvas .vue-flow__controls.workflow-controls--away { display: none; }
-}
-/* Zoom controls: the same floating glass as Orbit's navigation. */
-.workflow-canvas .vue-flow__controls {
-  overflow: hidden; border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.8); padding: 0.25rem;
-  background: rgb(255 255 255 / 0.75); backdrop-filter: blur(12px);
-  box-shadow: 0 10px 15px -3px rgb(15 23 42 / 0.06), 0 0 0 1px rgb(15 23 42 / 0.05);
-}
-.workflow-canvas .vue-flow__controls-button { width: 2.25rem; height: 2.25rem; border: 0; border-radius: 0.875rem; background: transparent; color: var(--color-slate-600); }
-.workflow-canvas .vue-flow__controls-button:hover { background: var(--color-accent-50); color: var(--color-accent-700); }
-.workflow-canvas .vue-flow__controls-button:focus-visible { outline: 2px solid var(--color-accent-500); outline-offset: -2px; }
 .workflow-canvas .vue-flow__attribution { background: transparent; color: var(--color-slate-400); }
 </style>
