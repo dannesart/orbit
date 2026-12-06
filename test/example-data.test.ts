@@ -1,0 +1,213 @@
+// Example data (shared/features/exampleData.ts, and its place in the graph): an exact Definition version,
+// pinned, with information kept exactly as authored and judged by Orbit's own validation. Absent is
+// never empty, zero or No; nothing is invented, coerced or reinterpreted; what may be kept (integrity)
+// is apart from how complete and valid it is (readiness, derived).
+import { describe, expect, it } from 'vitest'
+import type { DefinitionVersion, Field, Resolve } from '../shared/features/definitions'
+import {
+  type AuthoredObject, type ExampleConfig, authoredProblems, exampleReadiness, hasAuthored, parseExampleConfig, valueOf,
+} from '../shared/features/exampleData'
+import { type WorkflowGraph, addStep, canonicalGraph, configureExample, connect, emptyGraph, exampleDefinitions, moveSteps, parseGraph } from '../shared/features/workflowGraph'
+import { sameDraft } from '../shared/features/workflows'
+import { authoredAt, exampleFields, givenValue, incomingContract, leaveOut, problemsOf, setAuthored, standingWords } from '../app/workflows/exampleEditor'
+import { stepCard } from '../app/workflows/steps'
+
+const WS = 'ws-1'
+const PERSON = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a10'
+const CONTACT = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a20'
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const version = (id: string, v: number, name: string, fields: Field[]): DefinitionVersion => ({ id, version: v, name, workspaceId: WS, fields })
+const CONTACT_V1 = version(CONTACT, 1, 'Contact', [{ name: 'email', type: 'string' }])
+const PERSON_V1 = version(PERSON, 1, 'Person', [
+  { name: 'name', type: 'string' },
+  { name: 'age', type: 'number', optional: true },
+  { name: 'subscribed', type: 'boolean', optional: true },
+  { name: 'address', type: 'object', fields: [{ name: 'street', type: 'string' }, { name: 'city', type: 'string', optional: true }] },
+  { name: 'manager', type: 'reference', optional: true, definition: { id: CONTACT, version: 1 } },
+])
+const PERSON_V2 = version(PERSON, 2, 'Person', [{ name: 'name', type: 'string' }, { name: 'email', type: 'string' }])
+const VERSIONS = [CONTACT_V1, PERSON_V1, PERSON_V2]
+const resolve: Resolve = (ref) => VERSIONS.find((v) => v.id === ref.id && v.version === ref.version) ?? null
+const config = (values: AuthoredObject, v = 1): ExampleConfig => ({ definition: { id: PERSON, version: v }, values })
+const COMPLETE: AuthoredObject = { name: 'Ada', address: { street: 'Main street 1' } }
+
+describe('What an example may be, as written', () => {
+  it('is exactly a Definition version and values authored as text, yes or no, or properties', () => {
+    expect(parseExampleConfig({ definition: { id: PERSON, version: 1 }, values: { name: 'Ada', subscribed: false, address: { street: '' } } }, 'Step 1'))
+      .toEqual({ config: { definition: { id: PERSON, version: 1 }, values: { name: 'Ada', subscribed: false, address: { street: '' } } } })
+    const refused = (input: unknown) => 'problems' in parseExampleConfig(input, 'Step 1')
+    expect(refused(null)).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 1 } })).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 1 }, values: {}, ready: true })).toBe(true) // readiness is never taken from a request
+    expect(refused({ definition: { id: 'person', version: 1 }, values: {} })).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 0 }, values: {} })).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 'latest' }, values: {} })).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 1, name: 'Person' }, values: {} })).toBe(true) // never client-provided metadata
+    for (const value of [12, null, [], ['a']]) expect(refused({ definition: { id: PERSON, version: 1 }, values: { name: value } })).toBe(true)
+    expect(refused({ definition: { id: PERSON, version: 1 }, values: { name: 'x'.repeat(10_001) } })).toBe(true)
+    let deep: AuthoredObject = { leaf: 'x' }
+    for (let i = 0; i < 20; i++) deep = { inner: deep }
+    expect(refused({ definition: { id: PERSON, version: 1 }, values: deep })).toBe(true)
+  })
+
+  it('fits its contract only with the properties it has, each holding what it’s authored as', () => {
+    expect(authoredProblems(PERSON_V1.fields, { name: 'Ada', age: '12a', subscribed: true, address: { street: 'x' }, manager: { email: 'a@b' } }, resolve)).toEqual([])
+    expect(authoredProblems(PERSON_V1.fields, {}, resolve)).toEqual([]) // nothing yet: unfinished, not wrong
+    expect(authoredProblems(PERSON_V1.fields, { nickname: 'x' }, resolve)).toEqual(['nickname isn’t one of its Definition’s properties.'])
+    expect(authoredProblems(PERSON_V1.fields, { age: 12 as never }, resolve)).toEqual(['age is authored as text.'])
+    expect(authoredProblems(PERSON_V1.fields, { subscribed: 'yes' }, resolve)).toEqual(['subscribed is yes or no.'])
+    expect(authoredProblems(PERSON_V1.fields, { address: 'Main street' }, resolve)).toEqual(['address holds properties of its own.'])
+    expect(authoredProblems(PERSON_V1.fields, { address: { zip: '1' } }, resolve)).toEqual(['address › zip isn’t one of its Definition’s properties.'])
+    expect(authoredProblems(PERSON_V1.fields, { manager: { phone: '1' } }, resolve)).toEqual(['manager › phone isn’t one of its Definition’s properties.'])
+    expect(authoredProblems(PERSON_V1.fields, { manager: { email: 'x' } }, () => null)).toEqual(['manager refers to a Definition version that can’t be found here.'])
+  })
+})
+
+describe('What the information is, and how it stands', () => {
+  it('keeps absent, empty, zero and No apart, and coerces nothing', () => {
+    expect(valueOf(PERSON_V1.fields, { name: '', age: '0', subscribed: false, address: {} }, resolve)).toEqual({ name: '', age: 0, subscribed: false, address: {} })
+    expect(valueOf(PERSON_V1.fields, { name: 'Ada' }, resolve)).toEqual({ name: 'Ada' }) // absent stays absent
+    expect(valueOf(PERSON_V1.fields, { age: '12a' }, resolve)).toEqual({ age: '12a' }) // not a number: stays text, and validation says so
+    expect(valueOf(PERSON_V1.fields, { age: '' }, resolve)).toEqual({ age: '' })
+    expect(valueOf(PERSON_V1.fields, { age: ' 1.5 ' }, resolve)).toEqual({ age: 1.5 })
+    expect(valueOf(PERSON_V1.fields, { manager: { email: 'a@b' } }, resolve)).toEqual({ manager: { email: 'a@b' } })
+  })
+
+  it('is unconfigured, then incomplete (with Orbit’s own words for what’s missing), then ready', () => {
+    expect(exampleReadiness(undefined, resolve)).toEqual({ state: 'unconfigured' })
+    const empty = exampleReadiness(config({}), resolve)
+    expect(empty.state).toBe('incomplete')
+    expect(problemsOf(empty).list).toEqual(['name is missing, and it’s required.', 'address is missing, and it’s required.'])
+    expect(standingWords(empty)).toEqual({ label: '2 things to fix', tone: 'problem' })
+    const ready = exampleReadiness(config(COMPLETE), resolve)
+    expect(ready).toMatchObject({ state: 'ready', data: { name: 'Ada', address: { street: 'Main street 1' } } })
+    expect(standingWords(ready)).toEqual({ label: 'Example ready', tone: 'ready' })
+    expect(standingWords({ state: 'unconfigured' })).toEqual({ label: 'Choose a Definition', tone: 'quiet' })
+  })
+
+  it('takes empty text, zero and No as real values, and an absent optional property as fine', () => {
+    expect(exampleReadiness(config({ name: '', age: '0', subscribed: false, address: { street: '' } }), resolve).state).toBe('ready')
+    expect(exampleReadiness(config({ name: 'Ada', address: { street: 'x' } }), resolve).state).toBe('ready') // age, subscribed, city, manager left out
+  })
+
+  it('says what’s invalid, at its place, inside objects and references too', () => {
+    const r = exampleReadiness(config({ name: 'Ada', age: '12a', address: { street: 'x' }, manager: {} }), resolve)
+    const { byPath, list } = problemsOf(r)
+    expect(list).toEqual(['age should be a number, not text.', 'manager › email is missing, and it’s required.'])
+    expect(byPath[JSON.stringify(['age'])]).toBe('age should be a number, not text.')
+    expect(byPath[JSON.stringify(['manager', 'email'])]).toBe('manager › email is missing, and it’s required.')
+    expect(exampleReadiness(config({ name: 'Ada', address: {} }), resolve).state).toBe('incomplete') // a required property inside a local object
+  })
+
+  it('is unavailable when its Definition version can’t be found here, another workspace’s included', () => {
+    expect(exampleReadiness(config(COMPLETE), () => null)).toEqual({ state: 'unavailable', definition: { id: PERSON, version: 1 } })
+    expect(standingWords({ state: 'unavailable', definition: { id: PERSON, version: 1 } }).tone).toBe('problem')
+  })
+
+  it('stays pinned: a newer version of its Definition changes nothing about it', () => {
+    const c = config(COMPLETE, 1)
+    expect(exampleReadiness(c, resolve)).toMatchObject({ state: 'ready', definition: { id: PERSON, version: 1 } })
+    const PERSON_V3 = version(PERSON, 3, 'Person', [{ name: 'id', type: 'number' }])
+    const later: Resolve = (ref) => [...VERSIONS, PERSON_V3].find((v) => v.id === ref.id && v.version === ref.version) ?? null
+    expect(exampleReadiness(c, later)).toMatchObject({ state: 'ready', definition: { id: PERSON, version: 1 } })
+  })
+
+  it('never reads values authored for one version as another’s', () => {
+    const r = exampleReadiness(config(COMPLETE, 2), resolve) // Person v1's values under Person v2
+    expect(r).toMatchObject({ state: 'incomplete', mismatched: ['address isn’t one of its Definition’s properties.'] })
+    expect(standingWords(r)).toEqual({ label: 'Doesn’t fit its Definition', tone: 'problem' })
+    expect(hasAuthored(config({}))).toBe(false)
+    expect(hasAuthored(config({ name: '' }))).toBe(true)
+  })
+})
+
+describe('Example data in the graph', () => {
+  function graph(example?: ExampleConfig): WorkflowGraph {
+    let g = addStep(emptyGraph(), { kind: 'example' }, ID(1), { x: 0, y: 0 })
+    g = addStep(g, { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(2), { x: 300, y: 0 })
+    g = addStep(g, { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(3), { x: 600, y: 0 })
+    g = addStep(g, { kind: 'feature', feature: { id: 'orbit.transform', version: 1 } }, ID(4), { x: 900, y: 0 })
+    g = addStep(g, { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(5), { x: 1200, y: 0 })
+    for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 5]] as const) {
+      const r = connect(g, { source: ID(a), target: ID(b) })
+      if (!r.ok) throw new Error(r.reason)
+      g = r.graph
+    }
+    return example ? configureExample(g, ID(1), example) : g
+  }
+
+  it('reads every earlier draft (unconfigured Example data included) exactly as before', () => {
+    const g = graph()
+    expect(parseGraph(JSON.parse(JSON.stringify(g)))).toEqual({ graph: g })
+    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 } })
+  })
+
+  it('keeps a configuration exactly, and configuring keeps identity, place and connections', () => {
+    const g = graph(config({ name: 'Ada', age: '12a', address: {} }))
+    expect(parseGraph(JSON.parse(JSON.stringify(g)))).toEqual({ graph: g })
+    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 }, example: config({ name: 'Ada', age: '12a', address: {} }) })
+    expect(g.connections).toEqual(graph().connections)
+    expect(configureExample(g, ID(1), undefined).steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 } })
+    expect(exampleDefinitions(g)).toEqual([{ id: PERSON, version: 1 }])
+    expect(parseGraph({ steps: [{ id: ID(1), kind: 'example', position: { x: 0, y: 0 }, example: { definition: { id: PERSON, version: 1 }, values: { age: 12 } } }], connections: [] }))
+      .toEqual({ problems: ['Step 1: its example values are kept as authored: text, yes or no, or properties.'] })
+    expect(parseGraph({ steps: [{ id: ID(2), kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 0, y: 0 }, example: {} }], connections: [] }))
+      .toEqual({ problems: ['Step 1 has something steps don’t have: example.'] })
+  })
+
+  it('compares drafts by what the example says, not the order it was written in', () => {
+    const a = graph(config({ name: 'Ada', address: { street: 'x', city: 'y' } }))
+    const b = graph(config({ address: { city: 'y', street: 'x' }, name: 'Ada' }))
+    expect(canonicalGraph(a)).toBe(canonicalGraph(b))
+    const draft = (g: WorkflowGraph) => ({ name: 'W', description: '', graph: g })
+    expect(sameDraft(draft(a), draft(b))).toBe(true)
+    expect(sameDraft(draft(a), draft(graph(config({ name: 'Ada ', address: { street: 'x', city: 'y' } }))))).toBe(false) // a space is authored
+    expect(sameDraft(draft(a), draft(graph(config({ name: 'Ada', address: { street: 'x', city: 'y' } }, 2))))).toBe(false)
+    expect(sameDraft(draft(a), draft(moveSteps(a, new Map([[ID(1), { x: 0, y: 0 }]]))))).toBe(true)
+  })
+
+  it('tells downstream steps what they would receive, by intention, never as evidence', () => {
+    expect(incomingContract(graph(), ID(2))).toEqual({ kind: 'unknown', reason: 'unconfigured_example' })
+    const g = graph(config({}))
+    expect(incomingContract(g, ID(1))).toEqual({ kind: 'none' })
+    expect(incomingContract(g, ID(2))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // even with nothing authored yet
+    expect(incomingContract(g, ID(3))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // through a Console, unchanged
+    expect(incomingContract(g, ID(4))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) })
+    expect(incomingContract(g, ID(5))).toEqual({ kind: 'unknown', reason: 'transform' }) // a Transform's output isn't known
+    const loose = addStep(addStep(emptyGraph(), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(7), { x: 0, y: 0 }), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(8), { x: 300, y: 0 })
+    const linked = connect(loose, { source: ID(7), target: ID(8) })
+    if (!linked.ok) throw new Error('not linked')
+    expect(incomingContract(linked.graph, ID(8))).toEqual({ kind: 'unknown', reason: 'nothing_before' })
+  })
+
+  it('shows its pinned contract and standing on the card, quietly, noticeably or reassuringly', () => {
+    const look = { resolve, label: (r: { id: string; version: number }) => `${resolve(r)!.name} · v${r.version}`, appearance: () => null }
+    expect(stepCard(graph(), graph().steps[0]!, look)).toMatchObject({ note: 'Choose a Definition', tone: 'quiet', contract: null })
+    expect(stepCard(graph(config({})), graph(config({})).steps[0]!, look)).toMatchObject({ note: '2 things to fix', tone: 'problem', contract: { label: 'Person · v1' } })
+    expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[0]!, look)).toMatchObject({ note: 'Example ready', tone: 'ready' })
+    expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[1]!, look)).toMatchObject({ note: 'Not set up yet', tone: 'quiet', contract: null })
+  })
+})
+
+describe('Editing example information', () => {
+  it('lays the exact contract out, references resolved, and changes one place at a time without touching what it’s given', () => {
+    const fields = exampleFields(PERSON_V1.fields, resolve)
+    expect(fields.map((f) => [f.name, f.kind, f.optional])).toEqual([['name', 'value', false], ['age', 'value', true], ['subscribed', 'value', true], ['address', 'object', false], ['manager', 'reference', true]])
+    expect(fields[4]!.children.map((c) => c.path)).toEqual([['manager', 'email']])
+    const before: AuthoredObject = { name: 'Ada' }
+    const after = setAuthored(before, ['address', 'street'], 'Main street')
+    expect(after).toEqual({ name: 'Ada', address: { street: 'Main street' } })
+    expect(before).toEqual({ name: 'Ada' })
+    expect(authoredAt(after, ['address', 'street'])).toBe('Main street')
+    expect(authoredAt(after, ['address', 'city'])).toBeUndefined()
+    expect(leaveOut(after, ['address', 'street'])).toEqual({ name: 'Ada', address: {} })
+    expect(leaveOut(after, ['address'])).toEqual({ name: 'Ada' })
+    expect(after).toEqual({ name: 'Ada', address: { street: 'Main street' } })
+  })
+
+  it('never invents a value: giving starts empty, or with the person’s own choice', () => {
+    const [name, age, subscribed, address] = exampleFields(PERSON_V1.fields, resolve)
+    expect([givenValue(name!), givenValue(age!), givenValue(address!)]).toEqual(['', '', {}])
+    expect([givenValue(subscribed!, true), givenValue(subscribed!, false)]).toEqual([true, false])
+  })
+})
