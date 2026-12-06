@@ -19,7 +19,7 @@ const V1: DefinitionVersionView = { version: 1, name: 'Person', createdAt: at, f
   { name: 'email', type: 'string' }, { name: 'age', type: 'number', optional: true }, { name: 'subscribed', type: 'boolean' },
 ] }
 const detail = (...fields: Field[][]): DefinitionDetail => ({
-  id: 'd1', name: 'Person', createdAt: at, mayCreateVersions: true,
+  id: 'd1', name: 'Person', description: '', icon: 'definition', color: 'slate', createdAt: at, mayCreateVersions: true,
   versions: fields.map((f, i) => ({ version: i + 1, name: 'Person', createdAt: at, fields: f })),
 })
 

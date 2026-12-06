@@ -22,11 +22,11 @@ const PHONE = 'a0000000-0000-4000-8000-000000000002'
 const ANSWER: DefinitionCatalogue = {
   mayCreate: true,
   definitions: [
-    { id: ADDRESS, name: 'Address', versions: [
+    { id: ADDRESS, name: 'Address', description: '', icon: 'definition' as const, color: 'slate' as const, versions: [
       { version: 1, name: 'Address', fields: [{ name: 'street', type: 'string' }, { name: 'city', type: 'string' }] },
       { version: 2, name: 'Postal address', fields: [{ name: 'street', type: 'string' }, { name: 'city', type: 'string' }] },
     ] },
-    { id: PHONE, name: 'Phone', versions: [{ version: 1, name: 'Phone', fields: [{ name: 'number', type: 'string' }] }] },
+    { id: PHONE, name: 'Phone', description: '', icon: 'definition' as const, color: 'slate' as const, versions: [{ version: 1, name: 'Phone', fields: [{ name: 'number', type: 'string' }] }] },
   ],
 }
 const catalogue = definitionCatalogue(WS, ANSWER)
@@ -39,7 +39,7 @@ const PERSON: DefinitionVersionView = { version: 1, name: 'Person', createdAt: a
   ] },
 ] }
 const detail = (...fields: Field[][]): DefinitionDetail => ({
-  id: 'p', name: 'Person', createdAt: at, mayCreateVersions: true, versions: fields.map((f, i) => ({ version: i + 1, name: 'Person', createdAt: at, fields: f })),
+  id: 'p', name: 'Person', description: '', icon: 'definition', color: 'slate', createdAt: at, mayCreateVersions: true, versions: fields.map((f, i) => ({ version: i + 1, name: 'Person', createdAt: at, fields: f })),
 })
 /** The key of the property at `path` in a draft. */
 const keyAt = (draft: ReturnType<typeof draftFrom>, ...path: string[]) => {
@@ -79,7 +79,7 @@ describe('Orbit’s checks of a composed draft', () => {
     const deep: Field[] = [{ name: 'leaf', type: 'string' }]
     let nested = deep
     for (let i = 0; i < MAX_OBJECT_LEVELS - 1; i++) nested = [{ name: `l${i}`, type: 'object', fields: nested }]
-    const deepAnswer: DefinitionCatalogue = { mayCreate: true, definitions: [{ id: PHONE, name: 'Deep', versions: [{ version: 1, name: 'Deep', fields: nested }] }] }
+    const deepAnswer: DefinitionCatalogue = { mayCreate: true, definitions: [{ id: PHONE, name: 'Deep', description: '', icon: 'definition' as const, color: 'slate' as const, versions: [{ version: 1, name: 'Deep', fields: nested }] }] }
     const draft = addField(draftFrom({ fields: [{ name: 'x', type: 'string' }] }), 'reference', { name: 'deep', definition: { id: PHONE, version: 1 } })
     expect(draftProblems(draft, definitionCatalogue(WS, deepAnswer).context)).toEqual([expect.stringContaining('would nest 17 levels deep')])
   })
@@ -135,7 +135,7 @@ describe('Making and versioning composed Definitions', () => {
     editor.setDraft(d)
     expect(editor.problems.value).toEqual([])
     expect(await editor.submit()).not.toBeNull()
-    expect(requests).toEqual([{ name: 'Person', fields: [
+    expect(requests).toEqual([{ name: 'Person', description: '', icon: 'definition', color: 'slate', fields: [
       { name: 'email', type: 'string' },
       { name: 'contact', type: 'object', fields: [{ name: 'home', type: 'reference', definition: { id: PHONE, version: 1 } }] },
     ] }])

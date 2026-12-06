@@ -1,6 +1,6 @@
-import type { CreateDefinitionResult, CreateVersionResult } from './definitions'
+import type { CreateDefinitionResult, CreateVersionResult, UpdateMetadataResult } from './definitions'
 
-type Failure = Exclude<CreateDefinitionResult | CreateVersionResult, { ok: true }>
+type Failure = Exclude<CreateDefinitionResult | CreateVersionResult | UpdateMetadataResult, { ok: true }>
 
 /**
  * How the Definitions endpoints answer when the domain says no: the one mapping from domain results
@@ -18,6 +18,7 @@ export function definitionFailure(failure: Failure, forbidden = 'Only the owner 
       return createError({ statusCode: 403, statusMessage: forbidden, data: { reason: failure.reason } })
     case 'invalid_name':
     case 'invalid_fields':
+    case 'invalid_metadata':
     case 'invalid_base':
       return createError({ statusCode: 422, statusMessage: failure.problems[0]!, data: { reason: failure.reason, problems: failure.problems } })
     case 'unchanged':

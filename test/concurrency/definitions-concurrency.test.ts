@@ -4,7 +4,7 @@
 // each order, and pg_stat_activity proves who waits for whom, so every scenario is reproducible
 // rather than timing-dependent.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
+import { createDefinition, createDefinitionVersion, updateDefinitionMetadata } from '../../server/utils/definitions'
 import { type Session, startPostgres } from './postgres'
 
 let pg: Awaited<ReturnType<typeof startPostgres>>
@@ -235,5 +235,47 @@ describe('composed versions, at once', () => {
     expect((await first).ok).toBe(true)
     expect(await second).toMatchObject({ ok: false, reason: 'stale', latest: 2 })
     expect(await referencesOf(id)).toEqual([[2, address.definition.id, 1]])
+  })
+})
+
+describe('metadata, at once with versions and roles', () => {
+  const ABOUT = { name: 'Person', description: 'Someone.', icon: 'person', color: 'purple' }
+
+  it('a rename while a version is published: both commit; earlier versions keep their names, and nothing is lost', async () => {
+    const w = await world()
+    const made = await createDefinition(pg.admin, w.O.id, w.ws, 'Contact', FIELDS)
+    if (!made.ok) throw new Error('not made')
+    const id = made.definition.id
+    await hold('users', w.S.id) // pauses the steward's publish at its insert, after it read the current name
+
+    const publishing = createDefinitionVersion(C.sql, w.S.id, w.ws, id, 1, [...FIELDS, { name: 'phone', type: 'string' }])
+    await pg.waitsFor(C, X)
+    const renamed = await updateDefinitionMetadata(C2.sql, w.O.id, w.ws, id, ABOUT)
+    expect(renamed.ok).toBe(true)
+    await release()
+
+    const published = await publishing
+    if (!published.ok) throw new Error(JSON.stringify(published))
+    const [row] = await pg.admin<{ name: string; icon: string }[]>`SELECT name, icon FROM orbit.definitions WHERE id = ${id}`
+    expect(row).toEqual({ name: 'Person', icon: 'person' })
+    const versions = await pg.admin<{ version: number; name: string }[]>`SELECT version, name FROM orbit.definition_versions WHERE definition_id = ${id} ORDER BY version`
+    expect(versions.map((v) => v.version)).toEqual([1, 2])
+    expect(versions[0]!.name).toBe('Contact') // version 1 keeps the name it was published with
+  })
+
+  it('demotion first: the metadata change waits for it, then finds a member, who may not', async () => {
+    const w = await world()
+    const made = await createDefinition(pg.admin, w.O.id, w.ws, 'Contact', FIELDS)
+    if (!made.ok) throw new Error('not made')
+    await D.sql`BEGIN`
+    await D.sql`UPDATE orbit.memberships SET role = 'member' WHERE user_id = ${w.S.id} AND workspace_id = ${w.ws}`
+
+    const changing = updateDefinitionMetadata(C.sql, w.S.id, w.ws, made.definition.id, ABOUT)
+    await pg.waitsFor(C, D)
+    await D.sql`COMMIT`
+
+    expect(await changing).toEqual({ ok: false, reason: 'forbidden' })
+    const [row] = await pg.admin<{ name: string }[]>`SELECT name FROM orbit.definitions WHERE id = ${made.definition.id}`
+    expect(row!.name).toBe('Contact')
   })
 })

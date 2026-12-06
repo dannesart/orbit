@@ -2,8 +2,8 @@
 // pages: the workspace's own Definitions, every version, exactly as the server answered
 // (GET /api/workspaces/:id/definitions/catalogue). Never another workspace's: the server never sends
 // them, so they can't be offered, shown or resolved here. Adapted from the approved Orbit Studio
-// experiment (d166c65, app/dev/definitions/catalogue.ts) without its samples, appearance or
-// Orbit-provided Definitions.
+// experiment (d166c65, app/dev/definitions/catalogue.ts) without its samples or Orbit-provided
+// Definitions.
 //
 // It resolves references exactly as Orbit does (shared/features/definitions.ts, Resolve): by exact
 // identity and version, never "the latest". Whether a reference is allowed, acyclic and within the
@@ -12,6 +12,7 @@
 import { type DefinitionRef, type DefinitionVersion, type Resolve, sameDefinition } from '#shared/features/definitions'
 import { refWords } from '#shared/features/definitionWords'
 import type { DefinitionCatalogue as CatalogueAnswer } from '~~/server/utils/definitions'
+import { type Appearance, appearanceOf } from './appearance'
 import type { DraftContext } from './draft'
 
 /** One Definition offered as a building block, with every version that can be referenced. */
@@ -19,6 +20,9 @@ export interface BuildingBlock {
   readonly id: string
   /** Its name now (each version keeps the name it was published with). */
   readonly name: string
+  /** Its description and appearance now: metadata, never part of a version. */
+  readonly description: string
+  readonly appearance: Appearance
   /** Oldest first. The last is the latest, offered first, but a reference always names one exactly. */
   readonly versions: readonly DefinitionVersion[]
 }
@@ -41,6 +45,8 @@ export function definitionCatalogue(workspaceId: string, answer: CatalogueAnswer
   const blocks: BuildingBlock[] = (answer?.definitions ?? []).map((d) => ({
     id: d.id,
     name: d.name,
+    description: d.description,
+    appearance: appearanceOf(d),
     versions: d.versions.map((v) => ({ id: d.id, version: v.version, name: v.name, workspaceId, fields: v.fields })),
   }))
   const find = (id: string) => blocks.find((b) => b.id === id) ?? null

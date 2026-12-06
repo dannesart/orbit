@@ -9,7 +9,7 @@ import { createDefinitionEditor } from '../app/definitions/editor'
 import { createLeaveGuard, hasUnsavedWork, leaveDecision } from '../app/definitions/leaving'
 import { setSignOutCheck, signOutWith } from '../app/utils/signOut'
 
-const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
+const MADE: DefinitionDetail = { id: 'd1', name: 'Person', description: '', icon: 'definition' as const, color: 'slate' as const, createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
 
 describe('unsaved work', () => {
   const blank = blankDraft()
@@ -84,7 +84,7 @@ describe('the creation page’s protection', () => {
     p.guard.answer(false)
     expect(await leaving).toBe(false)
     expect(p.guard.asking.value).toBe(false)
-    expect(p.editor.request()).toEqual({ name: 'Person', fields: [{ name: 'email', type: 'string' }] })
+    expect(p.editor.request()).toEqual({ name: 'Person', description: '', icon: 'definition', color: 'slate', fields: [{ name: 'email', type: 'string' }] })
   })
 
   it('leaves only by an explicit Discard', async () => {
@@ -195,7 +195,7 @@ describe('signing out with the creation page open', () => {
     p.guard.answer(false) // DiscardDialog answers false for Keep editing and for Escape alike
     expect(await out).toBe(false)
     expect(s.done).toEqual([])
-    expect(p.editor.request()).toEqual({ name: 'Person', fields: [{ name: 'email', type: 'string' }] })
+    expect(p.editor.request()).toEqual({ name: 'Person', description: '', icon: 'definition', color: 'slate', fields: [{ name: 'email', type: 'string' }] })
     expect(p.unload()).toBe(true) // still protected
     s.stop()
   })

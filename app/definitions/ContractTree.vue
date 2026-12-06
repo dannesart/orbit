@@ -12,6 +12,7 @@ import { type DefinitionRef, type Field, MAX_OBJECT_LEVELS, type PropertyPath, p
 import type { Catalogue } from './catalogue'
 import { typeWords } from './draft'
 import ContractTree from './ContractTree.vue'
+import DefinitionTile from './DefinitionTile.vue'
 import DefinitionsIcon from './DefinitionsIcon.vue'
 import NameText from './NameText.vue'
 
@@ -33,6 +34,13 @@ const flip = (name: string) => {
 const resolved = (f: Field) => (f.type === 'reference' ? props.catalogue.resolve(f.definition) : null)
 const count = (n: number) => (n === 1 ? '1 property' : `${n} properties`)
 const deeper = computed(() => props.level < MAX_OBJECT_LEVELS)
+/** What a property holds, in words: its type, an object's size, or exactly the version it references. */
+function holds(f: Field): string {
+  if (f.type === 'object') return `Object · ${count(f.fields.length)}`
+  if (f.type !== 'reference') return typeWords[f.type]
+  const label = props.catalogue.label(f.definition)
+  return resolved(f) ? label : `${label} can’t be found here`
+}
 </script>
 
 <template>
@@ -51,26 +59,29 @@ const deeper = computed(() => props.level < MAX_OBJECT_LEVELS)
           <DefinitionsIcon name="chevron" class="size-3 transition-transform" :class="{ 'rotate-90': open.has(f.name) }" />
         </button>
         <span v-else class="w-5 shrink-0" aria-hidden="true" />
-        <span v-if="f.type === 'reference'" class="grid size-6 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600 ring-1 ring-slate-200"><DefinitionsIcon name="definition" class="size-3.5" /></span>
-        <span v-else class="grid size-6 shrink-0 place-items-center rounded-md" :class="f.type === 'object' ? 'bg-accent-50 text-accent-600' : 'bg-slate-100 text-slate-500'">
+        <DefinitionTile v-if="f.type === 'reference'" :appearance="catalogue.find(f.definition.id)?.appearance" size="xs" />
+        <span v-else class="grid size-6 shrink-0 place-items-center rounded-md" :class="f.type === 'object' ? 'bg-white text-slate-700 ring-1 ring-slate-300' : 'bg-slate-100 text-slate-500'">
           <DefinitionsIcon :name="f.type" class="size-3.5" />
         </span>
-        <span class="min-w-0 font-mono [overflow-wrap:anywhere] text-slate-900"><NameText :name="f.name" /></span>
+        <!-- The name, and on phones what it holds underneath (beside it, there'd be no room for the name) -->
+        <span class="min-w-0 flex-1">
+          <span class="block font-mono [overflow-wrap:anywhere] text-slate-900"><NameText :name="f.name" /></span>
+          <span class="block truncate text-[11px] sm:hidden" :class="f.type === 'reference' && !resolved(f) ? 'font-medium text-red-700' : 'text-slate-500'" data-contract-small>{{ holds(f) }}</span>
+        </span>
         <span class="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-slate-500">
           <template v-if="f.type === 'reference'">
-            <span v-if="resolved(f)" class="flex min-w-0 items-center gap-1" data-contract-reference>
+            <span v-if="resolved(f)" class="hidden min-w-0 items-center gap-1 sm:flex" data-contract-reference>
               <DefinitionsIcon name="reference" class="size-3 shrink-0 text-slate-400" />
               <NuxtLink v-if="versionHref" :to="versionHref(f.definition)" class="link truncate">{{ catalogue.label(f.definition) }}</NuxtLink>
               <span v-else class="truncate">{{ catalogue.label(f.definition) }}</span>
             </span>
-            <span v-else class="font-medium text-red-700" data-unresolved>{{ catalogue.label(f.definition) }} can’t be found here</span>
+            <span v-else class="hidden font-medium text-red-700 sm:inline" data-unresolved>{{ holds(f) }}</span>
           </template>
-          <template v-else-if="f.type === 'object'">Object · {{ count(f.fields.length) }}</template>
-          <template v-else>{{ typeWords[f.type] }}</template>
+          <span v-else class="hidden sm:inline">{{ holds(f) }}</span>
           <span class="rounded-full px-1.5 py-px text-[10px] font-medium" :class="f.optional ? 'bg-slate-100 text-slate-500' : 'bg-accent-50 text-accent-700'">{{ f.optional ? 'Optional' : 'Required' }}</span>
         </span>
       </div>
-      <div v-if="f.type === 'object' && f.fields.length && deeper" class="ml-2.5 border-l-2 border-accent-100 pl-3">
+      <div v-if="f.type === 'object' && f.fields.length && deeper" class="ml-2.5 border-l-2 border-slate-200 pl-3">
         <ContractTree :fields="f.fields" :catalogue="catalogue" :level="level + 1" :path="[...path, f.name]" :version-href="versionHref" />
       </div>
       <div v-else-if="f.type === 'reference' && open.has(f.name) && resolved(f) && deeper" class="ml-2.5 border-l-2 border-dashed border-slate-200 pl-3" data-contract-reference-contents>

@@ -265,8 +265,8 @@ describe('The catalogue', () => {
     expect(catalogue).toEqual({
       mayCreate: false,
       definitions: [
-        { id: address.id, name: 'Address', versions: [{ version: 1, name: 'Address', fields: ADDRESS }, { version: 2, name: 'Address', fields: [{ name: 'street', type: 'string' }] }] },
-        { id: person.id, name: 'Person', versions: [{ version: 1, name: 'Person', fields: person.versions[0]!.fields }] },
+        { id: address.id, name: 'Address', description: '', icon: 'definition', color: 'slate', versions: [{ version: 1, name: 'Address', fields: ADDRESS }, { version: 2, name: 'Address', fields: [{ name: 'street', type: 'string' }] }] },
+        { id: person.id, name: 'Person', description: '', icon: 'definition', color: 'slate', versions: [{ version: 1, name: 'Person', fields: person.versions[0]!.fields }] },
       ],
     })
     expect((await listCatalogue(sql(), w.steward.id, w.ws))!.mayCreate).toBe(true)

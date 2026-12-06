@@ -29,6 +29,21 @@ export function libraryState(pending: boolean, error: unknown, data: DefinitionL
   return data.definitions.length ? 'listed' : 'empty'
 }
 
+/**
+ * The Definitions whose name or description contains the search, ignoring case and surrounding
+ * spaces; all of them for an empty search. Presentation only: the Library's order is kept.
+ */
+export function searchDefinitions<D extends { name: string; description: string }>(definitions: readonly D[], query: string): D[] {
+  const q = query.trim().toLocaleLowerCase()
+  if (!q) return [...definitions]
+  return definitions.filter((d) => d.name.toLocaleLowerCase().includes(q) || d.description.toLocaleLowerCase().includes(q))
+}
+
+/** How the Library shows Definitions: cards in a grid, or compact rows. Remembered per browser. */
+export type LibraryView = 'grid' | 'list'
+export const LIBRARY_VIEW_KEY = 'orbit:definitions-view'
+export const libraryViewOf = (stored: unknown): LibraryView => (stored === 'list' ? 'list' : 'grid')
+
 /** "3 properties", "1 property". */
 export const propertyCount = (n: number) => (n === 1 ? '1 property' : `${n} properties`)
 

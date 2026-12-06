@@ -11,7 +11,7 @@ import { staleWords } from '#shared/features/definitionVersions'
 import type { DefinitionDetail, DefinitionVersionView } from '~~/server/utils/definitions'
 import type { Catalogue } from './catalogue'
 import DiscardDialog from './DiscardDialog.vue'
-import { changeWords } from './draft'
+import { type Draft, changeWords } from './draft'
 import { createLeaveGuard } from './leaving'
 import { versionPath } from './library'
 import ModelBuilder from './ModelBuilder.vue'
@@ -27,6 +27,8 @@ const emit = defineEmits<{
   stale: []
   /** Discarded, to start a new draft from the latest version. */
   restart: []
+  /** The draft as it is now: for the Preview to try, never sent from there. */
+  draft: [Draft]
 }>()
 
 const editor = createVersionEditor({
@@ -58,6 +60,7 @@ onBeforeUnmount(() => {
   stopAskingAtSignOut()
 })
 watch(saving, (now) => { if (!now) held.value = false })
+watch(draft, (now) => emit('draft', now), { immediate: true })
 
 async function discard() {
   if (await guard.beforeLeave()) emit('close')
@@ -79,7 +82,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
     <span class="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200" data-draft-badge>Draft · not published</span>
     <h2 id="draft-title" ref="heading" tabindex="-1" class="mt-3 text-xl font-semibold tracking-tight text-slate-900 focus:outline-none">Draft of version {{ nextNumber }}</h2>
     <p class="mt-1 text-sm text-pretty text-slate-500" data-draft-base>
-      Started from version {{ base.version }}, the latest. Version {{ base.version }} stays exactly as it is; nothing here is published until it’s saved as version {{ nextNumber }}.
+      From version {{ base.version }}, the latest. Nothing is published until it’s saved.
     </p>
 
     <ModelBuilder class="mt-6" :draft="draft" id-prefix="next-version" :catalogue="catalogue" :workspace-id="workspaceId" @update:draft="editor.setDraft($event)" />

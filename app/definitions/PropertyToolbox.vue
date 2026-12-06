@@ -14,11 +14,12 @@
 // the model, its basic types one compact strip and its Definitions folded away.
 //
 // Ported from the approved Orbit Studio experiment (d166c65, app/dev/definitions/PropertyToolbox.vue),
-// without the experiment's Orbit-provided samples or appearance.
+// without the experiment's Orbit-provided samples. Each Definition shows its own icon and colour.
 import type { PropertyType } from '#shared/features/definitions'
 import type { Block } from './builder'
 import type { BuildingBlock, Catalogue } from './catalogue'
 import { typeWords } from './draft'
+import DefinitionTile from './DefinitionTile.vue'
 import DefinitionsIcon from './DefinitionsIcon.vue'
 
 const props = defineProps<{ target: string | null; catalogue: Catalogue }>()
@@ -80,7 +81,7 @@ const heading = 'text-[11px] font-medium tracking-wide text-slate-400 uppercase'
             @dragstart="emit('drag', $event, { type: t })"
             @dragend="emit('dragend')"
           >
-            <span class="grid size-6 shrink-0 place-items-center rounded-lg" :class="t === 'object' ? 'bg-accent-50 text-accent-600' : 'bg-slate-100 text-slate-600'">
+            <span class="grid size-6 shrink-0 place-items-center rounded-lg" :class="t === 'object' ? 'bg-white text-slate-700 ring-1 ring-slate-300' : 'bg-slate-100 text-slate-600'">
               <DefinitionsIcon :name="t" class="size-3.5" />
             </span>
             {{ typeWords[t] }}
@@ -117,7 +118,7 @@ const heading = 'text-[11px] font-medium tracking-wide text-slate-400 uppercase'
             @dragstart="emit('drag', $event, blockFor(b))"
             @dragend="emit('dragend')"
           >
-            <span class="grid size-6 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600"><DefinitionsIcon name="definition" class="size-3.5" /></span>
+            <DefinitionTile :appearance="b.appearance" size="xs" />
             <span class="min-w-0 truncate">{{ b.name }}</span>
           </button>
           <!-- The version it will reference: exactly this one, chosen here. -->

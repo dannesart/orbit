@@ -1,6 +1,9 @@
 import {
   type DefinitionRef, type DefinitionVersion, type Field, MAX_OBJECT_LEVELS, type Resolve, checkFields, defineVersion, refOf,
 } from '#shared/features/definitions'
+import {
+  type Appearance, DEFAULT_APPEARANCE, DEFINITION_COLORS, DEFINITION_ICONS, DESCRIPTION_MAX, appearanceOf, isDefinitionColor, isDefinitionIcon,
+} from '#shared/features/definitionAppearance'
 import { staleWords, unchangedFrom, unchangedWords } from '#shared/features/definitionVersions'
 import { describeDefinitionIssue, refWords } from '#shared/features/definitionWords'
 import { SQL_MAY, mayCreateDefinitions } from './authority'
@@ -29,10 +32,21 @@ export const PROPERTY_NAME_MAX = 64
 /** Properties in one version, at most: a bound on what one request may store. */
 export const PROPERTIES_MAX = 200
 
-/** One Definition in a workspace's Library: what it's called, its latest version and how many properties that has. */
-export interface DefinitionSummary {
-  id: string
+/**
+ * What a Definition is called and looks like now (migration 011): its identity's metadata, for people.
+ * Never part of a version: changing it makes none, and every version keeps the name it was published with.
+ */
+export interface DefinitionMetadata {
   name: string
+  /** Optional: '' when there's none. */
+  description: string
+  icon: Appearance['icon']
+  color: Appearance['color']
+}
+
+/** One Definition in a workspace's Library: what it's called and looks like, its latest version and how many properties that has. */
+export interface DefinitionSummary extends DefinitionMetadata {
+  id: string
   version: number
   /** Top-level properties of the latest version. */
   properties: number
@@ -53,9 +67,8 @@ export interface DefinitionVersionView {
   createdAt: string
 }
 
-export interface DefinitionDetail {
+export interface DefinitionDetail extends DefinitionMetadata {
   id: string
-  name: string
   createdAt: string
   /** Every version, oldest first. */
   versions: DefinitionVersionView[]
@@ -63,10 +76,10 @@ export interface DefinitionDetail {
   mayCreateVersions: boolean
 }
 
-export type NewDefinition = { name: string; fields: Field[] }
+export type NewDefinition = DefinitionMetadata & { fields: Field[] }
 
-/** Why a request can't become a Definition: in words, the approved ones wherever they exist. */
-export type DefinitionProblem = { reason: 'invalid_name' | 'invalid_fields'; problems: string[] }
+/** Why a request can't become a Definition, or its metadata: in words, the approved ones wherever they exist. */
+export type DefinitionProblem = { reason: 'invalid_name' | 'invalid_fields' | 'invalid_metadata'; problems: string[] }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -83,6 +96,35 @@ export function parseDefinitionName(input: unknown): { name: string } | { error:
   if (length(name) > DEFINITION_NAME_MAX) return { error: `Keep its name under ${DEFINITION_NAME_MAX} characters.` }
   if (/\p{Cc}/u.test(name)) return { error: 'That name has characters we can’t use.' }
   return { name }
+}
+
+/** A description: optional, trimmed, at most DESCRIPTION_MAX characters; line breaks allowed, other control characters not. */
+export function parseDefinitionDescription(input: unknown): { description: string } | { error: string } {
+  if (input === undefined || input === null) return { description: '' }
+  if (typeof input !== 'string') return { error: 'A description is text.' }
+  const description = input.trim()
+  if (length(description) > DESCRIPTION_MAX) return { error: `Keep its description under ${DESCRIPTION_MAX} characters.` }
+  if (/[^\P{Cc}\n]/u.test(description)) return { error: 'That description has characters we can’t use.' }
+  return { description }
+}
+
+/**
+ * A Definition's metadata from a request: its name, and optionally a description, an icon and a colour.
+ * Left out, the description is none and the appearance the default (the Definition icon, in slate).
+ * Only Orbit's own icon and colour identifiers are accepted: never markup or styles from a request.
+ */
+export function parseMetadata(input: { name: unknown; description?: unknown; icon?: unknown; color?: unknown }): { ok: true; value: DefinitionMetadata } | ({ ok: false } & DefinitionProblem) {
+  const name = parseDefinitionName(input.name)
+  if ('error' in name) return { ok: false, reason: 'invalid_name', problems: [name.error] }
+  const problems: string[] = []
+  const description = parseDefinitionDescription(input.description)
+  if ('error' in description) problems.push(description.error)
+  const icon = input.icon ?? DEFAULT_APPEARANCE.icon
+  const color = input.color ?? DEFAULT_APPEARANCE.color
+  if (!isDefinitionIcon(icon)) problems.push(`Choose one of Orbit’s ${DEFINITION_ICONS.length} icons.`)
+  if (!isDefinitionColor(color)) problems.push(`Choose one of Orbit’s ${DEFINITION_COLORS.length} colours.`)
+  if ('error' in description || !isDefinitionIcon(icon) || !isDefinitionColor(color)) return { ok: false, reason: 'invalid_metadata', problems }
+  return { ok: true, value: { name: name.name, description: description.description, icon, color } }
 }
 
 const SCALAR_TYPES = new Set(['string', 'number', 'boolean'])
@@ -204,13 +246,16 @@ async function resolveContract(db: Queryable, workspaceId: string, fields: reado
   return { resolve, problems: [...new Set(issues.map((issue) => describeDefinitionIssue(issue, label)))] }
 }
 
-/** A new Definition from a request's name and properties, or why not (all problems at once). */
-export function parseNewDefinition(nameInput: unknown, fieldsInput: unknown): { ok: true; value: NewDefinition } | ({ ok: false } & DefinitionProblem) {
-  const name = parseDefinitionName(nameInput)
-  if ('error' in name) return { ok: false, reason: 'invalid_name', problems: [name.error] }
+/** Metadata a new Definition may be made with, besides its name. */
+export type NewDefinitionAbout = { description?: unknown; icon?: unknown; color?: unknown }
+
+/** A new Definition from a request's metadata and properties, or why not. */
+export function parseNewDefinition(nameInput: unknown, fieldsInput: unknown, about: NewDefinitionAbout = {}): { ok: true; value: NewDefinition } | ({ ok: false } & DefinitionProblem) {
+  const metadata = parseMetadata({ name: nameInput, ...about })
+  if (!metadata.ok) return metadata
   const parsed = parseVersionFields(fieldsInput)
   if ('problems' in parsed) return { ok: false, reason: 'invalid_fields', problems: parsed.problems }
-  return { ok: true, value: { name: name.name, fields: parsed.fields } }
+  return { ok: true, value: { ...metadata.value, fields: parsed.fields } }
 }
 
 export type CreateDefinitionResult =
@@ -225,10 +270,12 @@ export type CreateDefinitionResult =
  * ('forbidden'). Checked before writing (with the actor's standing locked until commit, so a
  * demotion can't slip in between) and again inside the statement that writes.
  */
-export async function createDefinition(db: Db, actorId: string, workspaceId: string, nameInput: unknown, fieldsInput: unknown): Promise<CreateDefinitionResult> {
-  const parsed = parseNewDefinition(nameInput, fieldsInput)
+export async function createDefinition(
+  db: Db, actorId: string, workspaceId: string, nameInput: unknown, fieldsInput: unknown, about: NewDefinitionAbout = {},
+): Promise<CreateDefinitionResult> {
+  const parsed = parseNewDefinition(nameInput, fieldsInput, about)
   if (!parsed.ok) return parsed
-  const { name, fields } = parsed.value
+  const { name, description, icon, color, fields } = parsed.value
   return db.begin(async (tx): Promise<CreateDefinitionResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
@@ -238,8 +285,8 @@ export async function createDefinition(db: Db, actorId: string, workspaceId: str
     if (contract.problems.length) return { ok: false, reason: 'invalid_fields', problems: contract.problems }
 
     const [made] = await tx<{ id: string }[]>`
-      INSERT INTO orbit.definitions (workspace_id, name, created_by)
-      SELECT w.id, ${name}, m.user_id
+      INSERT INTO orbit.definitions (workspace_id, name, description, icon, color, created_by)
+      SELECT w.id, ${name}, ${description}, ${icon}, ${color}, m.user_id
       FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
       WHERE w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.createDefinition)}
       RETURNING id
@@ -359,6 +406,11 @@ export async function createDefinitionVersion(
   }
 }
 
+/** A stored Definition's metadata, safe to show: an appearance Orbit doesn't know shows as the default. */
+const metadataOf = (row: { name: string; description: string; icon: string; color: string }): DefinitionMetadata => ({
+  name: row.name, description: row.description, ...appearanceOf(row),
+})
+
 /** The asking person's standing here (not locked), or null when they don't belong. */
 async function standing(db: Queryable, userId: string, workspaceId: string) {
   if (!isOrbitId(workspaceId)) return null
@@ -377,8 +429,8 @@ async function standing(db: Queryable, userId: string, workspaceId: string) {
 export async function listDefinitions(db: Db, userId: string, workspaceId: string): Promise<DefinitionLibrary | null> {
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null
-  const rows = await db<{ id: string; name: string; version: number; properties: number; createdAt: Date }[]>`
-    SELECT d.id, d.name, v.version, jsonb_array_length(v.fields) AS properties, d.created_at AS "createdAt"
+  const rows = await db<{ id: string; name: string; description: string; icon: string; color: string; version: number; properties: number; createdAt: Date }[]>`
+    SELECT d.id, d.name, d.description, d.icon, d.color, v.version, jsonb_array_length(v.fields) AS properties, d.created_at AS "createdAt"
     FROM orbit.definitions d
     JOIN LATERAL (
       SELECT version, fields FROM orbit.definition_versions WHERE definition_id = d.id ORDER BY version DESC LIMIT 1
@@ -387,7 +439,7 @@ export async function listDefinitions(db: Db, userId: string, workspaceId: strin
     ORDER BY lower(d.name), d.created_at, d.id
   `
   return {
-    definitions: rows.map((r) => ({ id: r.id, name: r.name, version: r.version, properties: r.properties, createdAt: r.createdAt.toISOString() })),
+    definitions: rows.map((r) => ({ id: r.id, ...metadataOf(r), version: r.version, properties: r.properties, createdAt: r.createdAt.toISOString() })),
     mayCreate: mayCreateDefinitions(actor),
   }
 }
@@ -401,8 +453,8 @@ export async function getDefinition(db: Db, userId: string, workspaceId: string,
 }
 
 async function readDefinition(db: Queryable, workspaceId: string, definitionId: string, mayCreateVersions: boolean): Promise<DefinitionDetail | null> {
-  const [definition] = await db<{ id: string; name: string; createdAt: Date }[]>`
-    SELECT id, name, created_at AS "createdAt" FROM orbit.definitions WHERE id = ${definitionId} AND workspace_id = ${workspaceId}
+  const [definition] = await db<{ id: string; name: string; description: string; icon: string; color: string; createdAt: Date }[]>`
+    SELECT id, name, description, icon, color, created_at AS "createdAt" FROM orbit.definitions WHERE id = ${definitionId} AND workspace_id = ${workspaceId}
   `
   if (!definition) return null
   const versions = await db<{ version: number; name: string; fields: Field[]; createdAt: Date }[]>`
@@ -411,7 +463,7 @@ async function readDefinition(db: Queryable, workspaceId: string, definitionId: 
   `
   return {
     id: definition.id,
-    name: definition.name,
+    ...metadataOf(definition),
     createdAt: definition.createdAt.toISOString(),
     versions: versions.map((v) => ({ version: v.version, name: v.name, fields: v.fields, createdAt: v.createdAt.toISOString() })),
     mayCreateVersions,
@@ -419,9 +471,8 @@ async function readDefinition(db: Queryable, workspaceId: string, definitionId: 
 }
 
 /** One Definition as a building block: what it's called now, and every version's contract (oldest first). */
-export interface CatalogueEntry {
+export interface CatalogueEntry extends DefinitionMetadata {
   id: string
-  name: string
   versions: { version: number; name: string; fields: Field[] }[]
 }
 
@@ -440,8 +491,8 @@ export interface DefinitionCatalogue {
 export async function listCatalogue(db: Db, userId: string, workspaceId: string): Promise<DefinitionCatalogue | null> {
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null
-  const rows = await db<{ id: string; name: string; version: number; versionName: string; fields: Field[] }[]>`
-    SELECT d.id, d.name, v.version, v.name AS "versionName", v.fields
+  const rows = await db<{ id: string; name: string; description: string; icon: string; color: string; version: number; versionName: string; fields: Field[] }[]>`
+    SELECT d.id, d.name, d.description, d.icon, d.color, v.version, v.name AS "versionName", v.fields
     FROM orbit.definitions d
     JOIN orbit.definition_versions v ON v.definition_id = d.id AND v.workspace_id = d.workspace_id
     WHERE d.workspace_id = ${workspaceId}
@@ -450,8 +501,50 @@ export async function listCatalogue(db: Db, userId: string, workspaceId: string)
   const definitions: CatalogueEntry[] = []
   for (const r of rows) {
     let entry = definitions.at(-1)
-    if (entry?.id !== r.id) definitions.push((entry = { id: r.id, name: r.name, versions: [] }))
+    if (entry?.id !== r.id) definitions.push((entry = { id: r.id, ...metadataOf(r), versions: [] }))
     entry.versions.push({ version: r.version, name: r.versionName, fields: r.fields })
   }
   return { definitions, mayCreate: mayCreateDefinitions(actor) }
+}
+
+export type UpdateMetadataResult =
+  | { ok: true; definition: DefinitionDetail }
+  | { ok: false; reason: 'not_found' | 'forbidden' }
+  | ({ ok: false } & DefinitionProblem)
+
+/**
+ * Changes a Definition's metadata: its current name, description, icon and colour, all four at once
+ * (exactly what the request gives), for an owner or steward. Metadata only: no version is made or
+ * touched, so the identity, every version (and the name each was published with), every reference
+ * and every dependency stay exactly as they were. Checked with the actor's standing locked, and again
+ * inside the statement that writes. Outsiders, other workspaces' Definitions and unknown ids are
+ * 'not_found'; members 'forbidden'. Two people changing it at once: the later change is what remains.
+ */
+export async function updateDefinitionMetadata(
+  db: Db, actorId: string, workspaceId: string, definitionId: string, input: { name: unknown; description: unknown; icon: unknown; color: unknown },
+): Promise<UpdateMetadataResult> {
+  // All four, always: a missing description must never quietly become none.
+  if ([input.name, input.description, input.icon, input.color].some((v) => v === undefined)) {
+    return { ok: false, reason: 'invalid_metadata', problems: ['Send its name, description, icon and colour together.'] }
+  }
+  const parsed = parseMetadata(input)
+  if (!parsed.ok) return parsed
+  if (!isOrbitId(definitionId)) return { ok: false, reason: 'not_found' }
+  const { name, description, icon, color } = parsed.value
+  return db.begin(async (tx): Promise<UpdateMetadataResult> => {
+    const actor = await lockStanding(tx, actorId, workspaceId)
+    if (!actor) return { ok: false, reason: 'not_found' }
+    const [definition] = await tx`SELECT 1 FROM orbit.definitions WHERE id = ${definitionId} AND workspace_id = ${workspaceId}`
+    if (!definition) return { ok: false, reason: 'not_found' }
+    if (!mayCreateDefinitions(actor)) return { ok: false, reason: 'forbidden' }
+    const [updated] = await tx`
+      UPDATE orbit.definitions d SET name = ${name}, description = ${description}, icon = ${icon}, color = ${color}
+      FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+      WHERE d.id = ${definitionId} AND d.workspace_id = w.id AND w.id = ${workspaceId} AND m.user_id = ${actorId}
+        AND ${tx.unsafe(SQL_MAY.createDefinition)}
+      RETURNING d.id
+    `
+    if (!updated) return { ok: false, reason: 'forbidden' }
+    return { ok: true, definition: (await readDefinition(tx, workspaceId, definitionId, true))! }
+  })
 }
