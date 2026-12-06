@@ -77,6 +77,23 @@ export function mayCreateDefinitions(actor: Standing): boolean {
   return actor.owner || actor.role === 'admin'
 }
 
+/**
+ * Whether `actor` may make Workflows here: every member, whatever their role. Making one doesn't make
+ * it theirs: it belongs to the workspace, and the owner and stewards may change it too.
+ */
+export function mayCreateWorkflows(actor: Standing): boolean {
+  return actor.role === 'admin' || actor.role === 'member'
+}
+
+/**
+ * Whether `actor` may change a Workflow's draft (made by `createdBy`): the owner and stewards, any
+ * Workflow's; a member, those they made, while they belong here. Every member may look at every
+ * Workflow. Publishing and running them are separate, later decisions: this grants neither.
+ */
+export function mayEditWorkflowDraft(actor: Standing, createdBy: string): boolean {
+  return actor.owner || actor.role === 'admin' || createdBy === actor.userId
+}
+
 /** Whether `actor` may withdraw an invitation offering `role`. */
 export function mayRevoke(actor: Standing, role: Role): boolean {
   return mayInvite(actor, role) // whoever may offer a role may withdraw such an offer
@@ -118,6 +135,10 @@ export const SQL_MAY = {
   transfer: `(${IS_OWNER} AND ${NOT_SELF_OR_OWNER})`,
   /** Making a Definition in `w`, or a next version of one (mayCreateDefinitions). */
   createDefinition: `(${IS_OWNER} OR m.role = 'admin')`,
+  /** Making a Workflow in `w` (mayCreateWorkflows): any member, whatever their role. */
+  createWorkflow: `(m.role IN ('admin', 'member'))`,
+  /** Changing the draft of Workflow `wf` in `w` (mayEditWorkflowDraft). */
+  editWorkflowDraft: `(${IS_OWNER} OR m.role = 'admin' OR wf.created_by = m.user_id)`,
 } as const
 
 /**
