@@ -338,8 +338,36 @@ describe('What the database holds, whatever code writes', () => {
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = ' padded' WHERE workflow_id = ${id}`, '23514')
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = '' WHERE workflow_id = ${id}`, '23514')
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, description = ${'x'.repeat(281)} WHERE workflow_id = ${id}`, '23514')
-    await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, graph = '[]' WHERE workflow_id = ${id}`, '23514')
-    await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, graph = '{"steps":{}}' WHERE workflow_id = ${id}`, '23514')
+  })
+
+  it('keeps a graph’s shape: both lists present, as lists; a missing key is refused, not let through', async () => {
+    const { u, ws } = await seeded()
+    const made = await createWorkflow(root.sql, u, ws, { name: 'Graphs' })
+    if (!made.ok) throw new Error('not made')
+    const id = made.workflow.id
+    const refused = [
+      '{}', // an empty object: neither list
+      '{"connections":[]}', // steps missing
+      '{"steps":[]}', // connections missing
+      '{"steps":{},"connections":[]}', // steps not a list
+      '{"steps":[],"connections":"none"}', // connections not a list
+      '{"steps":null,"connections":[]}', // a JSON null is no list either
+      '[]', // not an object
+      'null',
+      '"graph"',
+    ]
+    // (Bound as text and cast here: the driver would send a string bound as jsonb as a JSON string.)
+    for (const graph of refused) {
+      await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Changed', graph = ${graph}::text::jsonb WHERE workflow_id = ${id}`, '23514')
+      // Never at creation either.
+      await failsWith(root.sql.begin(async (tx) => {
+        const [wf] = await tx<{ id: string }[]>`INSERT INTO orbit.workflows (workspace_id, created_by) VALUES (${ws}, ${u}) RETURNING id`
+        await tx`INSERT INTO orbit.workflow_drafts (workflow_id, workspace_id, name, graph, updated_by) VALUES (${wf!.id}, ${ws}, 'Shapeless', ${graph}::text::jsonb, ${u})`
+      }), '23514')
+    }
+    // A valid empty graph, in either key order, is accepted.
+    await root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Changed', graph = '{"connections":[],"steps":[]}' WHERE workflow_id = ${id}`
+    expect((await draftRow(id, root.sql))!.graph).toEqual({ steps: [], connections: [] })
   })
 
   it('leaves identities, makers, times and workspaces to the database: orbit_app can’t choose or change them', async () => {

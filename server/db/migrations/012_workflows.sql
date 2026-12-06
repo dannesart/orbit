@@ -47,9 +47,13 @@ CREATE TABLE orbit.workflow_drafts (
   name text NOT NULL CONSTRAINT workflow_drafts_name CHECK (char_length(name) BETWEEN 1 AND 64 AND name = btrim(name)),
   description text NOT NULL DEFAULT ''
     CONSTRAINT workflow_drafts_description CHECK (char_length(description) <= 280 AND description = btrim(description)),
-  -- Its steps and connections, as Orbit's model writes them. Their soundness is Orbit's to check.
+  -- Its steps and connections, as Orbit's model writes them: an object with both lists, always. Only
+  -- that shape is held here; what may be in the lists is Orbit's to check. (A missing key reads as
+  -- SQL NULL, which a CHECK would let through: coalesce makes it a refusal.)
   graph jsonb NOT NULL CONSTRAINT workflow_drafts_graph CHECK (
-    jsonb_typeof(graph) = 'object' AND jsonb_typeof(graph -> 'steps') = 'array' AND jsonb_typeof(graph -> 'connections') = 'array'
+    jsonb_typeof(graph) = 'object'
+    AND coalesce(jsonb_typeof(graph -> 'steps'), '') = 'array'
+    AND coalesce(jsonb_typeof(graph -> 'connections'), '') = 'array'
   ),
   -- Who saved the current revision, and when (the database's time).
   updated_by uuid NOT NULL REFERENCES orbit.users (id),
