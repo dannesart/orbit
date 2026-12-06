@@ -1,11 +1,11 @@
 <!--
   The workspace navigation's icons, in the style of Orbit's menu icons (16×16, 1.5 stroke).
-  Home is a small orbit with its moon; Definitions is a card listing what something contains (the
+  Home is a small orbit with its moon; Workflows is one step handing on to the next; Definitions is a card listing what something contains (the
   Definitions Library's own icon); Settings and About are the icons the workspace menu used.
   Decorative: the navigation always shows the label beside it.
 -->
 <script setup lang="ts">
-defineProps<{ name: 'home' | 'definitions' | 'people' | 'settings' | 'about' }>()
+defineProps<{ name: 'home' | 'workflows' | 'definitions' | 'people' | 'settings' | 'about' }>()
 </script>
 
 <template>
@@ -14,6 +14,11 @@ defineProps<{ name: 'home' | 'definitions' | 'people' | 'settings' | 'about' }>(
       <circle cx="8" cy="8" r="5.5" />
       <circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none" />
       <circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'workflows'">
+      <rect x="1.75" y="2.75" width="5" height="4" rx="1.25" />
+      <rect x="9.25" y="9.25" width="5" height="4" rx="1.25" />
+      <path d="M6.75 4.75h2.5a2 2 0 0 1 2 2v2.5" />
     </template>
     <template v-else-if="name === 'definitions'">
       <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" />
