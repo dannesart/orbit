@@ -144,11 +144,11 @@ describe('What doesn’t make a version', () => {
     expect(await stored(w.id)).toHaveLength(3)
   })
 
-  it('refuses unsound properties in Orbit’s words, and objects and references as in version 1', async () => {
+  it('refuses unsound properties in Orbit’s words, at any level, as in version 1', async () => {
     const w = await world()
     expect(await w.next(w.owner, 1, [])).toMatchObject({ reason: 'invalid_fields', problems: ['Add at least one property.'] })
     expect(await w.next(w.owner, 1, [{ name: 'email', type: 'string' }, { name: 'email', type: 'number' }])).toMatchObject({ reason: 'invalid_fields' })
-    expect(await w.next(w.owner, 1, [{ name: 'home', type: 'object', fields: [{ name: 'city', type: 'string' }] }])).toMatchObject({ reason: 'invalid_fields' })
+    expect(await w.next(w.owner, 1, [{ name: 'home', type: 'object', fields: [{ name: 'city', type: 'string' }, { name: 'City', type: 'string' }] }])).toMatchObject({ reason: 'invalid_fields', problems: ['In home: “city” and “City” differ only in capital letters. Use one name, or two clearly different ones.'] })
     expect(await w.next(w.owner, 1, [{ name: 'email', type: 'string', version: 9 }])).toMatchObject({ reason: 'invalid_fields' })
     expect(await stored(w.id)).toHaveLength(1)
   })

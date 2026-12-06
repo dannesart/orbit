@@ -1,6 +1,8 @@
-import { type DefinitionVersion, type Field, checkFields, defineVersion } from '#shared/features/definitions'
+import {
+  type DefinitionRef, type DefinitionVersion, type Field, MAX_OBJECT_LEVELS, type Resolve, checkFields, defineVersion, refOf,
+} from '#shared/features/definitions'
 import { staleWords, unchangedFrom, unchangedWords } from '#shared/features/definitionVersions'
-import { describeDefinitionIssue } from '#shared/features/definitionWords'
+import { describeDefinitionIssue, refWords } from '#shared/features/definitionWords'
 import { SQL_MAY, mayCreateDefinitions } from './authority'
 import type { Db, Queryable } from './db'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
@@ -11,10 +13,14 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * versions: it's made together with version 1, each next version follows the latest (and only when
  * its contract differs from the latest's), and they're listed and shown.
  *
- * The contract is Orbit's own check (checkFields, defineVersion), with the approved naming rule and
- * the approved words for its problems. The database holds the integrity (one workspace per
- * Definition and its versions, numbering, immutability, version 1 at commit); authority is checked
- * here, before and inside the statement that writes (authority.ts), as for invitations.
+ * A version's contract is composed as Orbit's model allows: text, number and yes/no properties,
+ * local objects with their own properties, and references to exact versions of the workspace's
+ * Definitions (an earlier version of the same one included). The contract is Orbit's own check
+ * (checkFields, defineVersion), resolved against this workspace's versions only, with the approved
+ * naming rule and the approved words for its problems. The database holds the integrity (one
+ * workspace per Definition and its versions, numbering, immutability, version 1 at commit, and since
+ * migration 010 every reference: it exists, in the same workspace, recorded from the contract
+ * itself); authority is checked here, before and inside the statement that writes (authority.ts).
  */
 
 export const DEFINITION_NAME_MAX = 64
@@ -80,39 +86,122 @@ export function parseDefinitionName(input: unknown): { name: string } | { error:
 }
 
 const SCALAR_TYPES = new Set(['string', 'number', 'boolean'])
-const typeWords: Record<string, string> = { object: 'an object', reference: 'another Definition' }
+const KEYS: Record<string, readonly string[]> = {
+  string: ['name', 'type', 'optional'],
+  number: ['name', 'type', 'optional'],
+  boolean: ['name', 'type', 'optional'],
+  object: ['name', 'type', 'optional', 'fields'],
+  reference: ['name', 'type', 'optional', 'definition'],
+}
+/** Problems only the workspace's versions can answer: judged inside the transaction (resolveContract). */
+const REFERENCE_PROBLEMS = new Set(['unresolved_reference', 'unavailable_reference', 'cyclic_reference'])
 
 /**
- * A version's properties, from a request: exactly Orbit's model, nothing more. Each property
- * is `{ name, type, optional? }` with a text, number or yes/no type; `optional` is true or false, and
- * written only when true (Orbit's canonical form). Anything else is refused, never tidied: names
- * are checked by Orbit's one naming rule. Local objects and references are part of Orbit's model,
- * but this Library doesn't make them yet, so they're refused here.
+ * A version's properties, from a request: exactly Orbit's model, nothing more, at every level.
+ *   - text, number or yes/no: `{ name, type, optional? }`
+ *   - a local object: `{ name, type: 'object', optional?, fields }`, its own properties under the same rules
+ *   - a reference: `{ name, type: 'reference', optional?, definition: { id, version } }`, exactly one
+ *     version of a Definition (its server-issued identity and a whole version number; never "the latest")
+ * `optional` is true or false, and written only when true (Orbit's canonical form). Anything else is
+ * refused, never tidied. At most PROPERTIES_MAX properties, counting those inside local objects.
+ *
+ * Orbit's own check (checkFields) then judges what it can without the workspace's versions: the
+ * naming rule in every object and the depth of local objects. Whether each reference resolves here,
+ * cycles, and depth across references are judged with the workspace's versions, inside the
+ * transaction that stores the version (resolveContract).
  */
 export function parseVersionFields(input: unknown): { fields: Field[] } | { problems: string[] } {
   if (!Array.isArray(input)) return { problems: ['Send its properties as a list.'] }
   if (input.length === 0) return { problems: ['Add at least one property.'] }
-  if (input.length > PROPERTIES_MAX) return { problems: [`A Definition has at most ${PROPERTIES_MAX} properties.`] }
-  const fields: Field[] = []
   const problems: string[] = []
-  input.forEach((raw, i) => {
-    const at = `Property ${i + 1}`
-    if (!isPlainObject(raw)) return problems.push(`${at} isn’t a property Orbit understands.`)
-    // Said first: an object or a reference sent here has keys of its own (fields, ref).
-    if (typeof raw.type === 'string' && typeWords[raw.type]) return problems.push(`${at} would be ${typeWords[raw.type]}: only text, number and yes or no properties can be made here.`)
-    const unknown = Object.keys(raw).find((key) => !['name', 'type', 'optional'].includes(key))
-    if (unknown !== undefined) return problems.push(`${at} has something properties don’t have: ${unknown.slice(0, 64)}.`)
-    if (typeof raw.name !== 'string') return problems.push(`${at} needs a name.`)
-    if (length(raw.name) > PROPERTY_NAME_MAX) return problems.push(`${at}’s name is longer than ${PROPERTY_NAME_MAX} characters.`)
-    if (typeof raw.type !== 'string' || !SCALAR_TYPES.has(raw.type)) return problems.push(`${at} needs a type: text, number or yes or no.`)
-    if (raw.optional !== undefined && typeof raw.optional !== 'boolean') return problems.push(`${at} is either required or optional.`)
-    fields.push({ name: raw.name, type: raw.type as 'string' | 'number' | 'boolean', ...(raw.optional === true ? { optional: true as const } : {}) })
-  })
-  if (problems.length) return { problems }
-  // Orbit's own check of the whole contract: the naming rule, in its own words.
-  const issues = checkFields(fields, { owner: null })
+  let count = 0
+  const parse = (list: readonly unknown[], at: readonly string[], level: number): Field[] => {
+    const fields: Field[] = []
+    list.forEach((raw, i) => {
+      if (++count > PROPERTIES_MAX) return
+      const where = at.length ? `In ${at.join(' › ')}: property ${i + 1}` : `Property ${i + 1}`
+      if (!isPlainObject(raw)) return problems.push(`${where} isn’t a property Orbit understands.`)
+      const keys = typeof raw.type === 'string' ? KEYS[raw.type] : undefined
+      if (!keys) return problems.push(`${where} needs a type: text, number, yes or no, an object, or another Definition.`)
+      const unknown = Object.keys(raw).find((key) => !keys.includes(key))
+      if (unknown !== undefined) return problems.push(`${where} has something properties don’t have: ${unknown.slice(0, 64)}.`)
+      if (typeof raw.name !== 'string') return problems.push(`${where} needs a name.`)
+      if (length(raw.name) > PROPERTY_NAME_MAX) return problems.push(`${where}’s name is longer than ${PROPERTY_NAME_MAX} characters.`)
+      if (raw.optional !== undefined && typeof raw.optional !== 'boolean') return problems.push(`${where} is either required or optional.`)
+      const base = { name: raw.name, ...(raw.optional === true ? { optional: true as const } : {}) }
+      if (SCALAR_TYPES.has(raw.type as string)) return fields.push({ ...base, type: raw.type as 'string' | 'number' | 'boolean' })
+      if (raw.type === 'object') {
+        if (!Array.isArray(raw.fields)) return problems.push(`${where} is an object, so it needs a list of its own properties.`)
+        // Deeper than Orbit allows: said (in the approved words), without reading any further down.
+        if (level + 1 > MAX_OBJECT_LEVELS) return problems.push(describeDefinitionIssue({ problem: 'too_deep', path: [...at, raw.name], level: level + 1 }))
+        return fields.push({ ...base, type: 'object', fields: parse(raw.fields, [...at, raw.name], level + 1) })
+      }
+      const definition = raw.definition
+      if (!isPlainObject(definition) || Object.keys(definition).sort().join() !== 'id,version'
+        || typeof definition.id !== 'string' || !isOrbitId(definition.id)
+        || typeof definition.version !== 'number' || !Number.isSafeInteger(definition.version) || definition.version < 1) {
+        return problems.push(`${where} must refer to exactly one version of a Definition.`)
+      }
+      fields.push({ ...base, type: 'reference', definition: { id: definition.id, version: definition.version } })
+    })
+    return fields
+  }
+  const fields = parse(input, [], 1)
+  if (count > PROPERTIES_MAX) return { problems: [`A Definition has at most ${PROPERTIES_MAX} properties, counting those inside objects.`] }
+  if (problems.length) return { problems: [...new Set(problems)] }
+  // Orbit's own check of what can be judged now: the naming rule and local depth, in its own words.
+  const issues = checkFields(fields, { owner: null }).filter((issue) => !REFERENCE_PROBLEMS.has(issue.problem))
   if (issues.length) return { problems: [...new Set(issues.map((issue) => describeDefinitionIssue(issue)))] }
   return { fields }
+}
+
+/** Every version referenced in these properties, inside local objects too (not resolved). */
+function referencesIn(fields: readonly Field[]): DefinitionRef[] {
+  return fields.flatMap((f) => (f.type === 'reference' ? [refOf(f.definition)] : f.type === 'object' ? referencesIn(f.fields) : []))
+}
+const refKey = (ref: DefinitionRef) => `${ref.id}@${ref.version}`
+
+/**
+ * Resolves references the way Orbit does (exactly, never "the latest"), against this workspace's own
+ * versions only: everything these properties reach, at any distance. Another workspace's version is
+ * never read, so it can't be told apart from one that doesn't exist, and nothing about it (a name,
+ * a model) can reach an answer.
+ */
+async function workspaceResolver(db: Queryable, workspaceId: string, fields: readonly Field[]): Promise<{ resolve: Resolve; label: (ref: DefinitionRef) => string }> {
+  const known = new Map<string, DefinitionVersion>()
+  let pending = referencesIn(fields)
+  // References only ever point at earlier, stored versions, so this ends; bounded all the same.
+  for (let step = 0; pending.length && step <= MAX_OBJECT_LEVELS + 1; step++) {
+    const asked = [...new Map(pending.filter((r) => isOrbitId(r.id) && !known.has(refKey(r))).map((r) => [refKey(r), r])).values()]
+    if (!asked.length) break
+    const rows = await db<{ id: string; version: number; name: string; fields: Field[] }[]>`
+      SELECT v.definition_id AS id, v.version, v.name, v.fields
+      FROM orbit.definition_versions v
+      JOIN unnest(${asked.map((r) => r.id)}::uuid[], ${asked.map((r) => r.version)}::int[]) AS a(id, version)
+        ON v.definition_id = a.id AND v.version = a.version
+      WHERE v.workspace_id = ${workspaceId}
+    `
+    pending = []
+    for (const row of rows) {
+      known.set(refKey(row), { id: row.id, version: row.version, name: row.name, workspaceId, fields: row.fields })
+      pending.push(...referencesIn(row.fields))
+    }
+  }
+  const resolve: Resolve = (ref) => known.get(refKey(ref)) ?? null
+  // A referenced version is named by its own published name, once resolved here; otherwise only by what was sent.
+  return { resolve, label: (ref) => (known.has(refKey(ref)) ? `${known.get(refKey(ref))!.name} · v${ref.version}` : refWords(ref)) }
+}
+
+/**
+ * Orbit's own check of the whole resolved contract (checkFields) for a version of `self` (when it
+ * has an identity yet) in this workspace: every reference resolved exactly here, no cycles, the
+ * depth limit across references, the naming rule. Problems in the approved words; the resolver for
+ * making the version when there are none.
+ */
+async function resolveContract(db: Queryable, workspaceId: string, fields: readonly Field[], self?: DefinitionRef) {
+  const { resolve, label } = await workspaceResolver(db, workspaceId, fields)
+  const issues = checkFields(fields, { owner: workspaceId, resolve, self })
+  return { resolve, problems: [...new Set(issues.map((issue) => describeDefinitionIssue(issue, label)))] }
 }
 
 /** A new Definition from a request's name and properties, or why not (all problems at once). */
@@ -144,6 +233,9 @@ export async function createDefinition(db: Db, actorId: string, workspaceId: str
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
     if (!mayCreateDefinitions(actor)) return { ok: false, reason: 'forbidden' }
+    // The whole resolved contract, against this workspace's versions, before anything is written.
+    const contract = await resolveContract(tx, workspaceId, fields)
+    if (contract.problems.length) return { ok: false, reason: 'invalid_fields', problems: contract.problems }
 
     const [made] = await tx<{ id: string }[]>`
       INSERT INTO orbit.definitions (workspace_id, name, created_by)
@@ -154,7 +246,8 @@ export async function createDefinition(db: Db, actorId: string, workspaceId: str
     `
     if (!made) return { ok: false, reason: 'forbidden' }
     // Orbit makes the version (defineVersion checks it once more and freezes it): exactly what's stored.
-    const version: DefinitionVersion = defineVersion({ id: made.id, version: 1, name, workspaceId, fields })
+    // The database then records its references and refuses any that aren't this workspace's (010).
+    const version: DefinitionVersion = defineVersion({ id: made.id, version: 1, name, workspaceId, fields }, contract.resolve)
     await tx`
       INSERT INTO orbit.definition_versions (definition_id, workspace_id, version, name, fields, created_by)
       VALUES (${made.id}, ${workspaceId}, 1, ${version.name}, ${tx.json(JSON.parse(JSON.stringify(version.fields)))}, ${actorId})
@@ -233,10 +326,17 @@ export async function createDefinitionVersion(
       const latest = versions.at(-1)!.version
       if (basedOn > latest) return { ok: false, reason: 'invalid_base', problems: [`There’s no version ${basedOn} of this Definition to start from.`] }
       if (basedOn < latest) return { ok: false, reason: 'stale', latest, problems: [staleWords(basedOn, latest)] }
+      // The whole resolved contract, as version latest + 1: its references (an earlier version of
+      // this very Definition included) resolved exactly in this workspace, no cycles, the depth limit.
+      const self = { id: definitionId, version: latest + 1 }
+      const contract = await resolveContract(tx, workspaceId, fields, self)
+      if (contract.problems.length) return { ok: false, reason: 'invalid_fields', problems: contract.problems }
+      // Reference identity counts: Address v1 and v2 are different contracts, however alike they look.
       if (unchangedFrom(versions.at(-1)!, fields)) return { ok: false, reason: 'unchanged', version: latest, problems: [unchangedWords(latest)] }
 
       // Orbit makes the version (defineVersion checks it once more and freezes it): exactly what's stored.
-      const next: DefinitionVersion = defineVersion({ id: definitionId, version: latest + 1, name: definition.name, workspaceId, fields })
+      // The database then records its references and refuses any that aren't this workspace's (010).
+      const next: DefinitionVersion = defineVersion({ ...self, name: definition.name, workspaceId, fields }, contract.resolve)
       const [made] = await tx<{ version: number }[]>`
         INSERT INTO orbit.definition_versions (definition_id, workspace_id, version, name, fields, created_by)
         SELECT d.id, d.workspace_id, ${next.version}, ${next.name}, ${tx.json(JSON.parse(JSON.stringify(next.fields)))}, m.user_id
@@ -316,4 +416,42 @@ async function readDefinition(db: Queryable, workspaceId: string, definitionId: 
     versions: versions.map((v) => ({ version: v.version, name: v.name, fields: v.fields, createdAt: v.createdAt.toISOString() })),
     mayCreateVersions,
   }
+}
+
+/** One Definition as a building block: what it's called now, and every version's contract (oldest first). */
+export interface CatalogueEntry {
+  id: string
+  name: string
+  versions: { version: number; name: string; fields: Field[] }[]
+}
+
+export interface DefinitionCatalogue {
+  definitions: CatalogueEntry[]
+  /** Whether the asking person may make Definitions and versions here (mayCreateDefinitions). */
+  mayCreate: boolean
+}
+
+/**
+ * Everything a workspace's Definitions are, for one of its members: each Definition (alphabetical, as
+ * the Library has them) with every version's contract. What the model builder offers to reference,
+ * and what references are resolved against on the page: exactly this workspace's versions, never
+ * another's. Null for anyone else.
+ */
+export async function listCatalogue(db: Db, userId: string, workspaceId: string): Promise<DefinitionCatalogue | null> {
+  const actor = await standing(db, userId, workspaceId)
+  if (!actor) return null
+  const rows = await db<{ id: string; name: string; version: number; versionName: string; fields: Field[] }[]>`
+    SELECT d.id, d.name, v.version, v.name AS "versionName", v.fields
+    FROM orbit.definitions d
+    JOIN orbit.definition_versions v ON v.definition_id = d.id AND v.workspace_id = d.workspace_id
+    WHERE d.workspace_id = ${workspaceId}
+    ORDER BY lower(d.name), d.created_at, d.id, v.version
+  `
+  const definitions: CatalogueEntry[] = []
+  for (const r of rows) {
+    let entry = definitions.at(-1)
+    if (entry?.id !== r.id) definitions.push((entry = { id: r.id, name: r.name, versions: [] }))
+    entry.versions.push({ version: r.version, name: r.versionName, fields: r.fields })
+  }
+  return { definitions, mayCreate: mayCreateDefinitions(actor) }
 }
