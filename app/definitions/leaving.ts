@@ -95,5 +95,8 @@ export function createLeaveGuard(state: () => LeaveState) {
     return true
   }
 
-  return { asking, held, answer, beforeLeave, beforeUnload }
+  /** For work that outlives a discard (a form that stays open): new unsaved work is protected again. */
+  function rearm() { discarded = false }
+
+  return { asking, held, answer, beforeLeave, beforeUnload, rearm }
 }

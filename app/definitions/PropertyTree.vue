@@ -4,8 +4,9 @@
 // drop target, lit up only while something is over it, so where a drop will land is never a guess.
 // The builder (ModelBuilder.vue) owns the draft and every action; a level only shows and asks.
 //
-// A local object (accent tile, solid guide line) belongs to this Definition: its properties are
-// edited right here. A reference (slate Definition tile, dashed guide line) names exactly one version
+// A local object (the object outline, solid guide line) belongs to this Definition: its properties
+// are edited right here. A reference (the referenced Definition's own icon and colour, a link mark
+// and a dashed guide line) names exactly one version
 // of another Definition and unfolds to what that version contains, read-only (ContractTree): it's
 // that Definition's, never edited here. Its own name and requiredness are this Definition's, and
 // editable. Another version is only ever chosen on purpose (Use version N), and the referenced
@@ -21,6 +22,7 @@ import type { FieldType, PropertyPath } from '#shared/features/definitions'
 import { BUILDER } from './builder'
 import { type DraftField, placesFor, typeWords, updateField } from './draft'
 import ContractTree from './ContractTree.vue'
+import DefinitionTile from './DefinitionTile.vue'
 import DefinitionsIcon from './DefinitionsIcon.vue'
 import NameText from './NameText.vue'
 import PropertyTree from './PropertyTree.vue'
@@ -110,8 +112,8 @@ const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transiti
               class="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
               @click="b.toggle(f.key)"
             >
-              <span v-if="f.type === 'reference'" class="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600 ring-1 ring-slate-200"><DefinitionsIcon name="definition" class="size-4" /></span>
-              <span v-else class="grid size-7 shrink-0 place-items-center rounded-lg" :class="f.type === 'object' ? 'bg-accent-50 text-accent-600' : 'bg-slate-100 text-slate-600'">
+              <DefinitionTile v-if="f.type === 'reference'" :appearance="blockOf(f)?.appearance" size="xs" class="mx-0.5" />
+              <span v-else class="grid size-7 shrink-0 place-items-center rounded-lg" :class="f.type === 'object' ? 'bg-white text-slate-700 ring-1 ring-slate-300' : 'bg-slate-100 text-slate-600'">
                 <DefinitionsIcon :name="f.type" class="size-4" />
               </span>
               <span class="min-w-0 flex-1">
@@ -151,7 +153,7 @@ const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transiti
             </p>
             <!-- A reference: exactly which version, changed only on purpose, and a way to look at it. -->
             <div v-if="f.type === 'reference'" class="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70" data-reference-version>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md bg-white text-slate-600 ring-1 ring-slate-200"><DefinitionsIcon name="definition" class="size-3.5" /></span>
+              <DefinitionTile :appearance="blockOf(f)?.appearance" size="xs" />
               <span class="min-w-0 truncate text-sm font-medium text-slate-900">{{ blockOf(f)?.name ?? f.definition!.id }}</span>
               <select
                 v-if="blockOf(f) && blockOf(f)!.versions.length > 1"
@@ -214,7 +216,7 @@ const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transiti
         </div>
 
         <!-- A local object's own properties: the next level, indented under it -->
-        <div v-if="f.type === 'object' && isOpen(f)" class="mt-1.5 ml-3.5 border-l-2 border-accent-100 pl-3" :data-children="f.key">
+        <div v-if="f.type === 'object' && isOpen(f)" class="mt-1.5 ml-3.5 border-l-2 border-slate-200 pl-3" :data-children="f.key">
           <PropertyTree :fields="f.fields ?? []" :parent="f.key" :path="[...path, f.name]" />
         </div>
         <!-- What a referenced version contains: another Definition's, read-only -->

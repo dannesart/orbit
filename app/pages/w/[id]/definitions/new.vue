@@ -1,17 +1,22 @@
 <script setup lang="ts">
-// Making a Definition: its name and its first version's properties (ModelBuilder: text, number and
-// yes/no properties, local objects, and references to exact versions of this workspace's Definitions,
-// from its catalogue), then Save. What's
-// in the way is Orbit's own check, in the approved words, shown once Save is pressed; the server
-// decides, and nothing is reported as saved unless it said so. Once saved, back to the Library,
-// where it's named and marked. Only the owner and stewards may (the server's `mayCreate`); anyone
-// else is told so, with no form to fill in. Leaving with unsaved work asks first (leaving.ts).
+// Making a Definition, in the Studio's three parts (adapted from the approved experiment's editor,
+// d166c65): General (its name, optional description, icon and colour), Model (its first version's
+// properties: text, number and yes/no, local objects, and references to exact versions of this
+// workspace's Definitions) and Preview (trying an example: illustrative, never needed). Its identity
+// stays in view as it's made, and so does the one action, Create, which makes the Definition with
+// its metadata and version 1 together. What's in the way is Orbit's own check, in the approved words,
+// shown once Create is pressed, each with where it can be fixed; the server decides, and nothing is
+// reported as saved unless it said so. Only the owner and stewards may (the server's `mayCreate`).
+// Leaving with unsaved work asks first (leaving.ts).
 import type { DefinitionCatalogue, DefinitionLibrary } from '~~/server/utils/definitions'
+import AppearancePicker from '~/definitions/AppearancePicker.vue'
 import { definitionCatalogue } from '~/definitions/catalogue'
+import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
-import { createDefinitionEditor } from '~/definitions/editor'
+import { type EditorPart, createDefinitionEditor } from '~/definitions/editor'
 import { createLeaveGuard } from '~/definitions/leaving'
-import { catalogueKey, libraryKey, libraryPath, statusOf } from '~/definitions/library'
+import { catalogueKey, libraryKey, libraryPath, propertyCount, statusOf } from '~/definitions/library'
+import LivePreview from '~/definitions/LivePreview.vue'
 import ModelBuilder from '~/definitions/ModelBuilder.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
@@ -45,7 +50,26 @@ const editor = createDefinitionEditor({
   existingNames: () => library.value?.definitions.map((d) => d.name) ?? [],
   context: () => catalogue.value.context,
 })
-const { name, draft, saving, saved, notes, shown } = editor
+const { name, description, appearance, draft, saving, saved, notes, shown, located, attempted } = editor
+
+// --- General, Model, Preview ---
+type Part = EditorPart | 'preview'
+const PARTS: { key: Part; label: string }[] = [{ key: 'general', label: 'General' }, { key: 'model', label: 'Model' }, { key: 'preview', label: 'Preview' }]
+const LABELS: Record<Part, string> = { general: 'General', model: 'Model', preview: 'Preview' }
+const part = ref<Part>('general')
+const previewed = ref(false)
+watch(part, (now) => { if (now === 'preview') previewed.value = true })
+const tabs = useTemplateRef<HTMLElement>('tabs')
+function onTabKey(event: KeyboardEvent) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  const i = (PARTS.findIndex((p) => p.key === part.value) + step + PARTS.length) % PARTS.length
+  part.value = PARTS[i]!.key
+  nextTick(() => tabs.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+}
+/** Each problem shown, with where it can be fixed (the server's own refusals have no place). */
+const shownWithPlace = computed(() => shown.value.map((text) => ({ text, part: attempted.value ? located.value.find((p) => p.text === text)?.part ?? null : null })))
+const properties = computed(() => draft.value.fields.filter((f) => f.name.trim()).length)
 
 // Unsaved work is never lost by accident: in-app navigation asks (DiscardDialog), and so does the
 // browser before a reload or closing the tab, and signing out before the session ends. While a
@@ -81,10 +105,11 @@ async function retry() {
   await Promise.all([refresh(), refreshCatalogue()])
   retrying.value = false
 }
+const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 sm:flex-none'
 </script>
 
 <template>
-  <main class="mx-auto max-w-5xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12">
     <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">‹ Definitions</NuxtLink>
 
     <div v-if="(!library && pending) || (!catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
@@ -92,53 +117,99 @@ async function retry() {
       Loading…
     </div>
 
-    <div v-else-if="!library || !catalogueAnswer" class="mt-6 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-new-failed>
+    <div v-else-if="!library || !catalogueAnswer" class="mt-6 max-w-xl rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-new-failed>
       <p class="font-medium text-slate-900">We couldn’t reach this workspace’s Definitions</p>
       <p class="mt-1 text-sm text-slate-500">Nothing was changed.</p>
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
     </div>
 
-    <section v-else-if="!library.mayCreate" class="mt-6 rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm" aria-labelledby="not-yours" data-may-not-create>
+    <section v-else-if="!library.mayCreate" class="mt-6 max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm" aria-labelledby="not-yours" data-may-not-create>
       <h1 id="not-yours" class="text-xl font-semibold tracking-tight text-slate-900">Only the owner and stewards make Definitions here</h1>
       <p class="mt-2 text-slate-500">You can look at every Definition in {{ ws.name }} in the Library.</p>
     </section>
 
-    <form v-else class="animate-rise mt-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8" aria-labelledby="new-definition" novalidate @submit.prevent="save">
-      <h1 id="new-definition" class="text-2xl font-semibold tracking-tight text-slate-900">New Definition</h1>
-      <p class="mt-2 text-slate-500">Name what the information is, then the properties it has. It’s saved as version 1, which never changes.</p>
+    <form v-else novalidate data-new-definition-form @submit.prevent="save">
+      <!-- What's being made: always in view -->
+      <header class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-4" data-studio-header>
+        <div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
+          <DefinitionTile :appearance="appearance" size="lg" />
+          <div class="min-w-0">
+            <h1 id="new-definition" class="truncate text-2xl leading-tight font-semibold tracking-tight text-slate-900">{{ name.trim() || 'New Definition' }}</h1>
+            <p class="text-sm text-slate-500">Version 1 · {{ propertyCount(properties) }}</p>
+          </div>
+        </div>
+        <div ref="tabs" class="flex w-full rounded-full bg-slate-100 p-1 sm:w-auto" role="tablist" aria-label="New Definition" @keydown="onTabKey">
+          <button
+            v-for="p in PARTS"
+            :id="`part-${p.key}`"
+            :key="p.key"
+            type="button"
+            role="tab"
+            :aria-selected="part === p.key"
+            :aria-controls="`panel-${p.key}`"
+            :tabindex="part === p.key ? 0 : -1"
+            :class="[tab, part === p.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']"
+            :data-part="p.key"
+            @click="part = p.key"
+          >
+            {{ p.label }}
+          </button>
+        </div>
+      </header>
 
-      <div class="mt-6 max-w-md">
-        <label for="definition-name" class="text-sm font-medium text-slate-700">Name</label>
-        <input
-          id="definition-name"
-          :value="name"
-          type="text"
-          maxlength="64"
-          autocomplete="off"
-          placeholder="e.g. Person or Invoice"
-          class="field mt-1.5"
-          data-definition-name
-          @input="editor.setName(($event.target as HTMLInputElement).value)"
-        >
-        <p v-for="note in notes" :key="note" class="mt-1.5 text-sm text-slate-500" data-name-note>{{ note }}</p>
-      </div>
+      <div class="mt-6 rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-8">
+        <!-- General: who it is, for people -->
+        <div v-show="part === 'general'" id="panel-general" role="tabpanel" aria-labelledby="part-general" class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          <div class="min-w-0">
+            <label for="definition-name" class="block text-sm font-medium text-slate-700">Name</label>
+            <input
+              id="definition-name"
+              :value="name"
+              type="text"
+              maxlength="64"
+              autocomplete="off"
+              placeholder="e.g. Person or Invoice"
+              class="field"
+              data-definition-name
+              @input="editor.setName(($event.target as HTMLInputElement).value)"
+            >
+            <p v-for="note in notes" :key="note" class="mt-1.5 text-sm text-slate-500" data-name-note>{{ note }}</p>
+            <label for="definition-description" class="mt-5 flex items-baseline justify-between text-sm font-medium text-slate-700">
+              <span>Description <span class="font-normal text-slate-400">Optional</span></span>
+              <span class="text-xs font-normal text-slate-400" aria-hidden="true">{{ [...description].length }}/280</span>
+            </label>
+            <textarea id="definition-description" :value="description" rows="3" maxlength="280" class="field resize-none" placeholder="What it describes, in a sentence" data-definition-description @input="editor.setDescription(($event.target as HTMLTextAreaElement).value)" />
+          </div>
+          <AppearancePicker :model-value="appearance" id-prefix="new" @update:model-value="editor.setAppearance($event)" />
+        </div>
 
-      <ModelBuilder class="mt-8" :draft="draft" id-prefix="new-definition" :catalogue="catalogue" :workspace-id="ws.id" @update:draft="editor.setDraft($event)" />
+        <!-- Model: its first version's properties -->
+        <div v-show="part === 'model'" id="panel-model" role="tabpanel" aria-labelledby="part-model">
+          <ModelBuilder :draft="draft" id-prefix="new-definition" :catalogue="catalogue" :workspace-id="ws.id" @update:draft="editor.setDraft($event)" />
+        </div>
 
-      <div v-if="shown.length" id="save-problems" tabindex="-1" class="mt-6 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" role="alert" data-save-problems>
-        <p class="font-medium">Before it can be saved</p>
-        <ul class="mt-1 list-disc pl-5">
-          <li v-for="p in shown" :key="p">{{ p }}</li>
-        </ul>
-      </div>
+        <!-- Preview: optional, never needed to create anything -->
+        <div v-if="previewed" v-show="part === 'preview'" id="panel-preview" role="tabpanel" aria-labelledby="part-preview">
+          <LivePreview :fields="draft.fields" subject="Version 1" :name="name.trim()" :appearance="appearance" id-prefix="new-preview" :catalogue="catalogue" />
+        </div>
 
-      <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
-        <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
-        <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">Cancel</NuxtLink>
-        <button type="submit" class="btn-primary" :disabled="saving || !!saved" data-save-definition>
-          <Spinner v-if="saving" />
-          {{ saving ? 'Saving…' : 'Save Definition' }}
-        </button>
+        <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
+          <div v-if="shown.length" id="save-problems" tabindex="-1" class="w-full rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" role="alert" data-save-problems>
+            <p class="font-medium">Before it can be created</p>
+            <ul class="mt-1 list-disc pl-5">
+              <li v-for="p in shownWithPlace" :key="p.text">
+                {{ p.text }}
+                <button v-if="p.part && p.part !== part" type="button" class="link ml-1 text-xs" :data-go-to="p.part" @click="part = p.part">Go to {{ LABELS[p.part] }}</button>
+              </li>
+            </ul>
+          </div>
+          <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
+          <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">Cancel</NuxtLink>
+          <button type="submit" class="btn-primary w-auto rounded-full px-5 py-2 text-sm" :disabled="saving || !!saved" data-save-definition>
+            <Spinner v-if="saving" />
+            {{ saving ? 'Creating…' : 'Create Definition' }}
+          </button>
+        </div>
       </div>
     </form>
 

@@ -7,8 +7,8 @@ import { addField, updateField } from '../app/definitions/draft'
 import { createDefinitionEditor } from '../app/definitions/editor'
 import { definitionPath, libraryPath, libraryState, newDefinitionPath, propertyCount } from '../app/definitions/library'
 
-const LIBRARY = { definitions: [{ id: 'd1', name: 'Person', version: 1, properties: 2, createdAt: '2026-12-02T10:00:00.000Z' }], mayCreate: true }
-const MADE: DefinitionDetail = { id: 'd1', name: 'Person', createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
+const LIBRARY = { definitions: [{ id: 'd1', name: 'Person', description: '', icon: 'definition' as const, color: 'slate' as const, version: 1, properties: 2, createdAt: '2026-12-02T10:00:00.000Z' }], mayCreate: true }
+const MADE: DefinitionDetail = { id: 'd1', name: 'Person', description: '', icon: 'definition' as const, color: 'slate' as const, createdAt: '2026-12-02T10:00:00.000Z', versions: [{ version: 1, name: 'Person', fields: [{ name: 'email', type: 'string' }], createdAt: '2026-12-02T10:00:00.000Z' }], mayCreateVersions: true }
 
 describe('the Library’s states', () => {
   it('is loading, failed, empty or listed: an empty list only ever as the server’s answer', () => {
@@ -40,15 +40,15 @@ function editorWith(create: (r: unknown) => Promise<DefinitionDetail> = async ()
 }
 
 describe('making a Definition', () => {
-  it('sends exactly { name, fields }: the name trimmed, the properties as Orbit’s model has them', async () => {
+  it('sends exactly { name, description, icon, color, fields }: the name trimmed, the properties as Orbit’s model has them', async () => {
     const { editor, requests } = editorWith()
     editor.setName('  Person ')
     let d = updateField(editor.draft.value, 0, { name: 'email' })
     d = updateField(addField(d, 'boolean'), 1, { name: 'subscribed', optional: true })
     editor.setDraft(d)
     expect(await editor.submit()).toEqual(MADE)
-    expect(requests).toEqual([{ name: 'Person', fields: [{ name: 'email', type: 'string' }, { name: 'subscribed', type: 'boolean', optional: true }] }])
-    expect(Object.keys(requests[0] as object)).toEqual(['name', 'fields'])
+    expect(requests).toEqual([{ name: 'Person', description: '', icon: 'definition', color: 'slate', fields: [{ name: 'email', type: 'string' }, { name: 'subscribed', type: 'boolean', optional: true }] }])
+    expect(Object.keys(requests[0] as object)).toEqual(['name', 'description', 'icon', 'color', 'fields'])
   })
 
   it('says nothing is wrong until Save is pressed, then what is, in Orbit’s words, and sends nothing', async () => {

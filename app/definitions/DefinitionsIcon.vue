@@ -7,7 +7,7 @@
 <script setup lang="ts">
 export type DefinitionsIconName =
   | 'definition' | 'lock' | 'plus' | 'chevron' | 'pencil' | 'close'
-  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open'
+  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list'
 defineProps<{ name: DefinitionsIconName }>()
 </script>
 
@@ -46,6 +46,11 @@ defineProps<{ name: DefinitionsIconName }>()
       <path d="M9.25 6.75a2.75 2.75 0 0 0-3.9-.1l-2 2a2.75 2.75 0 0 0 3.9 3.9l.7-.7" />
     </template>
     <path v-else-if="name === 'open'" d="M6.5 3.25H4.25a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1V9.5M9.25 2.75h4v4M13 3 7.75 8.25" />
+    <template v-else-if="name === 'grid'">
+      <rect x="2.75" y="2.75" width="4.25" height="4.25" rx="1" /><rect x="9" y="2.75" width="4.25" height="4.25" rx="1" />
+      <rect x="2.75" y="9" width="4.25" height="4.25" rx="1" /><rect x="9" y="9" width="4.25" height="4.25" rx="1" />
+    </template>
+    <path v-else-if="name === 'list'" d="M5.75 4.25h7.5M5.75 8h7.5M5.75 11.75h7.5M2.75 4.25v.01M2.75 8v.01M2.75 11.75v.01" />
     <template v-else-if="name === 'search'">
       <circle cx="7" cy="7" r="4.25" />
       <path d="m10.25 10.25 3 3" />
