@@ -87,8 +87,12 @@ function nodesChange(changeset: NodeChangeset) {
 // --- Connecting: only what Orbit's model allows (checkConnection), with its reason otherwise ---
 let moving: WorkflowConnection | undefined
 const exists = (c: WorkflowConnection) => props.graph.connections.some((x) => connectionKey(x) === connectionKey(c))
+/**
+ * For the canvas library, which also asks about the arrows it's given to draw: an existing connection is
+ * always valid (view-only included, or it wouldn't be drawn); a new one only when editing, and only if Orbit allows it.
+ */
 const isValidConnection = (c: { source: string; target: string }) =>
-  props.editable && (exists(c) || checkConnection(props.graph, { source: c.source, target: c.target }, moving).ok)
+  exists(c) || (props.editable && checkConnection(props.graph, { source: c.source, target: c.target }, moving).ok)
 
 function tryConnect(candidate: WorkflowConnection) {
   if (exists(candidate)) return
@@ -263,6 +267,8 @@ const stepOf = (id: string) => props.graph.steps.find((s) => s.id === id)!
 .workflow-canvas .vue-flow__handle.connectingfrom { opacity: 1; }
 .workflow-canvas .vue-flow__handle.connectionindicator:hover, .workflow-canvas .vue-flow__handle.connectingto.valid { background: var(--color-accent-500); box-shadow: 0 0 0 3px var(--color-accent-100); }
 .workflow-canvas .vue-flow__handle.connectingto:not(.valid) { border-color: var(--color-red-500); }
+/* View-only: the dots exist only so arrows can be drawn; never shown, never grabbed. */
+.workflow-canvas .vue-flow__handle.step-dot--fixed { opacity: 0 !important; pointer-events: none; }
 .workflow-canvas .vue-flow__edgeupdater { cursor: crosshair; }
 .workflow-canvas .vue-flow__edge:has(.vue-flow__edgeupdater:hover) .vue-flow__edge-path,
 .workflow-canvas .vue-flow__edge.updating .vue-flow__edge-path { stroke: var(--color-accent-500); }

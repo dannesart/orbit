@@ -373,6 +373,12 @@ describe('Editing the graph in the Designer', () => {
       /v-if="editable && links\.from"[^>]*data-disconnect="from"/,
       /v-if="editable && links\.to"[^>]*data-disconnect="to"/,
     ]) expect(inspector).toMatch(guarded)
+    // Its connections are still drawn: the canvas draws each arrow between two dots, so view-only cards keep theirs, unusable.
+    const card = readFileSync(join(__dirname, '../app/workflows/StepNode.vue'), 'utf8')
+    expect(card).not.toMatch(/<Handle[^>]*v-if="[^"]*editable/)
+    expect(card.match(/<Handle[^>]*:connectable="editable"/g)).toHaveLength(2)
+    // The library checks the arrows it's given too: an existing connection must always pass, editing or not.
+    expect(canvas).toContain('exists(c) || (props.editable && checkConnection(')
     const viewOnly = createDraftEditor({ saved: { ...DETAIL, mayEdit: false }, save: async () => { throw new Error('never') } })
     viewOnly.edit({ graph: built() })
     expect(viewOnly.ready.value).toBe(false)

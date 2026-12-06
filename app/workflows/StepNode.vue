@@ -5,7 +5,8 @@
 
   Its dots are where connections start and end (as in the experiment): shown when relevant, never
   where nothing can connect. A connection starts only from the right-hand dot of a step that doesn't
-  hand on yet; the left-hand dot only ever receives, and a start step has none. View-only: no dots.
+  hand on yet; the left-hand dot only ever receives, and a start step has none. View-only: the dots
+  stay (the canvas draws each arrow between two dots) but can't be used, and are never shown.
 -->
 <script setup lang="ts">
 import { Handle, Position } from '@xyflow/vue'
@@ -21,7 +22,7 @@ defineProps<{ view: StepCardView; selected: boolean; start: boolean; handsOn: bo
     :class="selected ? 'border-accent-400 shadow-lg shadow-accent-500/10 ring-4 ring-accent-100' : 'border-slate-200/80 shadow-slate-900/[0.04] hover:border-slate-300 hover:shadow-md'"
     data-step-card
   >
-    <Handle v-if="!start && editable" type="target" :position="Position.Left" :is-connectable-start="false" />
+    <Handle v-if="!start" type="target" :position="Position.Left" :connectable="editable" :is-connectable-start="false" :class="{ 'step-dot--fixed': !editable }" />
     <div class="flex items-center gap-2">
       <span
         class="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold"
@@ -37,6 +38,6 @@ defineProps<{ view: StepCardView; selected: boolean; start: boolean; handsOn: bo
     <div class="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2">
       <span class="min-w-0 flex-1 truncate text-[11px] leading-tight text-slate-400" data-step-meta>{{ view.identity ? `${view.kind} · ${view.identity}` : view.kind }}</span>
     </div>
-    <Handle v-if="editable" type="source" :position="Position.Right" :is-connectable-start="!handsOn" />
+    <Handle type="source" :position="Position.Right" :connectable="editable" :is-connectable-start="editable && !handsOn" :class="{ 'step-dot--fixed': !editable }" />
   </div>
 </template>
