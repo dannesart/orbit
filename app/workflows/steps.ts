@@ -1,0 +1,115 @@
+// What the Designer offers and shows about steps, apart from its components so it can be tested
+// without a browser. The steps themselves, their identities and every rule about connecting them are
+// Orbit's model (shared/features/workflowGraph.ts); this only says them for people and decides where
+// a new step is first drawn.
+import {
+  type StepPosition, type WorkflowFeatureRef, type WorkflowGraph, type WorkflowStep, WORKFLOW_FEATURES, WORKFLOW_STEPS_MAX,
+  connectionsOf, featureKey, isStartStep, pathFrom, stepLabel,
+} from '#shared/features/workflowGraph'
+
+export type StepIconName = 'example' | 'console' | 'transform'
+
+/** What can be added: a small capability selector, not a Feature Library. */
+export interface StepChoice {
+  key: StepIconName
+  title: string
+  /** What it is, in a few words. */
+  text: string
+  step: { kind: 'example' } | { kind: 'feature'; feature: WorkflowFeatureRef }
+}
+export const STEP_CHOICES: readonly StepChoice[] = [
+  { key: 'example', title: 'Example data', text: 'Where the flow starts', step: { kind: 'example' } },
+  { key: 'console', title: 'Console', text: 'Shows what reaches it', step: { kind: 'feature', feature: WORKFLOW_FEATURES[0] } },
+  { key: 'transform', title: 'Transform', text: 'Makes new information from what reaches it', step: { kind: 'feature', feature: WORKFLOW_FEATURES[1] } },
+]
+
+/** Why a choice can't be added to this graph now; null when it can. */
+export function unavailable(graph: WorkflowGraph, choice: StepChoice): string | null {
+  if (graph.steps.length >= WORKFLOW_STEPS_MAX) return `A Workflow has at most ${WORKFLOW_STEPS_MAX} steps.`
+  if (choice.step.kind === 'example' && graph.steps.some(isStartStep)) return 'This Workflow already starts with one.'
+  return null
+}
+
+export const iconOf = (step: WorkflowStep): StepIconName => (step.kind === 'example' ? 'example' : step.feature.id === 'orbit.console' ? 'console' : 'transform')
+
+/** One step on the canvas, compactly: what it is, never its configuration (there's none yet) or anything invented. */
+export interface StepCardView {
+  /** "Start", its place on the path from the start step, or "–" when it isn't on that path. */
+  badge: string
+  icon: StepIconName
+  /** Its title, told apart from others of its kind when needed: "Console 2". */
+  title: string
+  /** What it is: "Start step" or "Feature v1". */
+  kind: string
+  /** Its exact identity, quietly: "orbit.console@1". */
+  identity: string | null
+  /** Honest about configuration: nothing is set up yet. */
+  note: string
+}
+
+export function stepCard(graph: WorkflowGraph, step: WorkflowStep): StepCardView {
+  const path = pathFrom(graph)
+  const at = path.indexOf(step.id)
+  return {
+    badge: at === 0 ? 'Start' : at > 0 ? String(at) : '–',
+    icon: iconOf(step),
+    title: stepLabel(graph, step.id),
+    kind: step.kind === 'example' ? 'Start step' : `Feature v${step.feature.version}`,
+    identity: step.kind === 'feature' ? featureKey(step.feature) : null,
+    note: 'Not set up yet',
+  }
+}
+
+/** A step's connections, in words, for its inspector: what it receives from and hands on to. */
+export function stepLinks(graph: WorkflowGraph, id: string) {
+  const links = connectionsOf(graph, id)
+  const into = links.find((c) => c.target === id)
+  const out = links.find((c) => c.source === id)
+  return {
+    from: into ? { key: `${into.source}->${into.target}`, label: stepLabel(graph, into.source) } : null,
+    to: out ? { key: `${out.source}->${out.target}`, label: stepLabel(graph, out.target) } : null,
+    count: links.length,
+  }
+}
+
+/** Card size on the canvas (StepNode is this wide), and the room kept around each. */
+export const CARD = { width: 224, height: 112, gap: 64 } as const
+
+/**
+ * Where a new step is first drawn: at `near` (the middle of what's in view), moved right, then down,
+ * until it overlaps no other step. Whole canvas units, as positions are kept.
+ */
+export function placeNewStep(graph: WorkflowGraph, near: StepPosition): StepPosition {
+  const overlaps = (p: StepPosition) => graph.steps.some((s) =>
+    Math.abs(s.position.x - p.x) < CARD.width + CARD.gap / 2 && Math.abs(s.position.y - p.y) < CARD.height + CARD.gap / 2)
+  const start = { x: Math.round(near.x - CARD.width / 2), y: Math.round(near.y - CARD.height / 2) }
+  for (let row = 0; row < 20; row++) {
+    for (let col = 0; col < 20; col++) {
+      const p = { x: start.x + col * (CARD.width + CARD.gap), y: start.y + row * (CARD.height + CARD.gap) }
+      if (!overlaps(p)) return p
+    }
+  }
+  return start
+}
+
+/** A step's new identity: random, never derived from anything about it. */
+export const newStepId = (): string => crypto.randomUUID()
+
+/** A dragged position, as positions are kept: whole canvas units. */
+export const wholePosition = (p: StepPosition): StepPosition => ({ x: Math.round(p.x), y: Math.round(p.y) })
+
+/**
+ * The moves to keep from the canvas library's node changes: a step whose move has ended (a drag let
+ * go, or an arrow key), at its new place in whole canvas units, when that's really somewhere else.
+ * Changes mid-drag, selection and anything else are never draft content.
+ */
+export function committedMoves(changes: readonly { type: string; id: string; position?: StepPosition; dragging?: boolean }[], graph: WorkflowGraph): Map<string, StepPosition> {
+  const moves = new Map<string, StepPosition>()
+  for (const c of changes) {
+    if (c.type !== 'position' || !c.position || c.dragging) continue
+    const step = graph.steps.find((s) => s.id === c.id)
+    const p = wholePosition(c.position)
+    if (step && (step.position.x !== p.x || step.position.y !== p.y)) moves.set(c.id, p)
+  }
+  return moves
+}

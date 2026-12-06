@@ -13,6 +13,8 @@ import { setSignOutCheck, signOutWith } from '../app/utils/signOut'
 import { createDraftEditor } from '../app/workflows/draftEditor'
 import { newWorkflowPath, searchWorkflows, workflowPath, workflowsPath, workflowsState, workflowsViewOf } from '../app/workflows/library'
 import { createNewWorkflowForm } from '../app/workflows/newWorkflow'
+import { CARD, STEP_CHOICES, committedMoves, placeNewStep, stepCard, stepLinks, unavailable } from '../app/workflows/steps'
+import { type WorkflowGraph, WORKFLOW_STEPS_MAX, addStep, connect, isStepId, moveSteps, removeStep } from '../shared/features/workflowGraph'
 
 const at = '2026-12-06T10:00:00.000Z'
 const DETAIL: WorkflowDetail = {
@@ -237,6 +239,146 @@ describe('The Designer’s draft', () => {
   })
 })
 
+describe('Editing the graph in the Designer', () => {
+  const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const CONSOLE = STEP_CHOICES[1]!.step
+  const TRANSFORM = STEP_CHOICES[2]!.step
+  function built(): WorkflowGraph {
+    let g = addStep(emptyGraph(), { kind: 'example' }, ID(1), { x: 0, y: 0 })
+    g = addStep(g, CONSOLE, ID(2), { x: 300, y: 0 })
+    g = addStep(g, TRANSFORM, ID(3), { x: 600, y: 0 })
+    const r = connect(g, { source: ID(1), target: ID(2) })
+    if (!r.ok) throw new Error(r.reason)
+    return r.graph
+  }
+  const editorWith = (save: (r: { graph: WorkflowGraph }) => Promise<{ changed: boolean; workflow: WorkflowDetail }>, saved = DETAIL) =>
+    createDraftEditor({ saved, save: save as never })
+
+  it('offers three kinds of step, by exact identity, and only one Example data', () => {
+    expect(STEP_CHOICES.map((c) => [c.title, c.step])).toEqual([
+      ['Example data', { kind: 'example' }],
+      ['Console', { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }],
+      ['Transform', { kind: 'feature', feature: { id: 'orbit.transform', version: 1 } }],
+    ])
+    const g = built()
+    expect(unavailable(g, STEP_CHOICES[0]!)).toBe('This Workflow already starts with one.')
+    expect(unavailable(g, STEP_CHOICES[1]!)).toBeNull()
+    const full = { steps: Array.from({ length: WORKFLOW_STEPS_MAX }, (_, i) => ({ id: ID(i + 1), kind: 'feature' as const, feature: { id: 'orbit.console' as const, version: 1 as const }, position: { x: i * 300, y: 0 } })), connections: [] }
+    expect(unavailable(full, STEP_CHOICES[1]!)).toContain('at most')
+  })
+
+  it('gives each new step its own random identity, and a place where it overlaps nothing', async () => {
+    const { newStepId } = await import('../app/workflows/steps')
+    const ids = new Set(Array.from({ length: 50 }, newStepId))
+    expect(ids.size).toBe(50)
+    for (const id of ids) expect(isStepId(id)).toBe(true)
+    const g = built()
+    const p = placeNewStep(g, { x: 300 + CARD.width / 2, y: CARD.height / 2 }) // right on top of the Console
+    expect(g.steps.some((s) => Math.abs(s.position.x - p.x) < CARD.width && Math.abs(s.position.y - p.y) < CARD.height)).toBe(false)
+    expect(Number.isInteger(p.x) && Number.isInteger(p.y)).toBe(true)
+  })
+
+  it('shows a card for what a step is, its place on the path, and nothing invented', () => {
+    const g = built()
+    expect(g.steps.map((s) => stepCard(g, s))).toEqual([
+      { badge: 'Start', icon: 'example', title: 'Example data', kind: 'Start step', identity: null, note: 'Not set up yet' },
+      { badge: '1', icon: 'console', title: 'Console', kind: 'Feature v1', identity: 'orbit.console@1', note: 'Not set up yet' },
+      { badge: '–', icon: 'transform', title: 'Transform', kind: 'Feature v1', identity: 'orbit.transform@1', note: 'Not set up yet' },
+    ])
+    expect(stepLinks(g, ID(2))).toEqual({ from: { key: `${ID(1)}->${ID(2)}`, label: 'Example data' }, to: null, count: 1 })
+  })
+
+  it('keeps a move only once it ends, in whole units, and only when it’s really somewhere else', () => {
+    const g = built()
+    expect(committedMoves([{ type: 'position', id: ID(2), position: { x: 410.4, y: 19.6 }, dragging: true }], g).size).toBe(0) // mid-drag
+    expect(committedMoves([{ type: 'select', id: ID(2) }, { type: 'dimensions', id: ID(2) }], g).size).toBe(0)
+    expect(committedMoves([{ type: 'position', id: ID(2), position: { x: 300.2, y: -0.3 }, dragging: false }], g).size).toBe(0) // back where it was
+    expect([...committedMoves([{ type: 'position', id: ID(2), position: { x: 410.4, y: 19.6 }, dragging: false }], g)]).toEqual([[ID(2), { x: 410, y: 20 }]])
+    expect([...committedMoves([{ type: 'position', id: ID(2), position: { x: 310, y: 0 } }], g)]).toEqual([[ID(2), { x: 310, y: 0 }]]) // an arrow key
+  })
+
+  it('makes the draft unsaved with any graph edit, and saved again when everything is back as it was', () => {
+    const saved = { ...DETAIL, draft: { ...DETAIL.draft, graph: built() } }
+    const editor = editorWith(async () => { throw new Error('never') }, saved)
+    expect(editor.status.value).toBe('saved')
+    editor.edit({ graph: moveSteps(editor.graph.value, new Map([[ID(3), { x: 640, y: 80 }]])) })
+    expect([editor.status.value, editor.ready.value]).toEqual(['unsaved', true])
+    editor.edit({ graph: moveSteps(editor.graph.value, new Map([[ID(3), { x: 600, y: 0 }]])) }) // moved back
+    expect(editor.status.value).toBe('saved')
+    editor.edit({ graph: removeStep(editor.graph.value, ID(2)) })
+    editor.edit({ graph: addStep(editor.graph.value, CONSOLE, ID(9), { x: 0, y: 400 }) })
+    expect(editor.dirty.value).toBe(true)
+    editor.revert()
+    expect([editor.status.value, editor.graph.value]).toEqual(['saved', saved.draft.graph])
+  })
+
+  it('never holds what isn’t draft content: selection, panels and the view are the page’s', () => {
+    const editor = editorWith(async () => { throw new Error('never') })
+    expect(Object.keys(editor.request()).sort()).toEqual(['basedOn', 'description', 'graph', 'name'])
+    const designer = readFileSync(join(__dirname, '../app/workflows/WorkflowDesigner.vue'), 'utf8')
+    expect(designer).toContain('const selected = ref<string | null>(null)')
+    expect(designer).not.toMatch(/editor\.edit\(\{[^}]*selected/)
+  })
+
+  it('sends the whole graph, and keeps all of it when a save fails or someone else saved meanwhile', async () => {
+    const sent: { graph: WorkflowGraph }[] = []
+    let fail: unknown = Object.assign(new Error('503'), { statusCode: 503, data: { data: {} } })
+    const editor = editorWith(async (r) => { sent.push(r); throw fail })
+    const g = built()
+    editor.edit({ graph: g })
+    expect(await editor.submit()).toBeNull()
+    expect(sent[0]!.graph).toEqual(g)
+    expect(editor.graph.value).toEqual(g)
+    expect(editor.status.value).toBe('unsaved')
+    fail = Object.assign(new Error('409'), { statusCode: 409, data: { data: { reason: 'stale', latest: 7, problems: ['Saved by someone else.'] } } })
+    expect(await editor.submit()).toBeNull()
+    expect([editor.stale.value, editor.graph.value]).toEqual([7, g])
+  })
+
+  it('refuses in the browser what the server would: a graph broken by any means is never ready to save', () => {
+    const editor = editorWith(async () => { throw new Error('never') })
+    const g = built()
+    editor.edit({ graph: { steps: g.steps, connections: [...g.connections, { source: ID(2), target: ID(1) }] } })
+    expect(editor.ready.value).toBe(false)
+    expect(editor.shown.value).toEqual(['Connection 2: Example data is where the flow starts. Nothing hands on to it.'])
+  })
+
+  it('protects unsaved graph edits when leaving and signing out', async () => {
+    const editor = editorWith(async () => { throw new Error('never') })
+    const guard = createLeaveGuard(() => ({ dirty: editor.saved.value.mayEdit && editor.dirty.value, saving: editor.saving.value, saved: false }))
+    expect(await guard.beforeLeave()).toBe(true)
+    editor.edit({ graph: built() })
+    const leaving = guard.beforeLeave()
+    expect(guard.asking.value).toBe(true)
+    guard.answer(false)
+    expect(await leaving).toBe(false)
+    const remove = setSignOutCheck(guard.beforeLeave)
+    try {
+      const signingOut = signOutWith({ endSession: async () => { throw new Error('must not end') }, forget: () => {}, goToSignIn: async () => {} })
+      await Promise.resolve()
+      guard.answer(false)
+      expect(await signingOut).toBe(false)
+    } finally {
+      remove()
+    }
+  })
+
+  it('lets someone who may only look move around and inspect, never change the graph', () => {
+    const canvas = readFileSync(join(__dirname, '../app/workflows/WorkflowCanvas.vue'), 'utf8')
+    for (const gate of [':nodes-draggable="editable"', ':nodes-connectable="editable"', ':edges-updatable="editable"', 'if (!props.editable) return']) expect(canvas).toContain(gate)
+    const inspector = readFileSync(join(__dirname, '../app/workflows/StepInspector.vue'), 'utf8')
+    for (const guarded of [
+      /<div v-if="editable"[^>]*>\s*<button[^>]*data-remove-step/,
+      /<form v-if="editable[^"]*"[^>]*data-connect-form/,
+      /v-if="editable && links\.from"[^>]*data-disconnect="from"/,
+      /v-if="editable && links\.to"[^>]*data-disconnect="to"/,
+    ]) expect(inspector).toMatch(guarded)
+    const viewOnly = createDraftEditor({ saved: { ...DETAIL, mayEdit: false }, save: async () => { throw new Error('never') } })
+    viewOnly.edit({ graph: built() })
+    expect(viewOnly.ready.value).toBe(false)
+  })
+})
+
 describe('What the Designer offers, and doesn’t', () => {
   const root = join(__dirname, '..')
   const source = (f: string) => readFileSync(join(root, f), 'utf8')
@@ -248,13 +390,19 @@ describe('What the Designer offers, and doesn’t', () => {
     expect(layout).toMatch(/<NuxtPage v-if="immersive" \/>/)
   })
 
-  it('offers only what works: Details and Save draft; no steps, connections, running or publishing', () => {
+  it('offers only what works: adding and arranging steps, Details and Save draft; no running or publishing', () => {
     const designer = source('app/workflows/WorkflowDesigner.vue')
     const template = designer.slice(designer.indexOf('<template>'))
     expect(template).toContain('data-save-draft')
     expect(template).toContain('data-open-details')
     expect(template).toContain('data-back-to-workflows')
-    for (const absent of [/>\s*Run\b/, /Add (a )?step/i, /Publish/, /Connect/, /data-feature/, /@xyflow/]) expect(designer).not.toMatch(absent)
+    expect(template).toContain('data-empty-add-step')
+    expect(template).toContain('data-toolbar-add-step')
+    for (const file of ['app/workflows/WorkflowDesigner.vue', 'app/workflows/StepInspector.vue', 'app/workflows/StepNode.vue', 'app/workflows/StepCatalogue.vue', 'app/workflows/WorkflowCanvas.vue']) {
+      const text = source(file)
+      const shown = text.slice(text.indexOf('<template>'))
+      for (const absent of [/>\s*Run\b/, /Publish/, /Execut/i, /\bhealth/i, /compatib/i]) expect(shown, file).not.toMatch(absent)
+    }
     expect(template).toContain('No steps yet')
   })
 })
