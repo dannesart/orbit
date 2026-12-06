@@ -1,6 +1,7 @@
 // Working on a Workflow's draft in its Designer, apart from the page so it can be tested without a
-// browser. What can be changed today is its name and description (steps come with the Designer's
-// next step); the graph is kept exactly as saved and sent back with every save.
+// browser: its name and description, and its graph (steps, where they're drawn, and connections),
+// edited here through Orbit's own graph edits (shared/features/workflowGraph.ts). Selection, open
+// panels and where the canvas is looking are the page's: never draft content.
 //
 // Two things are kept apart, always: the draft as last saved (`saved`, the server's answer) and the
 // edits here that aren't saved yet. Nothing is saved without Save draft: no autosave.
@@ -13,6 +14,7 @@
 //   - Once saved, what the server answered is what's saved.
 import { computed, ref } from 'vue'
 import { type WorkflowDraftContent, sameDraft, workflowDescriptionProblem, workflowNameProblem } from '#shared/features/workflows'
+import { type WorkflowGraph, parseGraph } from '#shared/features/workflowGraph'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { statusOf } from '../definitions/library'
 import { failureWords } from './failure'
@@ -21,6 +23,9 @@ import { failureWords } from './failure'
 export type DraftRequest = WorkflowDraftContent & { basedOn: number }
 export interface DraftSaved { changed: boolean; workflow: WorkflowDetail }
 
+/** A plain copy (never a reactive proxy, which structuredClone can't take). */
+const copy = (graph: WorkflowGraph): WorkflowGraph => JSON.parse(JSON.stringify(graph))
+
 /** How the draft stands, for the Designer to say. */
 export type DraftStatus = 'saved' | 'unsaved' | 'saving'
 
@@ -28,34 +33,41 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
   const saved = ref<WorkflowDetail>(options.saved)
   const name = ref(saved.value.draft.name)
   const description = ref(saved.value.draft.description)
+  const graph = ref<WorkflowGraph>(copy(saved.value.draft.graph))
   const saving = ref(false)
   /** The server's refusal, as it said it; cleared by any change. */
   const refused = ref<string[]>([])
   /** Someone else saved a later revision (this one): saving these edits is refused until the latest is loaded. */
   const stale = ref<number | null>(null)
 
-  const current = computed<WorkflowDraftContent>(() => ({ name: name.value, description: description.value, graph: saved.value.draft.graph }))
+  const current = computed<WorkflowDraftContent>(() => ({ name: name.value, description: description.value, graph: graph.value }))
   /** Something to lose: anything different from the draft as saved. */
   const dirty = computed(() => !sameDraft(current.value, saved.value.draft))
-  const problems = computed(() => [workflowNameProblem(name.value), workflowDescriptionProblem(description.value)].filter((p): p is string => !!p))
+  /** Problems, in the server's words: the name's, the description's, and the graph's (checked as the server checks it). */
+  const problems = computed(() => {
+    const graphCheck = parseGraph(graph.value)
+    return [workflowNameProblem(name.value), workflowDescriptionProblem(description.value), ...('problems' in graphCheck ? graphCheck.problems : [])].filter((p): p is string => !!p)
+  })
   const shown = computed(() => [...new Set([...(dirty.value ? problems.value : []), ...refused.value])])
   const ready = computed(() => saved.value.mayEdit && dirty.value && !problems.value.length && !saving.value && stale.value === null)
   const status = computed<DraftStatus>(() => (saving.value ? 'saving' : dirty.value ? 'unsaved' : 'saved'))
 
-  function edit(change: Partial<{ name: string; description: string }>) {
+  function edit(change: Partial<{ name: string; description: string; graph: WorkflowGraph }>) {
     if (change.name !== undefined) name.value = change.name
     if (change.description !== undefined) description.value = change.description
+    if (change.graph !== undefined) graph.value = change.graph
     if (stale.value === null) refused.value = [] // a refusal for being stale stays until the latest is loaded
   }
-  /** Back to the draft as saved. */
+  /** Back to the draft as saved: its name, description and whole graph. */
   function revert() {
-    edit({ name: saved.value.draft.name, description: saved.value.draft.description })
+    edit({ name: saved.value.draft.name, description: saved.value.draft.description, graph: copy(saved.value.draft.graph) })
   }
   /** The Workflow as the server has it now, replacing what's here (after a save, or to load the latest). */
   function reset(workflow: WorkflowDetail) {
     saved.value = workflow
     name.value = workflow.draft.name
     description.value = workflow.draft.description
+    graph.value = copy(workflow.draft.graph)
     refused.value = []
     stale.value = null
   }
@@ -63,7 +75,7 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     basedOn: saved.value.draft.revision,
     name: name.value.trim(),
     description: description.value.trim(),
-    graph: saved.value.draft.graph,
+    graph: copy(graph.value),
   })
 
   /** Saves the draft: what the server answered, or null (with why, in `shown`; edits kept). */
@@ -85,6 +97,6 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     }
   }
 
-  return { saved, name, description, saving, refused, stale, dirty, problems, shown, ready, status, edit, revert, reset, request, submit }
+  return { saved, name, description, graph, saving, refused, stale, dirty, problems, shown, ready, status, edit, revert, reset, request, submit }
 }
 export type DraftEditor = ReturnType<typeof createDraftEditor>

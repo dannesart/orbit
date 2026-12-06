@@ -3,9 +3,11 @@
   SpatialDesigner and DesignerToolbar): Orbit's distant orbits behind a dotted canvas, and a floating
   glass toolbar with the way back, the Workflow's identity, and how its draft stands.
 
-  What's here is what works today: its name and description (Details) and Save draft. The canvas
-  is honestly empty: steps, connections and running come with later steps of the Designer, and
-  nothing here offers them.
+  What's here is what works today: adding steps (Add step), selecting, moving, connecting and
+  removing them on the canvas (WorkflowCanvas, through Orbit's graph edits), inspecting a step
+  (StepInspector), its name and description (Details), and Save draft. Setting steps up, running and
+  publishing come later, and nothing here offers them. View-only: the canvas can be looked around
+  and steps inspected; nothing changes.
 
   The draft as saved and the edits here are kept apart (draftEditor.ts): the toolbar always says
   which you're looking at. Unsaved edits are protected like any unsaved work (definitions/leaving.ts):
@@ -19,6 +21,15 @@ import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
 import { workflowsKey, workflowsPath } from './library'
+import {
+  type StepPosition, type WorkflowConnection, addStep, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
+} from '#shared/features/workflowGraph'
+import CanvasToolbar from './CanvasToolbar.vue'
+import StepCatalogue from './StepCatalogue.vue'
+import StepIcon from './StepIcon.vue'
+import StepInspector from './StepInspector.vue'
+import { type StepChoice, newStepId, placeNewStep } from './steps'
+import WorkflowCanvas from './WorkflowCanvas.vue'
 import WorkflowTile from './WorkflowTile.vue'
 
 const props = defineProps<{ workflow: WorkflowDetail; workspace: { id: string; name: string } }>()
@@ -29,7 +40,7 @@ const editor = createDraftEditor({
   // (A plain string: the typed router would otherwise narrow this path to its GET.)
   save: (request) => $fetch<DraftSaved>(`${url}/draft` as string, { method: 'PUT', body: request }),
 })
-const { saved, name, description, saving, stale, dirty, shown, ready, status } = editor
+const { saved, name, description, graph, saving, stale, dirty, shown, ready, status } = editor
 const mayEdit = computed(() => saved.value.mayEdit)
 const title = computed(() => name.value.trim() || saved.value.draft.name)
 useHead({ title: () => `${saved.value.draft.name} · ${props.workspace.name} · Orbit` })
@@ -48,6 +59,7 @@ const nameInput = useTemplateRef<HTMLInputElement>('nameInput')
 const detailsButton = useTemplateRef<HTMLButtonElement>('detailsButton')
 function openDetails() {
   detailsOpen.value = !detailsOpen.value
+  if (detailsOpen.value) selected.value = null // one floating panel at a time (both are sheets on phones)
   if (detailsOpen.value) nextTick(() => nameInput.value?.focus())
 }
 function closeDetails() {
@@ -77,6 +89,82 @@ async function save() {
   if (answer) clearNuxtData(workflowsKey(props.workspace.id)) // the Library asks again next time
 }
 
+// --- The graph: every change is one of Orbit's graph edits, kept here until Save draft ---
+const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
+/** The selected step: the page's, never draft content. */
+const selected = ref<string | null>(null)
+watch(graph, (now) => { if (selected.value && !now.steps.some((s) => s.id === selected.value)) selected.value = null })
+watch(selected, (now) => { if (now) detailsOpen.value = false })
+/** Why something just couldn't be done on the canvas, briefly; then it goes. */
+const refusal = ref<string | null>(null)
+let refusalTimer: ReturnType<typeof setTimeout> | undefined
+function refuse(reason: string) {
+  refusal.value = reason
+  clearTimeout(refusalTimer)
+  refusalTimer = setTimeout(() => { refusal.value = null }, 6000)
+}
+function change(next: typeof graph.value) {
+  refusal.value = null
+  editor.edit({ graph: next })
+}
+
+// Add step: from the canvas toolbar, or the empty canvas.
+const catalogueOpen = ref<'canvas' | 'empty' | null>(null)
+let catalogueFrom: HTMLElement | null = null
+function openCatalogue(where: 'canvas' | 'empty', event: Event) {
+  catalogueFrom = event.currentTarget as HTMLElement
+  catalogueOpen.value = catalogueOpen.value === where ? null : where
+}
+function closeCatalogue() {
+  catalogueOpen.value = null
+  catalogueFrom?.focus()
+}
+function add(choice: StepChoice) {
+  catalogueOpen.value = null
+  const near: StepPosition = canvas.value?.centre() ?? { x: 0, y: 0 }
+  const id = newStepId()
+  change(addStep(graph.value, choice.step, id, placeNewStep(graph.value, near)))
+  selected.value = id
+  canvas.value?.reveal(id)
+}
+function onMove(moves: Map<string, StepPosition>) { change(moveSteps(graph.value, moves)) }
+function onConnect(candidate: WorkflowConnection) {
+  const result = connect(graph.value, candidate)
+  if (result.ok) change(result.graph)
+  else refuse(result.reason)
+}
+function onReconnect(old: WorkflowConnection, next: WorkflowConnection) {
+  const result = reconnect(graph.value, old, next)
+  if (result.ok) change(result.graph)
+  else refuse(result.reason)
+}
+function onDisconnect(keys: string[]) { change(disconnect(graph.value, keys)) }
+
+// Removing a step: with its connections, as one edit. A connected step says first what goes with it.
+const removing = ref<string | null>(null)
+const removingWhat = computed(() => {
+  const id = removing.value
+  if (!id) return ''
+  const links = connectionsOf(graph.value, id)
+  const words = links.map((c) => (c.source === id ? `to ${stepLabel(graph.value, c.target)}` : `from ${stepLabel(graph.value, c.source)}`))
+  const what = links.length === 1 ? `Its connection (${words[0]}) goes` : `Its ${links.length} connections (${words.join(', ')}) go`
+  return `${what} with it. Nothing is saved until you save the draft.`
+})
+function askRemove(id: string) {
+  if (!mayEdit.value) return
+  if (connectionsOf(graph.value, id).length) removing.value = id
+  else finishRemove(id)
+}
+function finishRemove(id: string) {
+  removing.value = null
+  change(removeStep(graph.value, id))
+  selected.value = null
+}
+function revertAll() {
+  editor.revert()
+  refusal.value = null
+}
+
 // Someone else saved meanwhile: load theirs, after asking (it replaces the edits here).
 const confirmingLatest = ref(false)
 const loadingLatest = ref(false)
@@ -96,21 +184,57 @@ async function loadLatest() {
 </script>
 
 <template>
-  <div class="designer relative h-dvh overflow-hidden bg-slate-50" data-workflow-designer>
+  <div class="designer relative h-dvh overflow-clip bg-slate-50" data-workflow-designer>
     <!-- Orbit's distant orbits, far behind the canvas; they never move. -->
     <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
       <div class="size-[56rem] rounded-full border border-accent-100/60" />
       <div class="absolute size-[36rem] rounded-full border border-accent-secondary-100/50" />
     </div>
 
-    <!-- The canvas: dotted, as the experiment's, and empty. -->
-    <section class="designer-canvas absolute inset-0 grid place-items-center px-4" aria-label="The Workflow, as a canvas" data-workflow-canvas>
-      <div class="flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/75 px-8 py-7 text-center shadow-lg shadow-slate-900/[0.05] ring-1 ring-slate-900/5 backdrop-blur-md" data-workflow-empty>
-        <WorkflowTile />
-        <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
-        <p class="text-sm text-pretty text-slate-500">This draft is an empty Workflow, and that’s fine to save. Steps can’t be added yet.</p>
+    <!-- The canvas: the draft's steps and connections, where they're drawn. -->
+    <section class="absolute inset-0" aria-label="The Workflow, as a canvas" data-workflow-canvas>
+      <WorkflowCanvas
+        ref="canvas"
+        :graph="graph"
+        :editable="mayEdit"
+        :selected="selected"
+        @select="selected = $event"
+        @move="onMove"
+        @connect="onConnect"
+        @reconnect="onReconnect"
+        @disconnect="onDisconnect"
+        @remove="askRemove"
+        @refuse="refuse"
+      />
+      <!-- Empty: what's true, and the one thing to do -->
+      <div v-if="!graph.steps.length" class="pointer-events-none absolute inset-0 grid place-items-center px-4">
+        <div class="pointer-events-auto relative flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/75 px-8 py-7 text-center shadow-lg shadow-slate-900/[0.05] ring-1 ring-slate-900/5 backdrop-blur-md" data-workflow-empty>
+          <WorkflowTile />
+          <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
+          <p class="text-sm text-pretty text-slate-500">{{ mayEdit ? 'Start with Example data, then add what happens to it.' : 'Nothing has been added to this Workflow yet.' }}</p>
+          <div v-if="mayEdit" class="relative mt-1">
+            <button type="button" class="btn-primary w-auto rounded-full px-4 py-2 text-sm" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" data-empty-add-step @click="openCatalogue('empty', $event)">
+              <StepIcon name="plus" class="size-4" />
+              Add step
+            </button>
+            <StepCatalogue v-if="catalogueOpen === 'empty'" :graph="graph" class="absolute top-full left-1/2 z-40 mt-2 -translate-x-1/2" @choose="add" @close="closeCatalogue" />
+          </div>
+        </div>
       </div>
     </section>
+
+    <!-- The selected step: what it is, and what can be done with it today -->
+    <StepInspector
+      v-if="selected && graph.steps.some((s) => s.id === selected)"
+      :key="selected"
+      :graph="graph"
+      :id="selected"
+      :editable="mayEdit"
+      @close="selected = null"
+      @connect="onConnect({ source: selected!, target: $event })"
+      @disconnect="onDisconnect([$event])"
+      @remove="askRemove(selected!)"
+    />
 
     <!-- The toolbar: the way back, the Workflow and how its draft stands, Details, and Save draft. -->
     <header class="pointer-events-none absolute inset-x-0 top-0 z-30 flex p-3 sm:p-4">
@@ -147,9 +271,13 @@ async function loadLatest() {
             <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
           </svg>
         </button>
+        <button v-if="mayEdit && dirty" type="button" class="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
+          <StepIcon name="undo" class="size-4" />
+        </button>
         <button v-if="mayEdit" type="button" class="btn-primary ml-1 w-auto shrink-0 rounded-full px-4 py-2 text-sm" :disabled="!ready" data-save-draft @click="save">
           <Spinner v-if="saving" />
-          {{ saving ? 'Saving…' : 'Save draft' }}
+          <template v-if="saving">Saving…</template>
+          <template v-else><span class="sm:hidden">Save</span><span class="hidden sm:inline">Save draft</span></template>
         </button>
       </div>
     </header>
@@ -188,7 +316,6 @@ async function loadLatest() {
           <p v-if="held && saving" class="mt-3 text-sm text-slate-600 sm:hidden">Still saving. You can leave once Orbit has answered.</p>
           <p class="mt-3 flex items-center gap-3 text-xs text-slate-500">
             <span>Changes are kept here until you save the draft.</span>
-            <button v-if="dirty" type="button" class="link ml-auto shrink-0" data-revert-draft @click="editor.revert()">Revert</button>
           </p>
         </template>
         <dl v-else class="grid gap-4 text-sm" data-workflow-details-view>
@@ -210,7 +337,14 @@ async function loadLatest() {
     </aside>
 
     <!-- Why a save didn't happen: what was refused, and, if someone else saved meanwhile, the way on. -->
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+    <!-- The bottom of the screen: why something couldn't be done, then the canvas tools. Phones: out of the
+         way while a sheet (the inspector, or Details) is open. -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+      <!-- Why something couldn't be done on the canvas, briefly -->
+      <p v-if="refusal" class="pointer-events-auto flex w-[min(34rem,100%)] items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
+        <span class="min-w-0 flex-1">{{ refusal }}</span>
+        <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
+      </p>
       <div
         v-if="shown.length || held || latestFailed"
         id="workflow-problems"
@@ -226,15 +360,36 @@ async function loadLatest() {
           {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
         </button>
       </div>
+      <CanvasToolbar
+        class="pointer-events-auto"
+        :class="{ 'max-lg:hidden': selected, 'max-sm:hidden': detailsOpen }"
+        :graph="graph"
+        :editable="mayEdit"
+        :open="catalogueOpen === 'canvas'"
+        @toggle="openCatalogue('canvas', $event)"
+        @choose="add"
+        @close="closeCatalogue"
+        @zoom-in="canvas?.zoomIn()"
+        @zoom-out="canvas?.zoomOut()"
+        @fit="canvas?.fit()"
+      />
     </div>
 
     <DiscardDialog
       :open="asking"
       :title="`Discard changes to ${saved.draft.name}?`"
-      text="Its name and description stay as they were last saved."
+      text="Its steps, connections, name and description stay as they were last saved."
       confirm="Discard changes"
       @stay="guard.answer(false)"
       @discard="editor.revert(); guard.answer(true)"
+    />
+    <DiscardDialog
+      :open="!!removing"
+      :title="removing ? `Remove ${stepLabel(graph, removing)}?` : ''"
+      :text="removingWhat"
+      confirm="Remove step"
+      @stay="removing = null"
+      @discard="removing && finishRemove(removing)"
     />
     <DiscardDialog
       :open="confirmingLatest"
@@ -246,11 +401,3 @@ async function loadLatest() {
     />
   </div>
 </template>
-
-<style scoped>
-/* The experiment's canvas dots (its Background: 22 px apart, 1.2 px, slate-300). */
-.designer-canvas {
-  background-image: radial-gradient(circle, #cbd5e1 1.2px, transparent 1.3px);
-  background-size: 22px 22px;
-}
-</style>

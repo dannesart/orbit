@@ -44,18 +44,19 @@ const count = async (ws: string, db = sql()) => ({
   workflows: (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit.workflows WHERE workspace_id = ${ws}`)[0]!.n,
   drafts: (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit.workflow_drafts WHERE workspace_id = ${ws}`)[0]!.n,
 })
+const [S1, S2, S3] = ['0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a02', '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a03']
 const draftRow = async (id: string, db = sql()) =>
   (await db`SELECT revision, name, description, graph, updated_by, updated_at FROM orbit.workflow_drafts WHERE workflow_id = ${id}`)[0]
 
 describe('What a draft may hold', () => {
-  it('an empty graph, exactly: steps and connections, both lists, nothing in them yet, nothing else', () => {
+  it('an empty graph is still a graph: steps and connections, both lists, and nothing else', () => {
     expect(parseWorkflowGraph({ steps: [], connections: [] })).toEqual({ graph: { steps: [], connections: [] } })
     expect(parseWorkflowGraph({ connections: [], steps: [] })).toEqual({ graph: { steps: [], connections: [] } })
     for (const graph of [null, [], 'empty', {}, { steps: [] }, { steps: [], connections: [], layout: {} }, { steps: {}, connections: [] }]) {
-      expect(parseWorkflowGraph(graph)).toEqual({ error: 'Send its graph as its steps and connections.' })
+      expect(parseWorkflowGraph(graph)).toEqual({ problems: ['Send its graph as its steps and connections.'] })
     }
-    expect(parseWorkflowGraph({ steps: [{ id: 'a' }], connections: [] })).toEqual({ error: 'Steps can’t be added to a Workflow yet.' })
-    expect(parseWorkflowGraph({ steps: [], connections: [{ from: 'a', to: 'b' }] })).toEqual({ error: 'Steps can’t be added to a Workflow yet.' })
+    expect(parseWorkflowGraph({ steps: [{ id: 'a' }], connections: [] })).toEqual({ problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
+    expect(parseWorkflowGraph({ steps: [], connections: [{ from: 'a', to: 'b' }] })).toEqual({ problems: ['Connection 1 must name the step it’s from and the step it’s to.'] })
   })
 
   it('a name, trimmed, 1 to 64 characters; a description of at most 280; all three parts, always', () => {
@@ -208,6 +209,43 @@ describe('Saving a draft', () => {
     expect(await w.save(w.member, made.id, { basedOn: 1, name: 'Theirs' })).toMatchObject({ ok: false, reason: 'stale', latest: 2 })
   })
 
+  it('keeps a graph exactly: steps, their kinds and places, and connections, read back as saved', async () => {
+    const w = await world()
+    const made = await w.make(w.member)
+    const graph = {
+      steps: [
+        { id: S1, kind: 'example', position: { x: 0, y: 0 } },
+        { id: S2, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 300, y: -40 } },
+        { id: S3, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 600, y: 0 } },
+      ],
+      connections: [{ source: S1, target: S2 }],
+    }
+    expect(await w.save(w.member, made.id, { graph })).toMatchObject({ ok: true, changed: true, workflow: { draft: { revision: 2, graph } } })
+    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph).toEqual(graph)
+    expect((await listWorkflows(sql(), w.other.id, w.ws))!.workflows[0]!.steps).toBe(3)
+    // Moving a step is a change (a place is draft content); the same graph in another order isn't.
+    const moved = { ...graph, steps: graph.steps.map((s) => (s.id === S3 ? { ...s, position: { x: 640, y: 80 } } : s)) }
+    expect(await w.save(w.member, made.id, { basedOn: 2, graph: moved })).toMatchObject({ ok: true, changed: true, workflow: { draft: { revision: 3 } } })
+    const reordered = { steps: [...moved.steps].reverse(), connections: moved.connections }
+    expect(await w.save(w.member, made.id, { basedOn: 3, graph: reordered })).toMatchObject({ ok: true, changed: false, workflow: { draft: { revision: 3 } } })
+    // Removing a step with its connection, and an unfinished path, are fine to save.
+    expect(await w.save(w.member, made.id, { basedOn: 3, graph: { steps: moved.steps.slice(1), connections: [] } })).toMatchObject({ ok: true, changed: true })
+  })
+
+  it('refuses a graph that breaks Orbit’s rules at the server, whatever the browser allowed, saving nothing', async () => {
+    const w = await world()
+    const made = await w.make(w.owner)
+    const steps = [
+      { id: S1, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 0, y: 0 } },
+      { id: S2, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 300, y: 0 } },
+    ]
+    expect(await w.save(w.owner, made.id, { graph: { steps, connections: [{ source: S1, target: S2 }, { source: S2, target: S1 }] } }))
+      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Connection 2: That would make a loop. The flow runs one way.'] })
+    expect(await w.save(w.owner, made.id, { graph: { steps, connections: [{ source: S1, target: S3 }] } }))
+      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Connection 1: Connections are between steps of this Workflow.'] })
+    expect((await draftRow(made.id))!.revision).toBe(1)
+  })
+
   it('refuses a revision that doesn’t exist yet, or that isn’t a revision', async () => {
     const w = await world()
     const made = await w.make(w.owner)
@@ -218,11 +256,11 @@ describe('Saving a draft', () => {
     expect((await draftRow(made.id))!.revision).toBe(1)
   })
 
-  it('refuses steps, and anything else that isn’t Orbit’s model, saving nothing', async () => {
+  it('refuses anything that isn’t Orbit’s model of a graph, saving nothing', async () => {
     const w = await world()
     const made = await w.make(w.owner)
     expect(await w.save(w.owner, made.id, { name: 'With a step', graph: { steps: [{ id: 's1', feature: 'console' }], connections: [] } }))
-      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Steps can’t be added to a Workflow yet.'] })
+      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
     expect(await w.save(w.owner, made.id, { name: '', description: undefined })).toMatchObject({ ok: false, reason: 'invalid_workflow' })
     expect((await draftRow(made.id))!.revision).toBe(1)
   })
