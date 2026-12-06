@@ -149,7 +149,7 @@ describe('Who may', () => {
     const made = await createDefinition(sql(), owner.id, ws.id, 'Invoice', PERSON)
     if (!made.ok) throw new Error('not made')
     const library = await listDefinitions(sql(), member.id, ws.id)
-    expect(library).toEqual({ definitions: [{ id: made.definition.id, name: 'Invoice', version: 1, properties: 3, createdAt: made.definition.createdAt }], mayCreate: false })
+    expect(library).toEqual({ definitions: [{ id: made.definition.id, name: 'Invoice', description: '', icon: 'definition', color: 'slate', version: 1, properties: 3, createdAt: made.definition.createdAt }], mayCreate: false })
     expect(await getDefinition(sql(), member.id, ws.id, made.definition.id)).toEqual({ ...made.definition, mayCreateVersions: false }) // the same, though only the owner and stewards make versions
     expect(await listDefinitions(sql(), outsider.id, ws.id)).toBeNull()
     expect(await getDefinition(sql(), outsider.id, ws.id, made.definition.id)).toBeNull()
@@ -235,7 +235,7 @@ describe('What the database holds, whoever writes', () => {
 })
 
 describe('Least privilege: what orbit_app may do', () => {
-  it('reads and creates, but can’t choose an identity or a time, rename, change or delete', async () => {
+  it('reads, creates and (since 011) changes metadata, but can’t choose an identity or a time, move or reassign one, change a version or delete', async () => {
     const { ws, owner } = await world()
     const made = await createDefinition(sql(), owner.id, ws.id, 'Granted', PERSON)
     if (!made.ok) throw new Error('not made')
@@ -243,7 +243,7 @@ describe('Least privilege: what orbit_app may do', () => {
     const denied = /permission denied/
     await expect(sql()`INSERT INTO orbit.definitions (id, workspace_id, name, created_by) VALUES (gen_random_uuid(), ${ws.id}, 'Mine', ${owner.id})`).rejects.toThrow(denied)
     await expect(sql()`INSERT INTO orbit.definitions (workspace_id, name, created_by, created_at) VALUES (${ws.id}, 'Then', ${owner.id}, '2000-01-01')`).rejects.toThrow(denied)
-    await expect(sql()`UPDATE orbit.definitions SET name = 'Renamed' WHERE id = ${id}`).rejects.toThrow(denied)
+    await expect(sql()`UPDATE orbit.definitions SET created_by = ${owner.id}, created_at = now() WHERE id = ${id}`).rejects.toThrow(denied)
     await expect(sql()`DELETE FROM orbit.definitions WHERE id = ${id}`).rejects.toThrow(denied)
     await expect(sql()`UPDATE orbit.definition_versions SET name = 'Renamed' WHERE definition_id = ${id}`).rejects.toThrow(denied)
     await expect(sql()`DELETE FROM orbit.definition_versions WHERE definition_id = ${id}`).rejects.toThrow(denied)

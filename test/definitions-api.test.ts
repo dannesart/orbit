@@ -60,6 +60,9 @@ describe('making a Definition', () => {
     expect(made).toEqual({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       name: 'Person',
+      description: '',
+      icon: 'definition',
+      color: 'slate',
       createdAt: expect.any(String),
       versions: [{ version: 1, name: 'Person', createdAt: made.createdAt, fields: [
         { name: 'email', type: 'string' },
@@ -142,7 +145,7 @@ describe('the Library', () => {
     const laterSession = { ...w.member, cookie: `orbit_session=${await createSession(db, w.member.id)}` }
     for (const who of [w.owner, w.steward, w.member, laterSession]) {
       const res = await library(w.ws, who)
-      expect((await res.json()).definitions).toEqual([{ id: made.id, name: 'Person', version: 1, properties: 3, createdAt: made.createdAt }])
+      expect((await res.json()).definitions).toEqual([{ id: made.id, name: 'Person', description: '', icon: 'definition', color: 'slate', version: 1, properties: 3, createdAt: made.createdAt }])
       const one = await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, who)
       expect(one.status).toBe(200)
       expect(one.headers.get('cache-control')).toBe('private, no-store')
@@ -314,7 +317,7 @@ describe('composed Definitions', () => {
     const res = await catalogue(w.ws, w.member)
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('private, no-store')
-    expect(await res.json()).toEqual({ mayCreate: false, definitions: [{ id: address.id, name: 'Address', versions: [{ version: 1, name: 'Address', fields: ADDRESS.fields }] }] })
+    expect(await res.json()).toEqual({ mayCreate: false, definitions: [{ id: address.id, name: 'Address', description: '', icon: 'definition', color: 'slate', versions: [{ version: 1, name: 'Address', fields: ADDRESS.fields }] }] })
     expect(await failure(await catalogue(w.ws, w.outsider))).toEqual({ http: 404, reason: 'not_found' })
     expect((await catalogue(w.ws)).status).toBe(401)
     expect((await catalogue('not-a-uuid', w.owner)).status).toBe(404)
@@ -346,5 +349,56 @@ describe('composed Definitions', () => {
     const d = await res.json()
     expect(d.versions.map((v: { fields: { definition: unknown }[] }) => v.fields[0]!.definition)).toEqual([{ id: address.id, version: 1 }, { id: address.id, version: 2 }])
     expect((await nextVersion(w.ws, person.id, w.member, { basedOn: 2, fields: [{ name: 'home', type: 'object', fields: [] }] })).status).toBe(403)
+  })
+})
+
+describe('a Definition’s metadata', () => {
+  const patch = (ws: string, id: string, who: Person | undefined, body: unknown) =>
+    api(`/api/workspaces/${ws}/definitions/${id}`, who, { method: 'PATCH', body: typeof body === 'string' ? body : JSON.stringify(body) })
+  const ABOUT = { name: 'Contact', description: 'Someone we write to.', icon: 'person', color: 'purple' }
+
+  it('is made with a Definition, and shown in the Library, the catalogue and the Definition itself', async () => {
+    const w = await world()
+    const made = await (await create(w.ws, w.owner, { ...PERSON, description: 'Someone.', icon: 'person', color: 'blue' })).json()
+    expect(made).toMatchObject({ name: 'Person', description: 'Someone.', icon: 'person', color: 'blue' })
+    expect((await (await library(w.ws, w.member)).json()).definitions[0]).toMatchObject({ id: made.id, description: 'Someone.', icon: 'person', color: 'blue' })
+    expect((await (await api(`/api/workspaces/${w.ws}/definitions/catalogue`, w.member)).json()).definitions[0]).toMatchObject({ description: 'Someone.', icon: 'person', color: 'blue' })
+    // Without any, a neutral default.
+    expect(await (await create(w.ws, w.owner, PERSON)).json()).toMatchObject({ description: '', icon: 'definition', color: 'slate' })
+    expect(await failure(await create(w.ws, w.owner, { ...PERSON, icon: '<svg/>' }))).toMatchObject({ http: 422, reason: 'invalid_metadata' })
+  })
+
+  it('changes by PATCH, exactly { name, description, icon, color }, without making a version', async () => {
+    const w = await world()
+    const made = await (await create(w.ws, w.owner, PERSON)).json()
+    const res = await patch(w.ws, made.id, w.steward, ABOUT)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    const changed = await res.json()
+    expect(changed).toEqual({ ...made, ...ABOUT })
+    expect(changed.versions).toEqual(made.versions) // version 1, published as "Person", exactly as it was
+    for (const extra of [{ version: 2 }, { fields: [] }, { id: made.id }, { workspaceId: w.ws }]) {
+      expect(await failure(await patch(w.ws, made.id, w.owner, { ...ABOUT, ...extra })), JSON.stringify(extra)).toMatchObject({ http: 422, reason: 'unexpected_property' })
+    }
+    expect(await failure(await patch(w.ws, made.id, w.owner, { name: 'Contact' }))).toMatchObject({ http: 422, reason: 'invalid_metadata' })
+    expect(await failure(await patch(w.ws, made.id, w.owner, { ...ABOUT, color: 'teal' }))).toMatchObject({ http: 422, reason: 'invalid_metadata' })
+    expect(await failure(await patch(w.ws, made.id, w.owner, { ...ABOUT, name: ' ' }))).toMatchObject({ http: 422, reason: 'invalid_name' })
+    expect((await (await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, w.member)).json())).toMatchObject({ ...ABOUT, mayCreateVersions: false })
+  })
+
+  it('is changed only by the owner and stewards; nobody else learns anything', async () => {
+    const w = await world()
+    const other = await world()
+    const made = await (await create(w.ws, w.owner, PERSON)).json()
+    const refused = await patch(w.ws, made.id, w.member, ABOUT)
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).statusMessage).toBe('Only the owner and stewards can change Definitions here.')
+    for (const [ws, who] of [[w.ws, w.outsider], [other.ws, other.owner], [w.ws, other.owner]] as const) {
+      const res = await patch(ws, made.id, who, ABOUT)
+      expect(res.status).toBe(404)
+      expect((await res.json()).statusMessage).toBe('Definition not found')
+    }
+    expect((await patch(w.ws, made.id, undefined, ABOUT)).status).toBe(401)
+    expect((await (await api(`/api/workspaces/${w.ws}/definitions/${made.id}`, w.owner)).json()).name).toBe('Person')
   })
 })
