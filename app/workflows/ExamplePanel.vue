@@ -10,7 +10,7 @@ import type { PropertyPath } from '#shared/features/definitions'
 import { type AuthoredValue, type ExampleConfig, exampleReadiness } from '#shared/features/exampleData'
 import type { Catalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
-import { exampleFields, leaveOut, problemsOf, setAuthored, standingWords } from './exampleEditor'
+import { clearPlace, exampleFields, problemsOf, setAuthored, standingWords } from './exampleEditor'
 import ExampleValues from './ExampleValues.vue'
 import StepIcon from './StepIcon.vue'
 
@@ -26,7 +26,7 @@ const appearance = computed(() => props.catalogue.find(props.example.definition.
 
 function set(path: PropertyPath, value: AuthoredValue | undefined) {
   if (!props.editable) return
-  const values = value === undefined ? leaveOut(props.example.values, path) : setAuthored(props.example.values, path, value)
+  const values = value === undefined ? clearPlace(fields.value, props.example.values, path) : setAuthored(props.example.values, path, value)
   emit('change', { definition: props.example.definition, values })
 }
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -65,9 +65,13 @@ onMounted(() => panel.value?.querySelector<HTMLElement>('[data-example-back]')?.
       </p>
       <template v-else>
         <details v-if="problems.list.length" class="mb-3 rounded-xl bg-amber-50/60 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200" data-example-problems open>
-          <summary class="cursor-pointer font-medium">{{ standing.label }}</summary>
+          <summary class="cursor-pointer font-medium">{{ problems.list.length === 1 ? '1 thing to fix' : `${problems.list.length} things to fix` }}</summary>
           <ul class="mt-1.5 list-disc pl-5 text-xs"><li v-for="p in problems.list" :key="p">{{ p }}</li></ul>
         </details>
+        <!-- What's simply not given yet: said plainly, never as a mistake -->
+        <p v-if="problems.needed.length" class="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-200/80" data-example-needed>
+          <span class="font-medium text-slate-800">Still needed:</span> {{ problems.needed.join(', ') }}
+        </p>
         <p v-else-if="readiness.state === 'ready'" class="mb-3 flex items-center gap-1.5 text-sm text-emerald-800" data-example-ready>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>
           This is exactly what {{ catalogue.label(example.definition) }} describes.

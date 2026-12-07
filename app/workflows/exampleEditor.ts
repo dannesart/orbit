@@ -80,6 +80,60 @@ export function leaveOut(values: AuthoredObject, path: PropertyPath): AuthoredOb
 export const givenValue = (field: ExampleField, choice?: boolean): AuthoredValue =>
   field.kind !== 'value' ? {} : field.type === 'boolean' ? choice === true : ''
 
+// Required and optional properties are authored differently (the information is the same):
+//   - An optional property is included deliberately, with its own switch (yes or no: Left out, Yes,
+//     No); once included, its box holds exactly what's typed, empty text included.
+//   - A required property is there to fill in, with nothing to switch on: its box is available at
+//     once and holds nothing until something is typed. An empty box is not given; empty text is given
+//     only deliberately (Give empty text), and Clear leaves out whatever was given. Yes or no starts
+//     with neither chosen. A required object or reference shows its own properties at once and is
+//     given when something inside it is; emptied again, it's not given again (unless every property
+//     in it is optional: then nothing inside is complete, and it's given or cleared deliberately).
+// Showing a box never puts anything in the information: only typing, choosing or a deliberate action does.
+
+/** Whether an object's or reference's properties are all optional: then it's complete with nothing in it. */
+export const completeWhenEmpty = (field: ExampleField) => field.kind !== 'value' && !field.unresolved && field.children.every((c) => c.optional)
+
+/** What typing this text into a box gives: for a required property, an empty box is not given. */
+export const typedValue = (field: ExampleField, text: string): AuthoredValue | undefined => (text === '' && !field.optional ? undefined : text)
+
+/** The property at a place in the contract's layout. */
+export function fieldAt(fields: readonly ExampleField[], path: PropertyPath): ExampleField | undefined {
+  let list = fields
+  let found: ExampleField | undefined
+  for (const name of path) {
+    found = list.find((f) => f.name === name)
+    if (!found) return undefined
+    list = found.children
+  }
+  return found
+}
+
+/**
+ * The values with one place left out, and with it every required object or reference holding it that
+ * that leaves with nothing inside (back to not given, as before anything was typed in it). One whose
+ * properties are all optional stays, being complete empty; so does anything an optional property holds.
+ */
+export function clearPlace(fields: readonly ExampleField[], values: AuthoredObject, path: PropertyPath): AuthoredObject {
+  let out = leaveOut(values, path)
+  for (let depth = path.length - 1; depth >= 1; depth--) {
+    const holder = fieldAt(fields, path.slice(0, depth))
+    if (!holder || holder.optional || completeWhenEmpty(holder)) break
+    const inside = authoredAt(out, holder.path)
+    if (!isObject(inside) || Object.keys(inside).length) break
+    out = leaveOut(out, holder.path)
+  }
+  return out
+}
+
+/** How a place stands in the editor: not given, given as empty text or with nothing inside, or given. */
+export function presenceAt(values: AuthoredObject, field: ExampleField): 'absent' | 'empty' | 'given' {
+  const at = authoredAt(values, field.path)
+  if (at === undefined) return 'absent'
+  if (at === '' || (isObject(at) && !Object.keys(at).length)) return 'empty'
+  return 'given'
+}
+
 /** How an Example data step stands, in words, and how loudly: quiet, a problem, or reassuring. */
 export interface StandingWords { label: string; tone: 'quiet' | 'problem' | 'ready' }
 export function standingWords(readiness: ExampleReadiness): StandingWords {
@@ -89,19 +143,24 @@ export function standingWords(readiness: ExampleReadiness): StandingWords {
     case 'ready': return { label: 'Example ready', tone: 'ready' }
     case 'incomplete': {
       if (readiness.mismatched?.length) return { label: 'Doesn’t fit its Definition', tone: 'problem' }
-      const n = readiness.issues.length
-      return { label: n === 1 ? '1 thing to fix' : `${n} things to fix`, tone: 'problem' }
+      // What's authored wrong comes first, and is noticeable; what's simply not given yet is quiet.
+      const n = readiness.invalid.length
+      if (n) return { label: n === 1 ? '1 thing to fix' : `${n} things to fix`, tone: 'problem' }
+      return { label: `${readiness.pending.length} still needed`, tone: 'quiet' }
     }
   }
 }
 
-/** Orbit's validation problems, by place (pathKey) and in a list, in plain words. */
-export function problemsOf(readiness: ExampleReadiness): { byPath: Readonly<Record<string, string>>; list: string[] } {
-  if (readiness.state !== 'incomplete') return { byPath: {}, list: [] }
-  if (readiness.mismatched?.length) return { byPath: {}, list: readiness.mismatched }
+/**
+ * Orbit's validation problems in plain words: what's authored wrong, by place (pathKey) and in a list;
+ * and, apart, what's still to be given, by place in words ("address › street"), never as a mistake.
+ */
+export function problemsOf(readiness: ExampleReadiness): { byPath: Readonly<Record<string, string>>; list: string[]; needed: string[] } {
+  if (readiness.state !== 'incomplete') return { byPath: {}, list: [], needed: [] }
+  if (readiness.mismatched?.length) return { byPath: {}, list: readiness.mismatched, needed: [] }
   const byPath: Record<string, string> = {}
-  for (const issue of readiness.issues) byPath[pathKey(issue.path)] ??= issueWords(issue)
-  return { byPath, list: readiness.issues.map(issueWords) }
+  for (const issue of readiness.invalid) byPath[pathKey(issue.path)] ??= issueWords(issue)
+  return { byPath, list: readiness.invalid.map(issueWords), needed: readiness.pending.map((issue) => propertyPathWords(issue.path)) }
 }
 
 /** A place, in words: "address › street". */

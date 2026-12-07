@@ -27,6 +27,7 @@ import {
   type Data, type DefinitionRef, type DefinitionVersion, type Field, type Issue, MAX_OBJECT_LEVELS, type PropertyPath, type Resolve,
   propertyPathWords, sameDefinition, validate,
 } from './definitions'
+import { numberFromText } from './numberText'
 
 /** What's authored for one property: text as typed, yes or no, or an object's own properties. */
 export type AuthoredValue = string | boolean | AuthoredObject
@@ -122,7 +123,8 @@ export function authoredProblems(fields: readonly Field[], values: AuthoredObjec
 
 /**
  * The information the authored values are, under this contract: text as typed; a number where the
- * text is one (otherwise the text, so validation says it isn't a number); yes or no; objects of the
+ * text is one in ordinary decimal notation (numberFromText; otherwise the text, so validation says it
+ * isn't a number); yes or no; objects of the
  * same. Left out stays absent. Never anything invented.
  */
 export function valueOf(fields: readonly Field[], values: AuthoredObject, resolve: Resolve): Data {
@@ -130,7 +132,8 @@ export function valueOf(fields: readonly Field[], values: AuthoredObject, resolv
   for (const [name, value] of Object.entries(values)) {
     const field = fields.find((f) => f.name === name)
     if (!field) continue
-    if (typeof value === 'string' && field.type === 'number' && value.trim() !== '' && Number.isFinite(Number(value))) data[name] = Number(value)
+    const number = typeof value === 'string' && field.type === 'number' ? numberFromText(value) : null
+    if (number !== null) data[name] = number
     else if (typeof value === 'object') {
       const inner = field.type === 'object' ? field.fields : field.type === 'reference' ? resolve(field.definition)?.fields ?? [] : []
       data[name] = valueOf(inner, value, resolve)
@@ -144,8 +147,12 @@ export type ExampleReadiness =
   | { state: 'unconfigured' }
   /** Its Definition version can't be found here: nothing can be judged. */
   | { state: 'unavailable'; definition: DefinitionRef }
-  /** Configured, but the information is incomplete or not valid yet: Orbit's own validation says what. */
-  | { state: 'incomplete'; definition: DefinitionRef; version: DefinitionVersion; issues: Issue[]; mismatched?: string[] }
+  /**
+   * Configured, but the information is incomplete or not valid yet: Orbit's own validation says what
+   * (issues), told apart as what's still to be given (pending: a required property not given, or a
+   * number given with nothing typed) and what's authored but wrong (invalid).
+   */
+  | { state: 'incomplete'; definition: DefinitionRef; version: DefinitionVersion; issues: Issue[]; pending: Issue[]; invalid: Issue[]; mismatched?: string[] }
   /** Configured, and the information is exactly what its Definition version describes. */
   | { state: 'ready'; definition: DefinitionRef; version: DefinitionVersion; data: Data }
 
@@ -155,7 +162,7 @@ export function exampleReadiness(config: ExampleConfig | undefined, resolve: Res
   if (!version || !sameDefinition(version, config.definition)) return { state: 'unavailable', definition: config.definition }
   // Authored for something else (never kept by the server; possible only in what's being edited): said as such.
   const mismatched = authoredProblems(version.fields, config.values, resolve)
-  if (mismatched.length) return { state: 'incomplete', definition: config.definition, version, issues: [], mismatched }
+  if (mismatched.length) return { state: 'incomplete', definition: config.definition, version, issues: [], pending: [], invalid: [], mismatched }
   const data = valueOf(version.fields, config.values, resolve)
   let issues: Issue[]
   try {
@@ -163,7 +170,21 @@ export function exampleReadiness(config: ExampleConfig | undefined, resolve: Res
   } catch {
     return { state: 'unavailable', definition: config.definition } // a reference inside doesn't resolve here
   }
-  return issues.length ? { state: 'incomplete', definition: config.definition, version, issues } : { state: 'ready', definition: config.definition, version, data }
+  if (!issues.length) return { state: 'ready', definition: config.definition, version, data }
+  const pending = issues.filter((issue) => stillToGive(issue, config.values))
+  return { state: 'incomplete', definition: config.definition, version, issues, pending, invalid: issues.filter((issue) => !pending.includes(issue)) }
+}
+
+/**
+ * Whether a validation issue is information still to be given rather than something authored wrong:
+ * a required property that isn't given, or a number that's given with nothing typed in it yet.
+ */
+function stillToGive(issue: Issue, values: AuthoredObject): boolean {
+  if (issue.problem === 'missing') return true
+  if (issue.problem !== 'wrong_type' || issue.expected !== 'number') return false
+  let at: AuthoredValue | undefined = values
+  for (const name of issue.path) at = isPlainObject(at) ? (at as AuthoredObject)[name] : undefined
+  return typeof at === 'string' && at.trim() === ''
 }
 
 /** Whether anything at all is authored (so changing the contract would lose it). */

@@ -339,6 +339,17 @@ describe('Example data', () => {
     expect((await getWorkflow(sql(), w.member.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: complete })
   })
 
+  it('keeps number text that isn’t ordinary decimal notation exactly as typed, across saving and loading', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.owner)
+    for (const [basedOn, typed] of [[1, '1e3'], [2, ' 0x10 '], [3, 'Infinity'], [4, '+5'], [5, '.5']] as const) {
+      const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada', age: typed, address: { street: 'x' } } }
+      expect(await w.save(w.owner, made.id, { basedOn, graph: graphWith(example) })).toMatchObject({ ok: true, changed: true })
+      expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: { values: { age: typed } } })
+    }
+  })
+
   it('stays pinned when a newer version of its Definition is published', async () => {
     const w = await world()
     const d = await definitions(w)
