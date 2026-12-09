@@ -141,22 +141,24 @@ const toggle = 'grid size-10 place-items-center rounded-full transition focus-vi
       </div>
 
       <!-- Grid: cards -->
-      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]" data-library-grid>
+      <!-- Grid: for recognition. Each card is one link: its icon, name and description, and what it is in a footer. -->
+      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(17.5rem,1fr))]" data-library-grid>
         <li v-for="d in found" :key="d.id">
           <NuxtLink
             :to="definitionPath(ws.id, d.id)"
-            class="flex h-full flex-col gap-3 rounded-2xl border bg-white p-4 shadow-card transition hover:shadow-float focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-            :class="created?.id === d.id ? 'border-accent-300 ring-4 ring-accent-50' : 'border-slate-200/80 hover:border-slate-300'"
+            class="card card-link flex h-full flex-col p-5 sm:p-6"
+            :class="{ 'border-accent-300 ring-4 ring-accent-50': created?.id === d.id }"
             :data-definition="d.id"
           >
-            <span class="flex items-center gap-3">
-              <DefinitionTile :appearance="d" />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate font-semibold text-slate-900">{{ d.name }}</span>
-                <span class="block text-xs text-slate-500" data-definition-meta>{{ meta(d) }}</span>
-              </span>
+            <span class="flex-1">
+              <DefinitionTile :appearance="d" size="lg" />
+              <span class="mt-4 block truncate text-lg leading-snug font-semibold tracking-tight text-slate-900">{{ d.name }}</span>
+              <span v-if="d.description" class="mt-1.5 line-clamp-2 text-sm text-pretty text-slate-500" data-definition-description>{{ d.description }}</span>
             </span>
-            <span v-if="d.description" class="line-clamp-2 text-sm text-pretty text-slate-600" data-definition-description>{{ d.description }}</span>
+            <span class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500" data-definition-meta>
+              <span class="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">v{{ d.version }}</span>
+              <span>{{ propertyCount(d.properties) }}</span>
+            </span>
           </NuxtLink>
         </li>
       </ul>

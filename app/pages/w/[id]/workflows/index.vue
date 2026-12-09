@@ -133,21 +133,19 @@ const toggle = 'grid size-10 place-items-center rounded-full transition focus-vi
       </div>
 
       <!-- Grid: cards -->
-      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]" data-workflows-grid>
+      <!-- Grid: for recognition. Each card is one link: its tile, name and description, and where its draft stands in a footer. -->
+      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(17.5rem,1fr))]" data-workflows-grid>
         <li v-for="w in found" :key="w.id">
-          <NuxtLink
-            :to="workflowPath(ws.id, w.id)"
-            class="flex h-full flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card transition hover:border-slate-300 hover:shadow-float focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-            :data-workflow="w.id"
-          >
-            <span class="flex items-center gap-3">
-              <WorkflowTile />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate font-semibold text-slate-900">{{ w.name }}</span>
-                <span class="block text-xs text-slate-500" data-workflow-meta>{{ meta(w) }}</span>
-              </span>
+          <NuxtLink :to="workflowPath(ws.id, w.id)" class="card card-link flex h-full flex-col p-5 sm:p-6" :data-workflow="w.id">
+            <span class="flex-1">
+              <WorkflowTile size="lg" />
+              <span class="mt-4 block truncate text-lg leading-snug font-semibold tracking-tight text-slate-900">{{ w.name }}</span>
+              <span v-if="w.description" class="mt-1.5 line-clamp-2 text-sm text-pretty text-slate-500" data-workflow-description>{{ w.description }}</span>
             </span>
-            <span v-if="w.description" class="line-clamp-2 text-sm text-pretty text-slate-600" data-workflow-description>{{ w.description }}</span>
+            <span class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500" data-workflow-meta>
+              <span class="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">Draft</span>
+              <span>{{ stepCount(w.steps) }}</span>
+            </span>
           </NuxtLink>
         </li>
       </ul>

@@ -259,6 +259,21 @@ body {
   .card {
     @apply rounded-3xl border border-slate-200/70 bg-white shadow-card;
   }
+  /*
+   * A card that is itself one link (a Library resource): the border firms and the shadow floats on
+   * hover, it rises like a button (not with reduced motion), and keyboard focus is ringed clear of it.
+   */
+  .card-link {
+    @apply transition hover:border-slate-300 hover:shadow-float focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .card-link:hover {
+      translate: 0 -2px;
+    }
+    .card-link:active {
+      translate: 0 0;
+    }
+  }
   .surface-glass {
     @apply border border-white/80 bg-white/80 shadow-float ring-1 ring-slate-900/5 backdrop-blur-md;
   }
