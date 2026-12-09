@@ -138,7 +138,7 @@ body {
    */
   .workspace-stage {
     --frame-offset: max(0px, (100% - 120rem) / 2);
-    --nav-reserve: 8.5rem; /* 2rem frame padding + 5rem rail + 1.5rem clearance */
+    --nav-reserve: 9.25rem; /* 2rem frame padding + 4.5rem rail + 2.75rem clearance */
     padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
     @media (width >= 64rem) {
       padding-left: calc(var(--frame-offset) + var(--nav-reserve));
