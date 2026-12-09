@@ -22,9 +22,9 @@ import {
   type StepPosition, type WorkflowConnection, type WorkflowGraph, checkConnection, connectionKey, isStartStep, stepLabel,
 } from '#shared/features/workflowGraph'
 import StepNode from './StepNode.vue'
-import { committedMoves, stepCard } from './steps'
+import { type StepLook, committedMoves, stepCard } from './steps'
 
-const props = defineProps<{ graph: WorkflowGraph; editable: boolean; selected: string | null }>()
+const props = defineProps<{ graph: WorkflowGraph; editable: boolean; selected: string | null; look?: StepLook }>()
 const emit = defineEmits<{
   select: [id: string | null]
   move: [moves: Map<string, StepPosition>]
@@ -243,7 +243,7 @@ const stepOf = (id: string) => props.graph.steps.find((s) => s.id === id)!
         @pane-click="emit('select', null)"
       >
         <template #node-step="node">
-          <StepNode :view="stepCard(graph, stepOf(node.id))" :selected="node.id === selected" :start="isStart(node.id)" :hands-on="handsOn(node.id)" :editable="editable" />
+          <StepNode :view="stepCard(graph, stepOf(node.id), look)" :selected="node.id === selected" :start="isStart(node.id)" :hands-on="handsOn(node.id)" :editable="editable" />
         </template>
         <Background :gap="22" :size="1.2" pattern-color="#cbd5e1" />
       </VueFlow>

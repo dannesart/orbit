@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
 import { mayCreateWorkflows, mayEditWorkflowDraft } from '../server/utils/authority'
+import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
 import { createWorkflow, getWorkflow, listWorkflows, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import { emptyGraph, parseDraftContent, parseWorkflowGraph, sameDraft } from '../shared/features/workflows'
@@ -303,6 +304,99 @@ describe('Saving a draft', () => {
     expect(await w.save(elsewhere.owner, made.id, { name: 'X' }, elsewhere.ws)).toEqual({ ok: false, reason: 'not_found' })
     expect(await w.save(w.owner, '00000000-0000-4000-8000-000000000000', { name: 'X' })).toEqual({ ok: false, reason: 'not_found' })
     expect((await draftRow(made.id))!.revision).toBe(1)
+  })
+})
+
+describe('Example data', () => {
+  const STEP = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9b01'
+  const graphWith = (example?: unknown) => ({
+    steps: [{ id: STEP, kind: 'example', position: { x: 0, y: 0 }, ...(example ? { example } : {}) }],
+    connections: [],
+  })
+  async function definitions(w: Awaited<ReturnType<typeof world>>) {
+    const contact = await createDefinition(sql(), w.owner.id, w.ws, 'Contact', [{ name: 'email', type: 'string' }])
+    if (!contact.ok) throw new Error('no contact')
+    const person = await createDefinition(sql(), w.steward.id, w.ws, 'Person', [
+      { name: 'name', type: 'string' },
+      { name: 'age', type: 'number', optional: true },
+      { name: 'subscribed', type: 'boolean', optional: true },
+      { name: 'address', type: 'object', fields: [{ name: 'street', type: 'string' }] },
+      { name: 'manager', type: 'reference', optional: true, definition: { id: contact.definition.id, version: 1 } },
+    ])
+    if (!person.ok) throw new Error('no person')
+    return { person: person.definition.id, contact: contact.definition.id }
+  }
+
+  it('keeps an incomplete example exactly as authored, and a complete one, on any member’s own Workflow', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.member) // a member may use the workspace's Definitions, though they can't make them
+    const incomplete = { definition: { id: d.person, version: 1 }, values: { name: '', age: '12a', subscribed: false, address: {} } }
+    expect(await w.save(w.member, made.id, { graph: graphWith(incomplete) })).toMatchObject({ ok: true, changed: true })
+    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toEqual({ id: STEP, kind: 'example', position: { x: 0, y: 0 }, example: incomplete })
+    const complete = { definition: { id: d.person, version: 1 }, values: { name: 'Ada', age: '0', address: { street: 'Main street 1' }, manager: { email: 'a@b' } } }
+    expect(await w.save(w.member, made.id, { basedOn: 2, graph: graphWith(complete) })).toMatchObject({ ok: true, changed: true, workflow: { draft: { revision: 3 } } })
+    expect((await getWorkflow(sql(), w.member.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: complete })
+  })
+
+  it('keeps number text that isn’t ordinary decimal notation exactly as typed, across saving and loading', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.owner)
+    for (const [basedOn, typed] of [[1, '1e3'], [2, ' 0x10 '], [3, 'Infinity'], [4, '+5'], [5, '.5']] as const) {
+      const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada', age: typed, address: { street: 'x' } } }
+      expect(await w.save(w.owner, made.id, { basedOn, graph: graphWith(example) })).toMatchObject({ ok: true, changed: true })
+      expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: { values: { age: typed } } })
+    }
+  })
+
+  it('stays pinned when a newer version of its Definition is published', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.owner)
+    const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada' } }
+    expect((await w.save(w.owner, made.id, { graph: graphWith(example) })).ok).toBe(true)
+    const v2 = await createDefinitionVersion(sql(), w.owner.id, w.ws, d.person, 1, [{ name: 'name', type: 'string' }, { name: 'email', type: 'string' }])
+    expect(v2.ok).toBe(true)
+    expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: { definition: { id: d.person, version: 1 } } })
+    // An earlier version stays choosable, and so does the new one.
+    expect((await w.save(w.owner, made.id, { basedOn: 2, graph: graphWith({ definition: { id: d.person, version: 2 }, values: {} }) })).ok).toBe(true)
+  })
+
+  it('refuses another workspace’s Definition, or one that doesn’t exist, alike, saving nothing', async () => {
+    const w = await world()
+    const elsewhere = await world()
+    const theirs = await definitions(elsewhere)
+    const ours = await definitions(w)
+    const made = await w.make(w.owner)
+    const refused = { ok: false, reason: 'invalid_workflow', problems: ['Step 1: its example’s Definition version isn’t one of this workspace’s.'] }
+    expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: theirs.person, version: 1 }, values: {} }) })).toEqual(refused)
+    expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9fff', version: 1 }, values: {} }) })).toEqual(refused)
+    expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: ours.person, version: 9 }, values: {} }) })).toEqual(refused)
+    expect((await draftRow(made.id))!.revision).toBe(1)
+  })
+
+  it('refuses values its Definition version doesn’t have, or of the wrong kind, but never for being unfinished', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.owner)
+    const at = (values: unknown) => w.save(w.owner, made.id, { graph: graphWith({ definition: { id: d.person, version: 1 }, values }) })
+    expect(await at({ nickname: 'x' })).toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1: nickname isn’t one of its Definition’s properties.'] })
+    expect(await at({ subscribed: 'yes' })).toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1: subscribed is yes or no.'] })
+    expect(await at({ manager: { phone: '1' } })).toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1: manager › phone isn’t one of its Definition’s properties.'] })
+    expect(await at({ age: 12 })).toMatchObject({ ok: false, reason: 'invalid_workflow' }) // numbers are kept as typed text
+    expect((await draftRow(made.id))!.revision).toBe(1)
+    expect(await at({})).toMatchObject({ ok: true, changed: true }) // nothing authored yet: a legitimate draft
+  })
+
+  it('may be looked at by every member, and changed only by those who may change the draft', async () => {
+    const w = await world()
+    const d = await definitions(w)
+    const made = await w.make(w.member)
+    const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada' } }
+    expect((await w.save(w.member, made.id, { graph: graphWith(example) })).ok).toBe(true)
+    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example })
+    expect(await w.save(w.other, made.id, { basedOn: 2, graph: graphWith({ ...example, values: {} }) })).toEqual({ ok: false, reason: 'forbidden' })
   })
 })
 

@@ -6,6 +6,10 @@ import {
   type StepPosition, type WorkflowFeatureRef, type WorkflowGraph, type WorkflowStep, WORKFLOW_FEATURES, WORKFLOW_STEPS_MAX,
   connectionsOf, featureKey, isStartStep, pathFrom, stepLabel,
 } from '#shared/features/workflowGraph'
+import type { DefinitionRef, Resolve } from '#shared/features/definitions'
+import { exampleReadiness } from '#shared/features/exampleData'
+import type { Appearance } from '../definitions/appearance'
+import { standingWords } from './exampleEditor'
 
 export type StepIconName = 'example' | 'console' | 'transform'
 
@@ -43,20 +47,40 @@ export interface StepCardView {
   kind: string
   /** Its exact identity, quietly: "orbit.console@1". */
   identity: string | null
-  /** Honest about configuration: nothing is set up yet. */
+  /** How it stands, briefly: unconfigured, what's wrong, or ready. Never anything invented. */
   note: string
+  /** How loudly: normal is quiet, problems are noticeable, readiness reassures. */
+  tone: 'quiet' | 'problem' | 'ready'
+  /** The Definition version it works with, when it has one: named and shown as the Definition is. */
+  contract: { label: string; appearance: Appearance | null } | null
 }
 
-export function stepCard(graph: WorkflowGraph, step: WorkflowStep): StepCardView {
+/** How the Designer reads Definitions: the workspace's own catalogue (resolved exactly, named as published). */
+export interface StepLook {
+  resolve: Resolve
+  label: (ref: DefinitionRef) => string
+  appearance: (ref: DefinitionRef) => Appearance | null
+}
+
+export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLook): StepCardView {
   const path = pathFrom(graph)
   const at = path.indexOf(step.id)
-  return {
+  const base = {
     badge: at === 0 ? 'Start' : at > 0 ? String(at) : '–',
     icon: iconOf(step),
     title: stepLabel(graph, step.id),
     kind: step.kind === 'example' ? 'Start step' : `Feature v${step.feature.version}`,
     identity: step.kind === 'feature' ? featureKey(step.feature) : null,
-    note: 'Not set up yet',
+  }
+  if (step.kind !== 'example') return { ...base, note: 'Not set up yet', tone: 'quiet', contract: null }
+  if (!step.example) return { ...base, note: 'Choose a Definition', tone: 'quiet', contract: null }
+  const definition = step.example.definition
+  const standing = look ? standingWords(exampleReadiness(step.example, look.resolve)) : { label: 'Loading its Definition…', tone: 'quiet' as const }
+  return {
+    ...base,
+    note: standing.label,
+    tone: standing.tone,
+    contract: { label: look ? look.label(definition) : `v${definition.version}`, appearance: look?.appearance(definition) ?? null },
   }
 }
 

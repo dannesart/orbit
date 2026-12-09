@@ -5,12 +5,13 @@
 // Steps. Each has its own identity: a UUID made when it's added, never derived from its name, its
 // position or its place in any list, and never changed by moving or connecting it. What a step is,
 // is explicit:
-//   'example'  Example data: where a flow starts. Example information, set up later (not a Record;
-//              nothing persistent). At most one per Workflow.
+//   'example'  Example data: where a flow starts. Unconfigured, or configured with an exact
+//              Definition version and example information for it (exampleData.ts). Not a Record:
+//              nothing persistent outside the draft. At most one per Workflow.
 //   'feature'  A Feature, by its exact identity and version: Orbit.Console v1 (observes what reaches
 //              it) or Orbit.Transform v1 (makes new information from it). These are the approved
 //              experiment's Console v2 and Transform v4 behaviours, as the first production versions.
-// A step may be unconfigured: setting steps up comes later, so none carries configuration yet.
+// A step may be unconfigured. Only Example data can be configured so far; Features can't yet.
 //
 // Connections. A connection says that a step hands on to another, by their identities. For now,
 // one path only: a step receives from at most one step and hands on to at most one, nothing hands
@@ -24,6 +25,8 @@
 // Positions are where steps are drawn: draft content, kept with the draft, but never meaning.
 //
 // Anything that isn't exactly this model is refused, never tidied or dropped.
+
+import { type ExampleConfig, parseExampleConfig } from './exampleData'
 
 export const WORKFLOW_STEPS_MAX = 100
 /** How far from the origin a step may be drawn, in canvas units, either way. */
@@ -40,7 +43,8 @@ export type WorkflowFeatureId = WorkflowFeatureRef['id']
 export interface StepPosition { x: number; y: number }
 
 export type WorkflowStep =
-  | { id: string; kind: 'example'; position: StepPosition }
+  /** `example` absent: unconfigured. */
+  | { id: string; kind: 'example'; position: StepPosition; example?: ExampleConfig }
   | { id: string; kind: 'feature'; feature: { id: WorkflowFeatureId; version: 1 }; position: StepPosition }
 
 export interface WorkflowConnection {
@@ -142,6 +146,18 @@ export function moveSteps(graph: WorkflowGraph, moves: ReadonlyMap<string, StepP
   }
 }
 
+/** Configures (or, with undefined, unconfigures) an Example data step: nothing else about it, or any connection, changes. */
+export function configureExample(graph: WorkflowGraph, id: string, example: ExampleConfig | undefined): WorkflowGraph {
+  return {
+    steps: graph.steps.map((s) => {
+      if (s.id !== id || s.kind !== 'example') return s
+      const { example: _old, ...rest } = s
+      return example ? { ...rest, example: JSON.parse(JSON.stringify(example)) as ExampleConfig } : rest
+    }),
+    connections: graph.connections,
+  }
+}
+
 /** Removes a step and every connection to or from it, as one edit: nothing is ever left dangling. */
 export function removeStep(graph: WorkflowGraph, id: string): WorkflowGraph {
   return {
@@ -192,14 +208,19 @@ export function parseGraph(input: unknown): { graph: WorkflowGraph } | { problem
   input.steps.forEach((raw, i) => {
     const where = `Step ${i + 1}`
     if (!isPlainObject(raw)) return problems.push(`${where} isn’t a step Orbit understands.`)
-    const keys = raw.kind === 'example' ? ['id', 'kind', 'position'] : raw.kind === 'feature' ? ['id', 'kind', 'feature', 'position'] : null
+    const keys = raw.kind === 'example' ? ['id', 'kind', 'position', 'example'] : raw.kind === 'feature' ? ['id', 'kind', 'feature', 'position'] : null
     if (!keys) return problems.push(`${where} isn’t a kind of step Orbit has: Example data, or a Feature.`)
     const extra = Object.keys(raw).find((k) => !keys.includes(k))
     if (extra !== undefined) return problems.push(`${where} has something steps don’t have: ${extra.slice(0, 64)}.`)
     if (!isStepId(raw.id)) return problems.push(`${where} needs its own identity.`)
     const position = parsePosition(raw.position)
     if (!position) return problems.push(`${where} needs a place on the canvas: whole numbers within ${POSITION_LIMIT.toLocaleString('en')} of the middle.`)
-    if (raw.kind === 'example') return steps.push({ id: raw.id, kind: 'example', position })
+    if (raw.kind === 'example') {
+      if (!Object.hasOwn(raw, 'example')) return steps.push({ id: raw.id, kind: 'example', position })
+      const parsed = parseExampleConfig(raw.example, where)
+      if ('problems' in parsed) return problems.push(...parsed.problems)
+      return steps.push({ id: raw.id, kind: 'example', position, example: parsed.config })
+    }
     const feature = raw.feature
     const known = isPlainObject(feature) && exactKeys(feature, ['id', 'version'])
       && WORKFLOW_FEATURES.find((f) => f.id === feature.id && f.version === feature.version)
@@ -225,11 +246,20 @@ export function parseGraph(input: unknown): { graph: WorkflowGraph } | { problem
   return problems.length ? { problems: [...new Set(problems)] } : { graph }
 }
 
+/** JSON with every object's keys in order: the same value always reads the same. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+  if (isPlainObject(value)) return `{${Object.keys(value).sort().filter((k) => value[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`
+  return JSON.stringify(value)
+}
+
 /** A graph written the same way whatever the order of its keys, steps or connections: what it says, compared. */
 export function canonicalGraph(graph: WorkflowGraph): string {
-  const steps = [...graph.steps].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((s) => (s.kind === 'example'
-    ? { id: s.id, kind: s.kind, position: { x: s.position.x, y: s.position.y } }
-    : { id: s.id, kind: s.kind, feature: { id: s.feature.id, version: s.feature.version }, position: { x: s.position.x, y: s.position.y } }))
+  const steps = [...graph.steps].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const connections = graph.connections.map((c) => connectionKey(c)).sort()
-  return JSON.stringify({ steps, connections })
+  return canonical({ steps, connections })
 }
+
+/** Every Definition version Example data steps name (for resolving them in the workspace). */
+export const exampleDefinitions = (graph: WorkflowGraph) =>
+  graph.steps.flatMap((s) => (s.kind === 'example' && s.example ? [s.example.definition] : []))

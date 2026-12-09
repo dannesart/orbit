@@ -5,7 +5,10 @@
 
   What's here is what works today: adding steps (Add step), selecting, moving, connecting and
   removing them on the canvas (WorkflowCanvas, through Orbit's graph edits), inspecting a step
-  (StepInspector), its name and description (Details), and Save draft. Setting steps up, running and
+  (StepInspector), its name and description (Details), and Save draft. Example data is configured
+  here: its Definition, chosen from the workspace's own (DefinitionPicker) and pinned to an exact
+  version, and its example information (ExamplePanel). Changing a Definition that already has
+  information asks first: the information is cleared, never reinterpreted for another version. Setting steps up, running and
   publishing come later, and nothing here offers them. View-only: the canvas can be looked around
   and steps inspected; nothing changes.
 
@@ -22,13 +25,19 @@ import { createLeaveGuard } from '~/definitions/leaving'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
 import { workflowsKey, workflowsPath } from './library'
 import {
-  type StepPosition, type WorkflowConnection, addStep, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
+  type StepPosition, type WorkflowConnection, addStep, configureExample, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
 } from '#shared/features/workflowGraph'
+import type { DefinitionRef } from '#shared/features/definitions'
+import { type ExampleConfig, hasAuthored } from '#shared/features/exampleData'
+import type { DefinitionCatalogue } from '~~/server/utils/definitions'
+import { definitionCatalogue } from '~/definitions/catalogue'
+import { catalogueKey } from '~/definitions/library'
 import CanvasToolbar from './CanvasToolbar.vue'
+import ExamplePanel from './ExamplePanel.vue'
 import StepCatalogue from './StepCatalogue.vue'
 import StepIcon from './StepIcon.vue'
 import StepInspector from './StepInspector.vue'
-import { type StepChoice, newStepId, placeNewStep } from './steps'
+import { type StepChoice, type StepLook, newStepId, placeNewStep } from './steps'
 import WorkflowCanvas from './WorkflowCanvas.vue'
 import WorkflowTile from './WorkflowTile.vue'
 
@@ -160,6 +169,37 @@ function finishRemove(id: string) {
   change(removeStep(graph.value, id))
   selected.value = null
 }
+// --- Example data: this workspace's Definitions, and the step's configuration ---
+const { data: catalogueAnswer, error: catalogueError } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspace.id}/definitions/catalogue`, {
+  key: catalogueKey(props.workspace.id),
+  lazy: true,
+})
+const catalogue = computed(() => (catalogueAnswer.value ? definitionCatalogue(props.workspace.id, catalogueAnswer.value) : null))
+const look = computed<StepLook | undefined>(() => {
+  const c = catalogue.value
+  return c ? { resolve: c.resolve, label: c.label, appearance: (ref) => c.find(ref.id)?.appearance ?? null } : undefined
+})
+/** The selected Example data step's information is open (a panel the page's, never draft content). */
+const exampleOpen = ref(false)
+watch(selected, () => { exampleOpen.value = false })
+const selectedStep = computed(() => graph.value.steps.find((s) => s.id === selected.value))
+const selectedExample = computed(() => (selectedStep.value?.kind === 'example' ? selectedStep.value.example : undefined))
+function configure(example: ExampleConfig | undefined) {
+  if (selected.value) change(configureExample(graph.value, selected.value, example))
+}
+/** A Definition chosen for the selected step: pinned, with nothing authored yet. Clearing what was authored asks first. */
+const replacing = ref<DefinitionRef | null>(null)
+function chooseDefinition(ref: DefinitionRef) {
+  if (hasAuthored(selectedExample.value)) return (replacing.value = ref)
+  useDefinition(ref)
+}
+function useDefinition(ref: DefinitionRef) {
+  replacing.value = null
+  configure({ definition: { id: ref.id, version: ref.version }, values: {} })
+  exampleOpen.value = true
+}
+const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
+
 function revertAll() {
   editor.revert()
   refusal.value = null
@@ -198,6 +238,7 @@ async function loadLatest() {
         :graph="graph"
         :editable="mayEdit"
         :selected="selected"
+        :look="look"
         @select="selected = $event"
         @move="onMove"
         @connect="onConnect"
@@ -224,13 +265,28 @@ async function loadLatest() {
     </section>
 
     <!-- The selected step: what it is, and what can be done with it today -->
+    <!-- Example data's information: a focused panel in the inspector's place -->
+    <ExamplePanel
+      v-if="exampleOpen && selectedExample && catalogue"
+      :key="`example-${selected}`"
+      :example="selectedExample"
+      :catalogue="catalogue"
+      :editable="mayEdit"
+      @back="exampleOpen = false"
+      @change="configure"
+    />
     <StepInspector
-      v-if="selected && graph.steps.some((s) => s.id === selected)"
+      v-else-if="selected && graph.steps.some((s) => s.id === selected)"
       :key="selected"
       :graph="graph"
       :id="selected"
       :editable="mayEdit"
+      :catalogue="catalogue"
+      :catalogue-failed="!!catalogueError"
+      :look="look"
       @close="selected = null"
+      @choose="chooseDefinition"
+      @edit-example="exampleOpen = true"
       @connect="onConnect({ source: selected!, target: $event })"
       @disconnect="onDisconnect([$event])"
       @remove="askRemove(selected!)"
@@ -339,7 +395,7 @@ async function loadLatest() {
     <!-- Why a save didn't happen: what was refused, and, if someone else saved meanwhile, the way on. -->
     <!-- The bottom of the screen: why something couldn't be done, then the canvas tools. Phones: out of the
          way while a sheet (the inspector, or Details) is open. -->
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4" :class="{ 'lg:pr-[34rem]': exampleOpen }">
       <!-- Why something couldn't be done on the canvas, briefly -->
       <p v-if="refusal" class="pointer-events-auto flex w-[min(34rem,100%)] items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
         <span class="min-w-0 flex-1">{{ refusal }}</span>
@@ -390,6 +446,14 @@ async function loadLatest() {
       confirm="Remove step"
       @stay="removing = null"
       @discard="removing && finishRemove(removing)"
+    />
+    <DiscardDialog
+      :open="!!replacing"
+      :title="replacing ? `Use ${label(replacing)}?` : ''"
+      :text="selectedExample ? `The example information entered for ${label(selectedExample.definition)} is cleared: it isn’t reinterpreted for another Definition or version. Revert brings it back until you save.` : ''"
+      confirm="Use it and clear"
+      @stay="replacing = null"
+      @discard="replacing && useDefinition(replacing)"
     />
     <DiscardDialog
       :open="confirmingLatest"

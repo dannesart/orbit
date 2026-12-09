@@ -1,19 +1,48 @@
 <!--
-  The selected step, minimally: what it is (its exact identity), that it isn't set up yet, and its
-  connections, with only what can be done today. Those who may edit can connect it onward (the
+  The selected step, minimally: what it is (its exact identity), how it's set up, and its
+  connections, with only what can be done today.
+
+  Example data: the Definition version it's pinned to (as the Library shows it) and how its example
+  stands, with the way to its information (ExamplePanel) and, for those who may edit, to choose or
+  change its Definition (DefinitionPicker). A Console or Transform: what it would receive, by
+  intention, from what connects to it (never that anything has run or arrived).
+ Those who may edit can connect it onward (the
   keyboard's way to connect, besides dragging), disconnect, and remove it. Removing a connected step
   says first which connections go with it. Floating beside the canvas; a sheet on phones.
 -->
 <script setup lang="ts">
 import { type WorkflowGraph, checkConnection, stepLabel } from '#shared/features/workflowGraph'
+import type { DefinitionRef } from '#shared/features/definitions'
+import type { Catalogue } from '~/definitions/catalogue'
+import DefinitionTile from '~/definitions/DefinitionTile.vue'
+import DefinitionPicker from './DefinitionPicker.vue'
+import { incomingContract } from './exampleEditor'
 import StepIcon from './StepIcon.vue'
-import { iconOf, stepCard, stepLinks } from './steps'
+import { type StepLook, iconOf, stepCard, stepLinks } from './steps'
 
-const props = defineProps<{ graph: WorkflowGraph; id: string; editable: boolean }>()
-const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: [] }>()
+const props = defineProps<{
+  graph: WorkflowGraph
+  id: string
+  editable: boolean
+  /** The workspace's Definitions; null while loading, or when they couldn't be loaded (`catalogueFailed`). */
+  catalogue: Catalogue | null
+  catalogueFailed?: boolean
+  look?: StepLook
+}>()
+const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: []; choose: [ref: DefinitionRef]; editExample: [] }>()
 
 const step = computed(() => props.graph.steps.find((s) => s.id === props.id)!)
-const card = computed(() => stepCard(props.graph, step.value))
+const card = computed(() => stepCard(props.graph, step.value, props.look))
+const example = computed(() => (step.value.kind === 'example' ? step.value.example : undefined))
+const picking = ref(false)
+watch(() => props.id, () => { picking.value = false })
+const incoming = computed(() => (step.value.kind === 'feature' ? incomingContract(props.graph, props.id) : null))
+const label = (ref: DefinitionRef) => props.catalogue?.label(ref) ?? `v${ref.version}`
+const appearanceOf = (ref: DefinitionRef) => props.catalogue?.find(ref.id)?.appearance ?? null
+function choose(ref: DefinitionRef) {
+  picking.value = false
+  emit('choose', ref)
+}
 const links = computed(() => stepLinks(props.graph, props.id))
 /** Where it may hand on to now, by Orbit's rules (none while it already hands on). */
 const targets = computed(() => props.graph.steps
@@ -47,7 +76,49 @@ function connectChosen() {
     </div>
 
     <div class="px-5 pt-3 pb-5 text-sm">
-      <p class="text-slate-600" data-inspector-note>Not set up yet. {{ step.kind === 'example' ? 'Its example information' : 'What it works with' }} is chosen in a later step of the Designer.</p>
+      <!-- Example data: its Definition, pinned, and how its example stands -->
+      <section v-if="step.kind === 'example'" aria-label="Its example" data-inspector-example>
+        <p v-if="catalogueFailed" class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">This workspace’s Definitions couldn’t be loaded. Nothing was changed.</p>
+        <p v-else-if="!catalogue" class="text-xs text-slate-500">Loading this workspace’s Definitions…</p>
+        <template v-else-if="example && !picking">
+          <div class="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200/70" data-inspector-contract>
+            <DefinitionTile :appearance="appearanceOf(example.definition)" size="sm" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-medium text-slate-900">{{ label(example.definition) }}</span>
+              <span class="block text-xs text-slate-500">This exact version, whatever is published later</span>
+            </span>
+          </div>
+          <p
+            class="mt-2.5 flex items-center gap-1.5 text-xs font-medium"
+            :class="card.tone === 'problem' ? 'text-amber-800' : card.tone === 'ready' ? 'text-emerald-700' : 'text-slate-500'"
+            :data-inspector-standing="card.tone"
+          >{{ card.note }}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="button" class="btn-primary w-auto rounded-full px-4 py-2 text-sm" data-edit-example @click="emit('editExample')">
+              {{ editable ? 'Edit example information' : 'View example information' }}
+            </button>
+            <button v-if="editable" type="button" class="link text-sm" data-change-definition @click="picking = true">Change Definition</button>
+          </div>
+        </template>
+        <template v-else-if="editable">
+          <p v-if="!example" class="mb-3 text-slate-600">Choose the Definition its example information follows.</p>
+          <DefinitionPicker :catalogue="catalogue" :current="example?.definition ?? null" id-prefix="inspector" @choose="choose" @cancel="picking = false" />
+        </template>
+        <p v-else class="text-slate-600">No Definition has been chosen yet.</p>
+      </section>
+      <p v-else class="text-slate-600" data-inspector-note>Not set up yet. What it works with is chosen in a later step of the Designer.</p>
+
+      <div v-if="incoming && incoming.kind !== 'none'" class="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs ring-1 ring-slate-200/70" data-inspector-incoming>
+        <p class="font-medium text-slate-500">Would receive</p>
+        <p v-if="incoming.kind === 'known'" class="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-slate-900">
+          <DefinitionTile :appearance="appearanceOf(incoming.definition)" size="xs" />
+          <span class="truncate">{{ label(incoming.definition) }}</span>
+        </p>
+        <p v-else class="mt-1 text-slate-600">
+          {{ incoming.reason === 'transform' ? 'What the Transform before it makes isn’t known until it’s set up.' : incoming.reason === 'unconfigured_example' ? 'Its Example data has no Definition yet.' : 'Nothing reaches it yet.' }}
+        </p>
+        <p class="mt-1 text-slate-500">What it’s meant to get, from how the steps are connected. Nothing has run.</p>
+      </div>
 
       <dl class="mt-4 grid gap-2 border-t border-slate-100 pt-4" data-inspector-links>
         <div class="flex items-center gap-2">

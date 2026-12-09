@@ -20,6 +20,7 @@ import {
   checkFields, propertyPathWords, validate,
 } from '#shared/features/definitions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
+import { numberFromText } from '#shared/features/numberText'
 import { type DraftField, fieldsOf } from './draft'
 
 /** One place in the example: a property of the draft, of a local object, or of a referenced version. */
@@ -121,7 +122,8 @@ export const resetEntries = (fields: readonly DraftField[], resolve: Resolve = N
 /**
  * The example as information. Something left out is absent (never empty, zero, No or null); an
  * object or a reference given is an object of what's given inside it. A number box holding something
- * that isn't a number stays text, so a wrong type can be seen; advanced testing sends text as typed.
+ * that isn't a number in ordinary decimal notation (numberFromText, the same rule as Example data)
+ * stays text, so a wrong type can be seen; advanced testing sends text as typed.
  */
 export function exampleData(nodes: readonly ExampleNode[], entries: ExampleEntries): Record<string, unknown> {
   const data: Record<string, unknown> = {}
@@ -130,7 +132,7 @@ export function exampleData(nodes: readonly ExampleNode[], entries: ExampleEntri
     if (!e?.given) continue
     if (n.kind !== 'value') data[n.name] = exampleData(n.children, entries)
     else if (typeof e.value === 'boolean') data[n.name] = e.raw ? String(e.value) : e.value
-    else if (n.type === 'number' && !e.raw && e.value.trim() !== '' && Number.isFinite(Number(e.value))) data[n.name] = Number(e.value)
+    else if (n.type === 'number' && !e.raw && numberFromText(e.value) !== null) data[n.name] = numberFromText(e.value)
     else data[n.name] = e.value
   }
   return data
