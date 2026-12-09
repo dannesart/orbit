@@ -160,7 +160,7 @@ const small = 'btn-icon btn-sm'
                 :value="pendingFor(f)"
                 :aria-label="`Version of ${blockOf(f)!.name} for ${label(f, fields.indexOf(f))}`"
                 data-reference-choose
-                class="rounded-lg border border-slate-200 bg-white py-1 pr-7 pl-2 text-xs font-medium text-slate-700 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+                class="field-sm w-auto pr-7 font-medium text-slate-700"
                 @change="pending = { ...pending, [f.key]: Number(($event.target as HTMLSelectElement).value) }"
               >
                 <option v-for="v in [...blockOf(f)!.versions].reverse()" :key="v.version" :value="v.version">Version {{ v.version }}{{ v.version === f.definition!.version ? ' · in use' : v.version === blockOf(f)!.versions.at(-1)!.version ? ' · latest' : '' }}</option>
@@ -201,7 +201,7 @@ const small = 'btn-icon btn-sm'
                 <select
                   :value="parent ?? ''"
                   data-move-into
-                  class="max-w-44 rounded-lg border border-slate-200 bg-white py-1 pr-7 pl-2 text-xs text-slate-700 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+                  class="field-sm w-auto max-w-44 pr-7 text-slate-700"
                   :aria-label="`Move ${label(f, fields.indexOf(f))} into`"
                   @change="b.moveInto(f.key, ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value))"
                 >

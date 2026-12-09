@@ -115,7 +115,7 @@ async function retry() {
   await Promise.all([refresh(), refreshCatalogue()])
   retrying.value = false
 }
-const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 sm:flex-none'
+const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-full px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 sm:flex-none'
 </script>
 
 <template>

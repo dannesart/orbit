@@ -53,7 +53,7 @@ function set(id: string, change: Partial<ExampleEntry>, edited = true) {
   if (!entry) return
   entries.value = { ...entries.value, [id]: { ...entry, ...change, ...(edited ? { edited: true } : {}) } }
 }
-const control = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100'
+const control = 'field-compact'
 const iconButton = 'btn-icon btn-sm'
 </script>
 

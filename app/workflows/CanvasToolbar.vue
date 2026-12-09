@@ -14,13 +14,13 @@ import type { StepChoice } from './steps'
 
 defineProps<{ graph: WorkflowGraph; editable: boolean; open: boolean }>()
 const emit = defineEmits<{ toggle: [event: Event]; choose: [choice: StepChoice]; close: []; zoomIn: []; zoomOut: []; fit: [] }>()
-const view = 'btn-icon rounded-full'
+const view = 'btn-icon btn-compact rounded-full'
 </script>
 
 <template>
   <div role="toolbar" aria-label="Canvas" class="relative flex animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5" data-canvas-toolbar>
     <template v-if="editable">
-      <button type="button" class="btn-primary rounded-full" aria-haspopup="menu" :aria-expanded="open" data-canvas-add-step @click="emit('toggle', $event)">
+      <button type="button" class="btn-primary btn-compact rounded-full" aria-haspopup="menu" :aria-expanded="open" data-canvas-add-step @click="emit('toggle', $event)">
         <StepIcon name="plus" class="size-4" />
         Add step
       </button>

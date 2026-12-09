@@ -56,7 +56,7 @@ function show(next: WorkflowsView) {
 }
 
 const meta = (w: { steps: number }) => `Draft · ${stepCount(w.steps)}`
-const toggle = 'grid size-8 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
+const toggle = 'grid size-10 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 </script>
 
 <template>
@@ -76,11 +76,11 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
             type="search"
             autocomplete="off"
             placeholder="Search"
-            class="h-10 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm shadow-card text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+            class="field mt-0 pr-3 pl-10 text-sm"
             data-workflows-search
           >
         </label>
-        <div v-if="data?.workflows.length" class="flex shrink-0 rounded-full bg-slate-100 p-0.5" role="group" aria-label="Show as">
+        <div v-if="data?.workflows.length" class="flex shrink-0 rounded-full bg-slate-100 p-1" role="group" aria-label="Show as">
           <button type="button" :class="[toggle, view === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800']" :aria-pressed="view === 'grid'" aria-label="Grid" title="Grid" data-view="grid" @click="show('grid')">
             <DefinitionsIcon name="grid" class="size-4" />
           </button>

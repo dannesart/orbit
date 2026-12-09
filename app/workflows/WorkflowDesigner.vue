@@ -297,7 +297,7 @@ async function loadLatest() {
       <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5">
         <NuxtLink
           :to="workflowsPath(workspace.id)"
-          class="flex h-10 shrink-0 items-center gap-1 rounded-full px-2.5 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          class="flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
           :aria-label="`Back to ${workspace.name}’s Workflows`"
           data-back-to-workflows
         >
@@ -314,7 +314,7 @@ async function loadLatest() {
         <button
           ref="detailsButton"
           type="button"
-          class="btn-icon rounded-full"
+          class="btn-icon btn-compact rounded-full"
           :class="{ 'bg-slate-100 text-slate-900': detailsOpen }"
           aria-label="Details"
           title="Details"
@@ -327,10 +327,10 @@ async function loadLatest() {
             <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
           </svg>
         </button>
-        <button v-if="mayEdit && dirty" type="button" class="btn-icon rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
+        <button v-if="mayEdit && dirty" type="button" class="btn-icon btn-compact rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
           <StepIcon name="undo" class="size-4" />
         </button>
-        <button v-if="mayEdit" type="button" class="btn-primary ml-1 rounded-full" :disabled="!ready" data-save-draft @click="save" :aria-busy="saving">
+        <button v-if="mayEdit" type="button" class="btn-primary btn-compact ml-1 rounded-full" :disabled="!ready" data-save-draft @click="save" :aria-busy="saving">
           <Spinner v-if="saving" />
           <template v-if="saving">Saving…</template>
           <template v-else><span class="sm:hidden">Save</span><span class="hidden sm:inline">Save draft</span></template>

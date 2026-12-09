@@ -52,14 +52,14 @@ const same = computed(() => !!choice.value && !!props.current && choice.value.id
       </fieldset>
       <div v-if="block" class="mt-3 flex flex-wrap items-center gap-2">
         <label :for="`${idPrefix}-version`" class="text-xs font-medium text-slate-500">Version</label>
-        <select :id="`${idPrefix}-version`" v-model.number="version" class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100" data-pick-version>
+        <select :id="`${idPrefix}-version`" v-model.number="version" class="field-compact w-auto pr-8" data-pick-version>
           <option v-for="v in [...block.versions].reverse()" :key="v.version" :value="v.version">
             v{{ v.version }}{{ v.version === block.versions.at(-1)!.version ? ' · latest' : '' }}{{ v.name !== block.name ? ` · ${v.name}` : '' }}
           </option>
         </select>
       </div>
       <div class="mt-3 flex items-center gap-3">
-        <button type="button" class="btn-primary" :disabled="!choice || same" data-pick-use @click="choice && emit('choose', choice)">
+        <button type="button" class="btn-primary btn-compact" :disabled="!choice || same" data-pick-use @click="choice && emit('choose', choice)">
           {{ choice ? `Use ${catalogue.label(choice)}` : 'Choose a Definition' }}
         </button>
         <button v-if="current" type="button" class="link text-sm" data-pick-cancel @click="emit('cancel')">Cancel</button>

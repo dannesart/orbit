@@ -94,7 +94,7 @@ function connectChosen() {
             :data-inspector-standing="card.tone"
           >{{ card.note }}</p>
           <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="button" class="btn-primary" data-edit-example @click="emit('editExample')">
+            <button type="button" class="btn-primary btn-compact" data-edit-example @click="emit('editExample')">
               {{ editable ? 'Edit example information' : 'View example information' }}
             </button>
             <button v-if="editable" type="button" class="link text-sm" data-change-definition @click="picking = true">Change Definition</button>
@@ -140,15 +140,15 @@ function connectChosen() {
       <!-- Connecting from the keyboard (or instead of dragging) -->
       <form v-if="editable && !links.to && targets.length" class="mt-3 flex items-center gap-2" data-connect-form @submit.prevent="connectChosen">
         <label for="connect-to" class="sr-only">Hand on to</label>
-        <select id="connect-to" v-model="choice" class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100" data-connect-select>
+        <select id="connect-to" v-model="choice" class="field-compact min-w-0 flex-1 pr-8" data-connect-select>
           <option value="">Hand on to…</option>
           <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.label }}</option>
         </select>
-        <button type="submit" class="btn-primary" :disabled="!choice" data-connect-submit>Connect</button>
+        <button type="submit" class="btn-primary btn-compact" :disabled="!choice" data-connect-submit>Connect</button>
       </form>
 
       <div v-if="editable" class="mt-5 border-t border-slate-100 pt-4">
-        <button type="button" class="btn-danger" data-remove-step @click="emit('remove')">
+        <button type="button" class="btn-danger btn-compact" data-remove-step @click="emit('remove')">
           <StepIcon name="trash" class="size-4" />
           Remove step
         </button>
