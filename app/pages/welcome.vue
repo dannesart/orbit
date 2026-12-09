@@ -61,7 +61,7 @@ async function save() {
       >
       <p id="name-error" class="mt-2 min-h-5 text-center text-sm text-red-700" aria-live="polite">{{ error }}</p>
 
-      <button type="submit" :disabled="saving" class="btn-primary mt-4">
+      <button type="submit" :disabled="saving" class="btn-primary btn-block mt-4" :aria-busy="saving">
         <Spinner v-if="saving" />
         {{ saving ? 'Saving…' : changing ? 'Save' : 'Continue' }}
       </button>

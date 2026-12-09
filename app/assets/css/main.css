@@ -33,6 +33,22 @@
   --color-accent-secondary-800: var(--color-violet-800);
   --color-accent-secondary-900: var(--color-violet-900);
   --color-accent-secondary-950: var(--color-violet-950);
+
+  /* The application's background: calm, a step below white content surfaces (slate, not a new hue). */
+  --color-canvas: color-mix(in oklab, var(--color-slate-100) 65%, var(--color-slate-50));
+}
+
+/*
+ * Elevation: shadows say how far something sits above the canvas, never decorate.
+ *   card     content on the page: barely lifted, its border does most of the work (shadow-card)
+ *   float    toolbars, navigation, menus and inspectors above the workspace (shadow-float)
+ *   overlay  dialogs, clearly apart from the application beneath (shadow-overlay)
+ * Primary actions carry their own restrained accent-coloured shadow (.btn-primary).
+ */
+@theme {
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --shadow-float: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 12px 32px -12px rgb(15 23 42 / 0.2);
+  --shadow-overlay: 0 2px 6px 0 rgb(15 23 42 / 0.05), 0 32px 64px -16px rgb(15 23 42 / 0.3);
 }
 
 @theme {
@@ -80,7 +96,7 @@
 }
 
 body {
-  @apply bg-slate-50 text-slate-800 antialiased;
+  @apply bg-canvas text-slate-800 antialiased;
 }
 
 /*
@@ -102,34 +118,113 @@ body {
 
 @layer components {
   /*
-   * Orbit's frame: the bounded content area of the workspace header. The workspace navigation
-   * rail is anchored to its left edge, so header and rail share this one definition.
+   * Orbit's frame: the content area of the workspace header. The workspace navigation rail is
+   * anchored to its left edge, so header and rail share this one definition. It's nearly fluid
+   * (bounded only on very wide screens), so the application uses the room it's given; each page
+   * decides how wide its own content should be.
    */
   .orbit-frame {
-    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+    @apply mx-auto w-full max-w-[120rem] px-4 sm:px-6 lg:px-8;
   }
 
   /*
    * Where workspace pages lay out their content, kept clear of the navigation by rule rather
-   * than by measuring pages. From lg up, the rail sits in the frame's left gutter; the stage
-   * reserves that gutter (frame offset + frame padding + rail + clearance) on both sides, so
-   * content stays centred, can never reach the rail, and any page may use any width up to
-   * what remains. Below lg, it reserves the bottom pill's height and the safe area instead.
+   * than by measuring pages. From lg up, the rail sits in the frame's left gutter: the stage
+   * reserves that gutter (frame offset + frame padding + rail + clearance) on the left, and only
+   * the frame's own gutter on the right, so content lines up with the header's right edge and
+   * can never reach the rail. Pages choose their width inside it: Libraries fill it, the Studio
+   * is wide, simple forms stay narrow (centred in what's left). Below lg, it reserves the bottom
+   * pill's height and the safe area instead.
    */
   .workspace-stage {
+    --frame-offset: max(0px, (100% - 120rem) / 2);
     --nav-reserve: 8.5rem; /* 2rem frame padding + 5rem rail + 1.5rem clearance */
     padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
     @media (width >= 64rem) {
-      padding-inline: calc(max(0px, (100% - 80rem) / 2) + var(--nav-reserve));
+      padding-left: calc(var(--frame-offset) + var(--nav-reserve));
+      padding-right: calc(var(--frame-offset) + 2rem);
       padding-bottom: 0;
     }
+  }
+
+  /* A page's own title: confident, the clearest thing on the page. */
+  .page-title {
+    @apply text-2xl leading-tight font-semibold tracking-tight text-slate-950 sm:text-[1.75rem];
   }
 
   .field {
     @apply mt-2 block w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 shadow-xs outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-4 focus:ring-accent-100 aria-invalid:border-red-500 aria-invalid:focus:ring-red-100;
   }
+
+  /*
+   * Buttons: one family of rounded rectangles, compact by default (2.5rem tall, small text).
+   *   btn-primary    the one main action: the accent, with a restrained accent-coloured shadow
+   *   btn-secondary  other actions: a neutral surface, a light border, barely lifted
+   *   btn-danger     an action that removes or discards: neutral surface, red words
+   *   btn-icon       icon only (give it an aria-label): quiet until hovered
+   * Sizes: btn-sm (2rem, for dense editors) and btn-block (full width, larger: sign-in and
+   * similar single-purpose forms).
+   * Disabled: visibly flat and muted, with the not-allowed cursor, never looking busy. Busy
+   * (aria-busy="true", while an action is genuinely processing): keeps its colour, softened, with
+   * the wait cursor. Pills stay for what they mean: badges, tags, segmented choices and floating
+   * toolbar containers (whose own buttons are round to sit concentric in them).
+   */
+  .btn-primary, .btn-secondary, .btn-danger, .btn-icon {
+    @apply inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-transparent px-4 text-sm font-medium whitespace-nowrap transition select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 active:translate-y-px disabled:cursor-not-allowed disabled:shadow-none disabled:active:translate-y-0;
+  }
   .btn-primary {
-    @apply flex w-full items-center justify-center gap-2 rounded-xl bg-accent-600 px-4 py-3 font-medium text-white shadow-sm shadow-accent-600/30 transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70;
+    @apply bg-accent-600 text-white shadow-md shadow-accent-600/25 inset-shadow-2xs inset-shadow-white/20 hover:bg-accent-700 hover:shadow-lg hover:shadow-accent-600/30 active:shadow-sm disabled:bg-slate-200 disabled:text-slate-500 disabled:inset-shadow-none;
+  }
+  .btn-secondary {
+    @apply border-slate-200 bg-white text-slate-700 shadow-card hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:bg-slate-50 disabled:text-slate-400 disabled:hover:border-slate-200;
+  }
+  .btn-danger {
+    @apply border-red-200 bg-white text-red-700 shadow-card hover:border-red-300 hover:bg-red-50 focus-visible:ring-red-500 disabled:text-red-300 disabled:hover:bg-white;
+  }
+  .btn-icon {
+    @apply size-10 px-0 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:text-slate-300 disabled:hover:bg-transparent;
+  }
+  .btn-sm {
+    @apply h-8 gap-1.5 px-3 text-xs;
+  }
+  .btn-icon.btn-sm {
+    @apply size-8 px-0;
+  }
+  .btn-block {
+    @apply flex h-12 w-full text-base;
+  }
+  /* Busy wins over disabled: a button that's processing is still the action you chose. */
+  :is(.btn-primary, .btn-secondary, .btn-danger)[aria-busy="true"]:is(*, :disabled) {
+    @apply cursor-wait opacity-85;
+  }
+  .btn-primary[aria-busy="true"]:is(*, :disabled) {
+    @apply bg-accent-600 text-white;
+  }
+  .btn-secondary[aria-busy="true"]:is(*, :disabled) {
+    @apply bg-white text-slate-700;
+  }
+  .btn-danger[aria-busy="true"]:is(*, :disabled) {
+    @apply text-red-700;
+  }
+
+  /*
+   * Surfaces, one per level of the hierarchy:
+   *   card            content on the page: white, a restrained border, soft corners
+   *   surface-glass   floating workspace objects (navigation, the Designer's toolbars): translucent
+   *   surface-menu    menus and popovers: solid, above the page
+   *   surface-dialog  a modal <dialog>: clearly apart, the page behind it dimmed
+   */
+  .card {
+    @apply rounded-3xl border border-slate-200/70 bg-white shadow-card;
+  }
+  .surface-glass {
+    @apply border border-white/80 bg-white/80 shadow-float ring-1 ring-slate-900/5 backdrop-blur-md;
+  }
+  .surface-menu {
+    @apply rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-float;
+  }
+  .surface-dialog {
+    @apply mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-200/80 bg-white p-0 text-left text-slate-800 shadow-overlay backdrop:bg-slate-900/30 backdrop:backdrop-blur-[2px] sm:my-auto;
   }
   .link {
     @apply rounded font-medium text-accent-700 underline-offset-4 transition hover:text-accent-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:text-slate-400 disabled:no-underline;

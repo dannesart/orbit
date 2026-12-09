@@ -69,10 +69,10 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
 
 <template>
   <main class="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <section class="animate-rise rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm" aria-labelledby="people">
+    <section class="animate-rise card p-8" aria-labelledby="people">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 id="people" class="text-2xl font-semibold tracking-tight text-slate-900">People</h1>
+          <h1 id="people" class="page-title">People</h1>
           <p class="mt-2 text-slate-500">{{ together }}</p>
         </div>
         <InviteDialog v-if="mayInvite" :workspace-id="ws.id" :roles="ws.invitationRoles" @created="refresh()" />
@@ -109,7 +109,7 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
 
     <section
       v-if="ws.canManage"
-      class="animate-rise mt-6 rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm [animation-delay:120ms]"
+      class="animate-rise mt-6 card p-8 [animation-delay:120ms]"
       aria-labelledby="pending"
     >
       <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>

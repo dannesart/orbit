@@ -28,7 +28,7 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="menu" role="menu" aria-label="Add a step" class="w-72 animate-rise rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-lg shadow-slate-900/10" data-step-catalogue @keydown="onKey">
+  <div ref="menu" role="menu" aria-label="Add a step" class="w-72 animate-rise surface-menu" data-step-catalogue @keydown="onKey">
     <button
       v-for="choice in STEP_CHOICES"
       :key="choice.key"

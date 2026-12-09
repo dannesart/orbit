@@ -72,7 +72,7 @@ async function create() {
       {{ error || 'Your company, team or project.' }}
     </p>
 
-    <button type="submit" :disabled="saving" class="btn-primary mt-4">
+    <button type="submit" :disabled="saving" class="btn-primary btn-block mt-4" :aria-busy="saving">
       <Spinner v-if="saving" />
       {{ saving ? 'Creating…' : 'Create workspace' }}
     </button>

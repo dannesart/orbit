@@ -35,7 +35,7 @@ function onCancel(event: Event) {
     ref="dialog"
     aria-labelledby="transfer-title"
     aria-describedby="transfer-who transfer-what"
-    class="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-200/80 bg-white p-0 text-left text-slate-800 shadow-xl shadow-slate-900/10 backdrop:bg-slate-900/20 backdrop:backdrop-blur-[2px] sm:my-auto"
+    class="surface-dialog"
     @cancel="onCancel"
   >
     <div v-if="copy" class="animate-rise p-6">
@@ -46,7 +46,7 @@ function onCancel(event: Event) {
       </ul>
       <div class="mt-6 flex items-center justify-end gap-5">
         <button ref="cancelButton" type="button" class="link px-1 py-2" :disabled="busy" @click="emit('cancel')">Cancel</button>
-        <button type="button" class="btn-primary w-auto px-6" :disabled="busy" @click="emit('confirm')">
+        <button type="button" class="btn-primary" :disabled="busy" @click="emit('confirm')" :aria-busy="busy">
           <Spinner v-if="busy" />
           {{ busy ? 'Transferring…' : 'Transfer ownership' }}
         </button>

@@ -67,7 +67,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="state === 'loading'">
     <!-- Header: compact, one line on wide screens -->
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <h1 id="definitions" class="text-2xl font-semibold tracking-tight text-slate-900">
+      <h1 id="definitions" class="page-title">
         Definitions
         <span v-if="data?.definitions.length" class="ml-1 text-base font-normal text-slate-400" data-library-count>{{ data.definitions.length }}</span>
       </h1>
@@ -80,7 +80,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
             type="search"
             autocomplete="off"
             placeholder="Search"
-            class="w-full rounded-full border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+            class="h-10 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm shadow-card text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
             data-library-search
           >
         </label>
@@ -92,7 +92,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
             <DefinitionsIcon name="list" class="size-4" />
           </button>
         </div>
-        <NuxtLink v-if="data?.mayCreate" :to="newDefinitionPath(ws.id)" class="btn-primary w-auto shrink-0 rounded-full px-4 py-2 text-sm" data-new-definition>
+        <NuxtLink v-if="data?.mayCreate" :to="newDefinitionPath(ws.id)" class="btn-primary" data-new-definition>
           <DefinitionsIcon name="plus" class="size-4" />
           <span class="hidden sm:inline">New Definition</span>
           <span class="sm:hidden">New</span>
@@ -145,14 +145,14 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
         <li v-for="d in found" :key="d.id">
           <NuxtLink
             :to="definitionPath(ws.id, d.id)"
-            class="flex h-full flex-col gap-3 rounded-2xl border bg-white p-4 transition hover:shadow-md hover:shadow-slate-900/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            class="flex h-full flex-col gap-3 rounded-2xl border bg-white p-4 shadow-card transition hover:shadow-float focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
             :class="created?.id === d.id ? 'border-accent-300 ring-4 ring-accent-50' : 'border-slate-200/80 hover:border-slate-300'"
             :data-definition="d.id"
           >
             <span class="flex items-center gap-3">
               <DefinitionTile :appearance="d" />
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium text-slate-900">{{ d.name }}</span>
+                <span class="block truncate font-semibold text-slate-900">{{ d.name }}</span>
                 <span class="block text-xs text-slate-500" data-definition-meta>{{ meta(d) }}</span>
               </span>
             </span>
@@ -172,7 +172,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
           >
             <DefinitionTile :appearance="d" size="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium text-slate-900">{{ d.name }}</span>
+              <span class="block truncate font-semibold text-slate-900">{{ d.name }}</span>
               <span v-if="d.description" class="block truncate text-sm text-slate-500" data-definition-description>{{ d.description }}</span>
             </span>
             <span class="shrink-0 text-xs text-slate-500" data-definition-meta>{{ meta(d) }}</span>

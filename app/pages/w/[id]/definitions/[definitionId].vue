@@ -119,7 +119,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12">
     <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">‹ Definitions</NuxtLink>
 
     <div v-if="(!definition && pending) || (!notFound && !catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
@@ -127,7 +127,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
       Loading…
     </div>
 
-    <section v-else-if="notFound" class="mt-6 max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm" aria-labelledby="not-found" data-definition-not-found>
+    <section v-else-if="notFound" class="mt-6 max-w-xl card p-8" aria-labelledby="not-found" data-definition-not-found>
       <h1 id="not-found" class="text-xl font-semibold tracking-tight text-slate-900">This Definition isn’t here</h1>
       <p class="mt-2 text-slate-500">It isn’t one of {{ ws.name }}’s Definitions.</p>
     </section>
@@ -144,7 +144,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
         <div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
           <DefinitionTile :appearance="definition" size="lg" />
           <div class="min-w-0">
-            <h1 id="definition-name" class="text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] text-slate-900">{{ definition.name }}</h1>
+            <h1 id="definition-name" class="page-title [overflow-wrap:anywhere]">{{ definition.name }}</h1>
             <p class="truncate text-sm text-slate-500" data-definition-latest>
               <template v-if="definition.description">{{ definition.description }} · </template>v{{ latest.version }}
             </p>
@@ -170,7 +170,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
       </header>
 
       <!-- General -->
-      <section v-show="part === 'general'" id="panel-general" role="tabpanel" aria-labelledby="part-general" class="mt-6 rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-8">
+      <section v-show="part === 'general'" id="panel-general" role="tabpanel" aria-labelledby="part-general" class="mt-6 card p-4 sm:p-8">
         <DefinitionGeneral :definition="definition" :workspace-id="ws.id" :workspace-name="ws.name" :other-names="otherNames" @saved="onGeneralSaved" />
       </section>
 
@@ -190,13 +190,13 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
           @draft="draft = $event"
         />
 
-        <section v-else-if="!shown" class="max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8" data-version-not-found>
+        <section v-else-if="!shown" class="max-w-xl card p-8" data-version-not-found>
           <h2 class="text-xl font-semibold tracking-tight text-slate-900">There’s no version {{ asked }}</h2>
           <NuxtLink :to="versionTo(latest.version)" class="link mt-3 inline-block text-sm">Show version {{ latest.version }}, the latest</NuxtLink>
         </section>
 
         <div v-else class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_15rem]">
-          <section class="min-w-0 rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-8" aria-labelledby="version-title" data-definition-detail>
+          <section class="min-w-0 card p-4 sm:p-8" aria-labelledby="version-title" data-definition-detail>
             <p v-if="justSaved === shown.version" class="mb-5 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200" role="status" data-version-saved>
               Version {{ shown.version }} is saved.<template v-if="shown.version > 1"> Version {{ shown.version - 1 }} is exactly as it was.</template>
             </p>
@@ -207,7 +207,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
               </span>
               <span class="text-sm text-slate-500">{{ propertyCount(shown.fields.length) }}</span>
               <span v-if="shown.name !== definition.name" class="text-sm text-slate-500" data-published-as>· published as {{ shown.name }}</span>
-              <button v-if="definition.mayCreateVersions" type="button" class="ml-auto rounded-full px-4 py-1.5 text-sm font-medium text-accent-700 ring-1 ring-accent-200 transition hover:bg-accent-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" :title="`A draft from version ${latest.version}, the latest`" data-new-version @click="newVersion">
+              <button v-if="definition.mayCreateVersions" type="button" class="btn-secondary ml-auto" :title="`A draft from version ${latest.version}, the latest`" data-new-version @click="newVersion">
                 New version
               </button>
             </div>
@@ -243,7 +243,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
       </section>
 
       <!-- Preview -->
-      <section v-if="previewed" v-show="part === 'preview'" id="panel-preview" role="tabpanel" aria-labelledby="part-preview" class="mt-6 rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-8">
+      <section v-if="previewed" v-show="part === 'preview'" id="panel-preview" role="tabpanel" aria-labelledby="part-preview" class="mt-6 card p-4 sm:p-8">
         <LivePreview :key="previewKey" :fields="previewFields" :subject="previewSubject" :name="definition.name" :appearance="definition" id-prefix="preview" :catalogue="catalogue" />
       </section>
     </template>

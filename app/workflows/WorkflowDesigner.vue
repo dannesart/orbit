@@ -249,12 +249,12 @@ async function loadLatest() {
       />
       <!-- Empty: what's true, and the one thing to do -->
       <div v-if="!graph.steps.length" class="pointer-events-none absolute inset-0 grid place-items-center px-4">
-        <div class="pointer-events-auto relative flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/75 px-8 py-7 text-center shadow-lg shadow-slate-900/[0.05] ring-1 ring-slate-900/5 backdrop-blur-md" data-workflow-empty>
+        <div class="pointer-events-auto relative flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl surface-glass px-8 py-7 text-center" data-workflow-empty>
           <WorkflowTile />
           <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
           <p class="text-sm text-pretty text-slate-500">{{ mayEdit ? 'Start with Example data, then add what happens to it.' : 'Nothing has been added to this Workflow yet.' }}</p>
           <div v-if="mayEdit" class="relative mt-1">
-            <button type="button" class="btn-primary w-auto rounded-full px-4 py-2 text-sm" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" data-empty-add-step @click="openCatalogue('empty', $event)">
+            <button type="button" class="btn-primary" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" data-empty-add-step @click="openCatalogue('empty', $event)">
               <StepIcon name="plus" class="size-4" />
               Add step
             </button>
@@ -294,7 +294,7 @@ async function loadLatest() {
 
     <!-- The toolbar: the way back, the Workflow and how its draft stands, Details, and Save draft. -->
     <header class="pointer-events-none absolute inset-x-0 top-0 z-30 flex p-3 sm:p-4">
-      <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md">
+      <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5">
         <NuxtLink
           :to="workflowsPath(workspace.id)"
           class="flex h-10 shrink-0 items-center gap-1 rounded-full px-2.5 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
@@ -314,7 +314,7 @@ async function loadLatest() {
         <button
           ref="detailsButton"
           type="button"
-          class="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          class="btn-icon rounded-full"
           :class="{ 'bg-slate-100 text-slate-900': detailsOpen }"
           aria-label="Details"
           title="Details"
@@ -327,10 +327,10 @@ async function loadLatest() {
             <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
           </svg>
         </button>
-        <button v-if="mayEdit && dirty" type="button" class="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
+        <button v-if="mayEdit && dirty" type="button" class="btn-icon rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
           <StepIcon name="undo" class="size-4" />
         </button>
-        <button v-if="mayEdit" type="button" class="btn-primary ml-1 w-auto shrink-0 rounded-full px-4 py-2 text-sm" :disabled="!ready" data-save-draft @click="save">
+        <button v-if="mayEdit" type="button" class="btn-primary ml-1 rounded-full" :disabled="!ready" data-save-draft @click="save" :aria-busy="saving">
           <Spinner v-if="saving" />
           <template v-if="saving">Saving…</template>
           <template v-else><span class="sm:hidden">Save</span><span class="hidden sm:inline">Save draft</span></template>
@@ -343,14 +343,14 @@ async function loadLatest() {
       v-show="detailsOpen"
       id="workflow-details"
       aria-labelledby="workflow-details-title"
-      class="fixed inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-y-auto rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:top-20 sm:bottom-auto sm:left-4 sm:w-[24rem] sm:rounded-3xl sm:shadow-xl sm:shadow-slate-900/10"
+      class="fixed inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-y-auto rounded-t-3xl border border-slate-200/80 bg-white shadow-overlay sm:absolute sm:inset-x-auto sm:top-20 sm:bottom-auto sm:left-4 sm:w-[24rem] sm:rounded-3xl sm:shadow-float"
       data-workflow-details
       @keydown.escape="closeDetails"
     >
       <div class="mx-auto mt-2 h-1 w-10 rounded-full bg-slate-200 sm:hidden" aria-hidden="true" />
       <div class="flex items-center justify-between gap-3 px-5 pt-3 sm:pt-4">
         <h2 id="workflow-details-title" class="text-sm font-semibold text-slate-900">Details</h2>
-        <button type="button" class="grid size-8 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close details" @click="closeDetails">✕</button>
+        <button type="button" class="btn-icon btn-sm" aria-label="Close details" @click="closeDetails">✕</button>
       </div>
       <div class="px-5 pt-3 pb-5">
         <template v-if="mayEdit">
@@ -399,7 +399,7 @@ async function loadLatest() {
       <!-- Why something couldn't be done on the canvas, briefly -->
       <p v-if="refusal" class="pointer-events-auto flex w-[min(34rem,100%)] items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
         <span class="min-w-0 flex-1">{{ refusal }}</span>
-        <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
+        <button type="button" class="btn-icon btn-sm rounded-full" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
       </p>
       <div
         v-if="shown.length || held || latestFailed"

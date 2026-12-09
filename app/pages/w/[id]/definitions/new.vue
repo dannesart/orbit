@@ -109,7 +109,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12">
     <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">‹ Definitions</NuxtLink>
 
     <div v-if="(!library && pending) || (!catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
@@ -123,7 +123,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
     </div>
 
-    <section v-else-if="!library.mayCreate" class="mt-6 max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm" aria-labelledby="not-yours" data-may-not-create>
+    <section v-else-if="!library.mayCreate" class="mt-6 max-w-xl card p-8" aria-labelledby="not-yours" data-may-not-create>
       <h1 id="not-yours" class="text-xl font-semibold tracking-tight text-slate-900">Only the owner and stewards make Definitions here</h1>
       <p class="mt-2 text-slate-500">You can look at every Definition in {{ ws.name }} in the Library.</p>
     </section>
@@ -134,7 +134,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
         <div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
           <DefinitionTile :appearance="appearance" size="lg" />
           <div class="min-w-0">
-            <h1 id="new-definition" class="truncate text-2xl leading-tight font-semibold tracking-tight text-slate-900">{{ name.trim() || 'New Definition' }}</h1>
+            <h1 id="new-definition" class="truncate page-title">{{ name.trim() || 'New Definition' }}</h1>
             <p class="text-sm text-slate-500">Version 1 · {{ propertyCount(properties) }}</p>
           </div>
         </div>
@@ -157,7 +157,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
         </div>
       </header>
 
-      <div class="mt-6 rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-8">
+      <div class="mt-6 card p-4 sm:p-8">
         <!-- General: who it is, for people -->
         <div v-show="part === 'general'" id="panel-general" role="tabpanel" aria-labelledby="part-general" class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <div class="min-w-0">
@@ -205,7 +205,7 @@ const tab = 'flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition focu
           </div>
           <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
           <NuxtLink :to="libraryPath(ws.id)" class="link text-sm">Cancel</NuxtLink>
-          <button type="submit" class="btn-primary w-auto rounded-full px-5 py-2 text-sm" :disabled="saving || !!saved" data-save-definition>
+          <button type="submit" class="btn-primary" :disabled="saving || !!saved" data-save-definition :aria-busy="saving">
             <Spinner v-if="saving" />
             {{ saving ? 'Creating…' : 'Create Definition' }}
           </button>

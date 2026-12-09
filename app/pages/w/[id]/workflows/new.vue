@@ -48,10 +48,10 @@ async function create() {
 
 <template>
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12">
-    <NuxtLink :to="workflowsPath(ws.id)" class="text-sm text-slate-500 transition hover:text-slate-800">‹ Workflows</NuxtLink>
+    <NuxtLink :to="workflowsPath(ws.id)" class="link text-sm">‹ Workflows</NuxtLink>
     <div class="mt-3 flex items-center gap-3">
       <WorkflowTile />
-      <h1 class="min-w-0 truncate text-2xl font-semibold tracking-tight text-slate-900">New Workflow</h1>
+      <h1 class="min-w-0 truncate page-title">New Workflow</h1>
     </div>
 
     <form class="mt-6 max-w-xl" novalidate data-new-workflow-form @submit.prevent="create">
@@ -88,7 +88,7 @@ async function create() {
       </div>
 
       <div class="mt-6 flex flex-wrap items-center gap-3">
-        <button type="submit" class="btn-primary w-auto rounded-full px-5 py-2 text-sm" :disabled="saving || !!made" data-create-workflow>
+        <button type="submit" class="btn-primary" :disabled="saving || !!made" data-create-workflow :aria-busy="!!(saving || made)">
           <Spinner v-if="saving || made" />
           {{ saving || made ? 'Creating…' : 'Create Workflow' }}
         </button>

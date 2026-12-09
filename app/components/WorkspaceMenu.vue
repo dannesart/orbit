@@ -75,7 +75,7 @@ async function retry() {
         role="menu"
         :aria-labelledby="`${ids}-name`"
         :aria-describedby="workspace.description ? `${ids}-purpose` : undefined"
-        class="absolute inset-x-4 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/5 sm:inset-x-auto sm:left-0 sm:w-80"
+        class="absolute inset-x-4 top-full z-10 mt-2 overflow-hidden surface-menu sm:inset-x-auto sm:left-0 sm:w-80"
         @keydown="onKeydown"
       >
         <div class="flex gap-3.5 px-3 pt-3 pb-3.5">

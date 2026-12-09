@@ -98,7 +98,7 @@ async function save() {
         <p v-if="held && saving" class="text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
         <p v-else-if="justSaved" class="text-sm text-emerald-700" role="status" data-general-saved>Saved. No version was made.</p>
         <button v-if="dirty" type="button" class="link ml-auto text-sm" data-general-revert @click="editor.revert()">Revert</button>
-        <button type="submit" class="btn-primary w-auto rounded-full px-5 py-2 text-sm" :class="{ 'ml-auto': !dirty }" :disabled="!ready" data-general-save>
+        <button type="submit" class="btn-primary" :class="{ 'ml-auto': !dirty }" :disabled="!ready" data-general-save :aria-busy="saving">
           <Spinner v-if="saving" />
           {{ saving ? 'Saving…' : 'Save changes' }}
         </button>

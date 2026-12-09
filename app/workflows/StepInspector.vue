@@ -59,7 +59,7 @@ function connectChosen() {
 <template>
   <aside
     :aria-label="`${card.title}: inspector`"
-    class="fixed inset-x-0 bottom-0 z-20 flex max-h-[60dvh] animate-rise flex-col overflow-y-auto rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl shadow-slate-900/15 lg:absolute lg:inset-x-auto lg:top-4 lg:right-4 lg:bottom-auto lg:max-h-[calc(100%-2rem)] lg:w-[22rem] lg:rounded-3xl lg:shadow-xl lg:shadow-slate-900/10"
+    class="fixed inset-x-0 bottom-0 z-20 flex max-h-[60dvh] animate-rise flex-col overflow-y-auto rounded-t-3xl border border-slate-200/80 bg-white shadow-overlay lg:absolute lg:inset-x-auto lg:top-4 lg:right-4 lg:bottom-auto lg:max-h-[calc(100%-2rem)] lg:w-[22rem] lg:rounded-3xl lg:shadow-float"
     data-step-inspector
     @keydown.escape="emit('close')"
   >
@@ -70,7 +70,7 @@ function connectChosen() {
         <h2 class="truncate text-sm font-semibold text-slate-900" data-inspector-title>{{ card.title }}</h2>
         <p class="truncate text-xs text-slate-500" data-inspector-identity>{{ card.identity ? `${card.kind} · ${card.identity}` : card.kind }}</p>
       </div>
-      <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close" data-close-inspector @click="emit('close')">
+      <button type="button" class="btn-icon btn-sm" aria-label="Close" data-close-inspector @click="emit('close')">
         <StepIcon name="close" class="size-4" />
       </button>
     </div>
@@ -94,7 +94,7 @@ function connectChosen() {
             :data-inspector-standing="card.tone"
           >{{ card.note }}</p>
           <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="button" class="btn-primary w-auto rounded-full px-4 py-2 text-sm" data-edit-example @click="emit('editExample')">
+            <button type="button" class="btn-primary" data-edit-example @click="emit('editExample')">
               {{ editable ? 'Edit example information' : 'View example information' }}
             </button>
             <button v-if="editable" type="button" class="link text-sm" data-change-definition @click="picking = true">Change Definition</button>
@@ -144,11 +144,11 @@ function connectChosen() {
           <option value="">Hand on to…</option>
           <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.label }}</option>
         </select>
-        <button type="submit" class="btn-primary w-auto shrink-0 rounded-full px-4 py-2 text-sm" :disabled="!choice" data-connect-submit>Connect</button>
+        <button type="submit" class="btn-primary" :disabled="!choice" data-connect-submit>Connect</button>
       </form>
 
       <div v-if="editable" class="mt-5 border-t border-slate-100 pt-4">
-        <button type="button" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-red-700 ring-1 ring-red-200 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500" data-remove-step @click="emit('remove')">
+        <button type="button" class="btn-danger" data-remove-step @click="emit('remove')">
           <StepIcon name="trash" class="size-4" />
           Remove step
         </button>

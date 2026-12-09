@@ -49,7 +49,7 @@ async function retry() {
       <p class="mx-auto mt-2 max-w-xs text-balance text-slate-500">
         Orbit couldn’t load them just now. Nothing was created or changed.
       </p>
-      <button type="button" :disabled="retrying" class="btn-primary mt-8" @click="retry">
+      <button type="button" :disabled="retrying" class="btn-primary btn-block mt-8" @click="retry" :aria-busy="retrying">
         <Spinner v-if="retrying" />
         {{ retrying ? 'Trying again…' : 'Try again' }}
       </button>

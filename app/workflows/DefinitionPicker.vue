@@ -59,7 +59,7 @@ const same = computed(() => !!choice.value && !!props.current && choice.value.id
         </select>
       </div>
       <div class="mt-3 flex items-center gap-3">
-        <button type="button" class="btn-primary w-auto rounded-full px-4 py-2 text-sm" :disabled="!choice || same" data-pick-use @click="choice && emit('choose', choice)">
+        <button type="button" class="btn-primary" :disabled="!choice || same" data-pick-use @click="choice && emit('choose', choice)">
           {{ choice ? `Use ${catalogue.label(choice)}` : 'Choose a Definition' }}
         </button>
         <button v-if="current" type="button" class="link text-sm" data-pick-cancel @click="emit('cancel')">Cancel</button>
