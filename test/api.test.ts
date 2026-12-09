@@ -784,14 +784,19 @@ describe('workspace navigation', () => {
     const res = await api(path, cookie, html)
     return { status: res.status, location: res.headers.get('location'), text: await res.text() }
   }
-  /** Each workspace navigation on the page (the rail and the pill; CSS shows one), as its links. */
+  /** What's hidden from assistive technology (the rail's tooltips): not part of a link's name. */
+  const ariaHidden = /<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g
+  /** Each workspace navigation on the page (the rail and the pill; CSS shows one), as its links, by accessible name. */
   const navs = (text: string) =>
     [...text.matchAll(/<nav[^>]*aria-label="Workspace"[^>]*>([\s\S]*?)<\/nav>/g)].map(([, inner]) =>
       [...inner!.matchAll(/<a([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, label]) => ({
         href: attrs!.match(/href="([^"]+)"/)?.[1],
-        label: label!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+        label: label!.replace(ariaHidden, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
         current: /aria-current="page"/.test(attrs!),
       })))
+  /** The rail's tooltips (the first navigation, icon only), in order. */
+  const railTooltips = (text: string) =>
+    [...(text.match(/<nav[^>]*aria-label="Workspace"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '').matchAll(/<span[^>]*data-nav-tooltip[^>]*>([\s\S]*?)<\/span>/g)].map(([, t]) => t!.trim())
 
   it('offers Home, Workflows, Definitions, People and Settings on every page, marking where you are', async () => {
     const steward = await setName(db, (await upsertAccount(db, 'supabase-nav-steward', 'nav-steward@example.com')).id, 'Nia')
@@ -812,6 +817,8 @@ describe('workspace navigation', () => {
         ])
       }
       expect(res.text, path).not.toContain('Back to Wayfinding') // the navigation replaces the Back links
+      // The rail is icon only: each place's name is its tooltip too, the same words, in the same order.
+      expect(railTooltips(res.text), path).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'Settings'])
     }
     // Arrival keeps its own way to People, in context.
     expect((await page(`/w/${ws.id}`, cookie)).text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))

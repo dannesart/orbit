@@ -94,7 +94,7 @@ const answeredMessage = computed(() => {
         It may have expired or been withdrawn, or the link may be incomplete.
         <template v-if="!signedIn">If it was sent to you, sign in to see what happened.</template>
       </p>
-      <NuxtLink v-if="!signedIn" :to="signInPath(`/invitations/${id}`)" class="btn-primary mt-8">Sign in</NuxtLink>
+      <NuxtLink v-if="!signedIn" :to="signInPath(`/invitations/${id}`)" class="btn-primary btn-block mt-8">Sign in</NuxtLink>
       <NuxtLink v-else to="/" class="link mt-6 inline-block">Go to Orbit</NuxtLink>
     </div>
 
@@ -109,14 +109,14 @@ const answeredMessage = computed(() => {
       </p>
 
       <template v-if="arrival.kind === 'sign_in'">
-        <NuxtLink :to="signInPath(`/invitations/${id}`)" class="btn-primary mt-8">Continue</NuxtLink>
+        <NuxtLink :to="signInPath(`/invitations/${id}`)" class="btn-primary btn-block mt-8">Continue</NuxtLink>
         <p class="mt-4 text-sm text-pretty text-slate-500">
           Sign in, or create your account, with the email address this invitation was sent to.
         </p>
       </template>
 
       <template v-else-if="arrival.kind === 'answer'">
-        <button type="button" class="btn-primary mt-8" :disabled="!!busy" @click="accept">
+        <button type="button" class="btn-primary btn-block mt-8" :disabled="!!busy" @click="accept" :aria-busy="busy === 'accept'">
           <Spinner v-if="busy === 'accept'" />
           {{ busy === 'accept' ? 'Joining…' : 'Accept' }}
         </button>
@@ -137,7 +137,7 @@ const answeredMessage = computed(() => {
         <NuxtLink
           v-if="arrival.invitation.status === 'accepted'"
           :to="`/w/${arrival.invitation.workspace.id}`"
-          class="btn-primary mt-6"
+          class="btn-primary btn-block mt-6"
         >
           Open {{ arrival.invitation.workspace.name }}
         </NuxtLink>
@@ -150,7 +150,7 @@ const answeredMessage = computed(() => {
           <template v-if="account?.email">({{ account.email }})</template>.
           Sign in with the address it was sent to.
         </p>
-        <button type="button" class="btn-primary mt-6" @click="switchAccount">Sign in with another address</button>
+        <button type="button" class="btn-primary btn-block mt-6" @click="switchAccount">Sign in with another address</button>
       </template>
 
       <p class="mt-4 min-h-5 text-sm text-red-700" aria-live="polite">{{ error }}</p>

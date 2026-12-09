@@ -56,14 +56,14 @@ function show(next: WorkflowsView) {
 }
 
 const meta = (w: { steps: number }) => `Draft · ${stepCount(w.steps)}`
-const toggle = 'grid size-8 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
+const toggle = 'grid size-10 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 </script>
 
 <template>
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="state === 'loading'">
     <!-- Header: compact, one line on wide screens -->
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">
+      <h1 class="page-title">
         Workflows
         <span v-if="data?.workflows.length" class="ml-1 text-base font-normal text-slate-400" data-workflows-count>{{ data.workflows.length }}</span>
       </h1>
@@ -76,11 +76,11 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
             type="search"
             autocomplete="off"
             placeholder="Search"
-            class="w-full rounded-full border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+            class="field mt-0 pr-3 pl-10 text-sm"
             data-workflows-search
           >
         </label>
-        <div v-if="data?.workflows.length" class="flex shrink-0 rounded-full bg-slate-100 p-0.5" role="group" aria-label="Show as">
+        <div v-if="data?.workflows.length" class="flex shrink-0 rounded-full bg-slate-100 p-1" role="group" aria-label="Show as">
           <button type="button" :class="[toggle, view === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800']" :aria-pressed="view === 'grid'" aria-label="Grid" title="Grid" data-view="grid" @click="show('grid')">
             <DefinitionsIcon name="grid" class="size-4" />
           </button>
@@ -88,7 +88,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
             <DefinitionsIcon name="list" class="size-4" />
           </button>
         </div>
-        <NuxtLink v-if="data?.mayCreate" :to="newWorkflowPath(ws.id)" class="btn-primary w-auto shrink-0 rounded-full px-4 py-2 text-sm" data-new-workflow>
+        <NuxtLink v-if="data?.mayCreate" :to="newWorkflowPath(ws.id)" class="btn-primary" data-new-workflow>
           <DefinitionsIcon name="plus" class="size-4" />
           <span class="hidden sm:inline">New Workflow</span>
           <span class="sm:hidden">New</span>
@@ -133,21 +133,19 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
       </div>
 
       <!-- Grid: cards -->
-      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]" data-workflows-grid>
+      <!-- Grid: for recognition. Each card is one link: its tile, name and description, and where its draft stands in a footer. -->
+      <ul v-else-if="view === 'grid'" class="mt-6 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(17.5rem,1fr))]" data-workflows-grid>
         <li v-for="w in found" :key="w.id">
-          <NuxtLink
-            :to="workflowPath(ws.id, w.id)"
-            class="flex h-full flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 transition hover:border-slate-300 hover:shadow-md hover:shadow-slate-900/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-            :data-workflow="w.id"
-          >
-            <span class="flex items-center gap-3">
-              <WorkflowTile />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium text-slate-900">{{ w.name }}</span>
-                <span class="block text-xs text-slate-500" data-workflow-meta>{{ meta(w) }}</span>
-              </span>
+          <NuxtLink :to="workflowPath(ws.id, w.id)" class="card card-link flex h-full flex-col p-5 sm:p-6" :data-workflow="w.id">
+            <span class="flex-1">
+              <WorkflowTile size="lg" />
+              <span class="mt-4 block truncate text-lg leading-snug font-semibold tracking-tight text-slate-900">{{ w.name }}</span>
+              <span v-if="w.description" class="mt-1.5 line-clamp-2 text-sm text-pretty text-slate-500" data-workflow-description>{{ w.description }}</span>
             </span>
-            <span v-if="w.description" class="line-clamp-2 text-sm text-pretty text-slate-600" data-workflow-description>{{ w.description }}</span>
+            <span class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500" data-workflow-meta>
+              <span class="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">Draft</span>
+              <span>{{ stepCount(w.steps) }}</span>
+            </span>
           </NuxtLink>
         </li>
       </ul>
@@ -162,7 +160,7 @@ const toggle = 'grid size-8 place-items-center rounded-full transition focus-vis
           >
             <WorkflowTile size="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium text-slate-900">{{ w.name }}</span>
+              <span class="block truncate font-semibold text-slate-900">{{ w.name }}</span>
               <span v-if="w.description" class="block truncate text-sm text-slate-500" data-workflow-description>{{ w.description }}</span>
             </span>
             <span class="shrink-0 text-xs text-slate-500" data-workflow-meta>{{ meta(w) }}</span>

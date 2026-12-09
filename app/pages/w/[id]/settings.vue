@@ -46,8 +46,8 @@ async function submit() {
 
 <template>
   <main class="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <section class="animate-rise rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm">
-      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">{{ heading }}</h1>
+    <section class="animate-rise card p-8">
+      <h1 class="page-title">{{ heading }}</h1>
 
       <form v-if="canManage" class="mt-8 flex flex-col" novalidate @submit.prevent="submit">
         <label for="ws-name" class="text-sm font-medium text-slate-700">Name</label>
@@ -84,7 +84,7 @@ async function submit() {
         </p>
 
         <div class="mt-6 flex items-center gap-4">
-          <button type="submit" :disabled="saving || !dirty" class="btn-primary w-auto px-6" :class="{ 'disabled:cursor-default': !saving }">
+          <button type="submit" :disabled="saving || !dirty" class="btn-primary" :class="{ 'disabled:cursor-default': !saving }" :aria-busy="saving">
             <Spinner v-if="saving" />
             {{ saving ? 'Saving…' : 'Save' }}
           </button>

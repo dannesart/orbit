@@ -90,7 +90,7 @@ function onClick(event: MouseEvent) {
       v-if="editable"
       ref="dialog"
       aria-labelledby="purpose-title"
-      class="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-3xl p-0 border border-slate-200/80 bg-white text-left text-slate-800 shadow-xl shadow-slate-900/10 backdrop:bg-slate-900/20 backdrop:backdrop-blur-[2px] sm:my-auto"
+      class="surface-dialog"
       @cancel="onCancel"
       @close="onClose"
       @pointerdown="onPointerDown"
@@ -118,7 +118,7 @@ function onClick(event: MouseEvent) {
         </p>
         <div class="mt-5 flex items-center justify-end gap-5">
           <button type="button" class="link px-1 py-2" :disabled="saving" @click="editor.cancel()">Cancel</button>
-          <button type="submit" :disabled="saving" class="btn-primary w-auto px-6">
+          <button type="submit" :disabled="saving" class="btn-primary" :aria-busy="saving">
             <Spinner v-if="saving" />
             {{ saving ? 'Saving…' : 'Save' }}
           </button>

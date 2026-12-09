@@ -4,16 +4,18 @@
   Decorative: the name beside it says which Workflow.
 -->
 <script setup lang="ts">
-withDefaults(defineProps<{ size?: 'sm' | 'md' }>(), { size: 'md' })
+const props = withDefaults(defineProps<{ size?: 'sm' | 'md' | 'lg' }>(), { size: 'md' })
+const sizes = { sm: 'size-8 rounded-lg', md: 'size-10 rounded-xl', lg: 'size-12 rounded-2xl' } as const
+const glyphs = { sm: 'size-4', md: 'size-5', lg: 'size-6' } as const
 </script>
 
 <template>
   <span
     aria-hidden="true"
     class="grid shrink-0 place-items-center bg-slate-100 text-slate-600 ring-1 ring-slate-200/80"
-    :class="size === 'sm' ? 'size-8 rounded-lg' : 'size-10 rounded-xl'"
+    :class="sizes[props.size]"
     data-workflow-tile
   >
-    <WorkspaceNavIcon name="workflows" :class="size === 'sm' ? 'size-4' : 'size-5'" />
+    <WorkspaceNavIcon name="workflows" :class="glyphs[props.size]" />
   </span>
 </template>

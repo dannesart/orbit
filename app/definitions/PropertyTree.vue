@@ -60,7 +60,7 @@ function useVersion(f: DraftField) {
 }
 
 const segment = 'flex-1 whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-medium transition sm:px-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500'
-const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:opacity-30 disabled:hover:bg-transparent'
+const small = 'btn-icon btn-sm'
 </script>
 
 <template>
@@ -160,13 +160,13 @@ const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transiti
                 :value="pendingFor(f)"
                 :aria-label="`Version of ${blockOf(f)!.name} for ${label(f, fields.indexOf(f))}`"
                 data-reference-choose
-                class="rounded-lg border border-slate-200 bg-white py-1 pr-7 pl-2 text-xs font-medium text-slate-700 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+                class="field-sm w-auto pr-7 font-medium text-slate-700"
                 @change="pending = { ...pending, [f.key]: Number(($event.target as HTMLSelectElement).value) }"
               >
                 <option v-for="v in [...blockOf(f)!.versions].reverse()" :key="v.version" :value="v.version">Version {{ v.version }}{{ v.version === f.definition!.version ? ' · in use' : v.version === blockOf(f)!.versions.at(-1)!.version ? ' · latest' : '' }}</option>
               </select>
               <span v-else class="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200">Version {{ f.definition!.version }}</span>
-              <button v-if="pendingFor(f) !== f.definition!.version" type="button" class="rounded-full bg-accent-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2" data-use-version @click="useVersion(f)">
+              <button v-if="pendingFor(f) !== f.definition!.version" type="button" class="btn-primary btn-sm" data-use-version @click="useVersion(f)">
                 Use version {{ pendingFor(f) }}
               </button>
               <a v-if="blockOf(f)" :href="b.versionHref(f.definition!)" target="_blank" rel="noopener" class="link ml-auto flex items-center gap-1 text-xs" data-open-reference>
@@ -201,7 +201,7 @@ const small = 'grid size-8 place-items-center rounded-lg text-slate-500 transiti
                 <select
                   :value="parent ?? ''"
                   data-move-into
-                  class="max-w-44 rounded-lg border border-slate-200 bg-white py-1 pr-7 pl-2 text-xs text-slate-700 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+                  class="field-sm w-auto max-w-44 pr-7 text-slate-700"
                   :aria-label="`Move ${label(f, fields.indexOf(f))} into`"
                   @change="b.moveInto(f.key, ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value))"
                 >

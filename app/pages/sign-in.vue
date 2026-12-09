@@ -118,7 +118,7 @@ function changeEmail() {
       >
       <p id="email-hint" class="mt-2 min-h-5 text-sm text-red-700" aria-live="polite">{{ error }}</p>
 
-      <button type="submit" :disabled="busy" class="btn-primary mt-4">
+      <button type="submit" :disabled="busy" class="btn-primary btn-block mt-4" :aria-busy="busy">
         <Spinner v-if="busy" />
         {{ busy ? 'Sending…' : 'Email me a code' }}
       </button>
@@ -163,7 +163,7 @@ function changeEmail() {
         {{ error || notice }}
       </p>
 
-      <button type="submit" :disabled="busy" class="btn-primary mt-4">
+      <button type="submit" :disabled="busy" class="btn-primary btn-block mt-4" :aria-busy="busy">
         <Spinner v-if="busy" />
         {{ busy ? 'Signing in…' : 'Sign in' }}
       </button>

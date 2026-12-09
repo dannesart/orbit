@@ -43,7 +43,7 @@ function choose(choice: PersonChoice) {
       ref="menu"
       role="menu"
       :aria-label="`Options for ${props.name ?? 'this person'}`"
-      class="absolute top-full right-0 z-20 mt-1 w-56 animate-rise rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-lg shadow-slate-900/10"
+      class="absolute top-full right-0 z-20 mt-1 w-56 animate-rise surface-menu"
       @keydown="onKeydown"
     >
       <MenuItem v-for="choice in choices" :key="choice" @click="choose(choice)">{{ choiceLabel[choice] }}</MenuItem>

@@ -44,7 +44,7 @@ function chooseSignOut() {
         role="menu"
         :aria-label="`${name}, account`"
         :aria-describedby="account?.name && account.email ? `${ids}-email` : undefined"
-        class="absolute right-0 z-10 mt-2 w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/5"
+        class="absolute right-0 z-10 mt-2 w-64 overflow-hidden surface-menu"
         @keydown="onKeydown"
       >
         <div class="px-3 py-2.5">

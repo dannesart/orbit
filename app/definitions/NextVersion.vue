@@ -118,7 +118,7 @@ const latestHref = computed(() => versionPath(props.workspaceId, props.definitio
     <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
       <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
       <button type="button" class="link text-sm" data-discard-draft @click="discard">Discard draft</button>
-      <button type="submit" class="btn-primary" :disabled="!ready" data-save-version>
+      <button type="submit" class="btn-primary" :disabled="!ready" data-save-version :aria-busy="saving">
         <Spinner v-if="saving" />
         {{ saving ? 'Saving…' : `Save as version ${nextNumber}` }}
       </button>

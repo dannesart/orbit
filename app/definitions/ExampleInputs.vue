@@ -29,7 +29,7 @@ function setRaw(n: ExampleNode, on: boolean) {
   if (on) props.set(n.id, { raw: true, value: typeof v === 'boolean' ? String(v) : v })
   else props.set(n.id, { raw: false, value: n.type === 'boolean' ? v === true || v === 'true' : String(v) })
 }
-const control = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100'
+const control = 'field-compact'
 </script>
 
 <template>

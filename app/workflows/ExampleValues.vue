@@ -41,7 +41,7 @@ const words = (f: ExampleField) => f.path.join(' › ')
 const typeLabel = (f: ExampleField) => (f.kind === 'reference' ? props.catalogue.label(f.definition!) : f.kind === 'object' ? 'Object' : { string: 'Text', number: 'Number', boolean: 'Yes or no' }[f.type as 'string'])
 const problem = (f: ExampleField) => props.byPath[pathKey(f.path)]
 const placeholder = (f: ExampleField) => (f.type === 'number' ? 'A number, like 42 or -3.5' : given(f) ? 'Empty text' : 'Not given yet')
-const control = 'w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100 disabled:bg-slate-50 disabled:text-slate-600'
+const control = 'field-compact'
 const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 </script>
 

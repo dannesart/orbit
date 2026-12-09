@@ -65,14 +65,14 @@ function onClick(event: MouseEvent) {
 
 <template>
   <div>
-    <button ref="opener" type="button" aria-haspopup="dialog" class="btn-primary w-auto px-5 py-2.5 text-sm" @click="editor.start()">
+    <button ref="opener" type="button" aria-haspopup="dialog" class="btn-primary" @click="editor.start()">
       Invite someone
     </button>
 
     <dialog
       ref="dialog"
       aria-labelledby="invite-title"
-      class="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-200/80 bg-white p-0 text-left text-slate-800 shadow-xl shadow-slate-900/10 backdrop:bg-slate-900/20 backdrop:backdrop-blur-[2px] sm:my-auto"
+      class="surface-dialog"
       @cancel="onCancel"
       @close="onClose"
       @pointerdown="onPointerDown"
@@ -123,7 +123,7 @@ function onClick(event: MouseEvent) {
         <p id="invite-hint" class="mt-3 min-h-5 text-sm text-red-700" aria-live="polite">{{ error }}</p>
         <div class="mt-3 flex items-center justify-end gap-5">
           <button type="button" class="link px-1 py-2" :disabled="saving" @click="editor.cancel()">Cancel</button>
-          <button type="submit" :disabled="saving" class="btn-primary w-auto px-6">
+          <button type="submit" :disabled="saving" class="btn-primary" :aria-busy="saving">
             <Spinner v-if="saving" />
             {{ saving ? 'Creating…' : 'Create invitation' }}
           </button>
@@ -138,14 +138,14 @@ function onClick(event: MouseEvent) {
         </p>
         <div class="mt-4 flex gap-2">
           <input :value="link" readonly aria-label="Invitation link" class="field mt-0 min-w-0 flex-1 text-sm" @focus="($event.target as HTMLInputElement).select()">
-          <button type="button" class="btn-primary w-auto shrink-0 px-4 text-sm" @click="copy">Copy</button>
+          <button type="button" class="btn-primary" @click="copy">Copy</button>
         </div>
         <p class="mt-2 min-h-5 text-sm" :class="copied === false ? 'text-red-700' : 'text-slate-500'" aria-live="polite">
           {{ copied === true ? 'Copied.' : copied === false ? 'Couldn’t copy. Select the link and copy it yourself.' : '' }}
         </p>
         <div class="mt-3 flex items-center justify-end gap-5">
           <button type="button" class="link px-1 py-2" @click="another">Invite someone else</button>
-          <button type="button" class="btn-primary w-auto px-6" @click="editor.cancel()">Done</button>
+          <button type="button" class="btn-primary" @click="editor.cancel()">Done</button>
         </div>
       </div>
     </dialog>

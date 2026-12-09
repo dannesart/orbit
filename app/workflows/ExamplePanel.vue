@@ -37,12 +37,12 @@ onMounted(() => panel.value?.querySelector<HTMLElement>('[data-example-back]')?.
   <aside
     ref="panel"
     aria-labelledby="example-panel-title"
-    class="fixed inset-x-0 top-16 bottom-0 z-20 flex animate-rise flex-col overflow-hidden rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl shadow-slate-900/15 lg:absolute lg:inset-x-auto lg:top-4 lg:right-4 lg:bottom-4 lg:w-[32rem] lg:rounded-3xl lg:shadow-xl lg:shadow-slate-900/10"
+    class="fixed inset-x-0 top-16 bottom-0 z-20 flex animate-rise flex-col overflow-hidden rounded-t-3xl border border-slate-200/80 bg-white shadow-overlay lg:absolute lg:inset-x-auto lg:top-4 lg:right-4 lg:bottom-4 lg:w-[32rem] lg:rounded-3xl lg:shadow-float"
     data-example-panel
     @keydown.escape="emit('back')"
   >
     <div class="flex items-start gap-3 border-b border-slate-100 px-5 pt-4 pb-3">
-      <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" aria-label="Back to the step" data-example-back @click="emit('back')">
+      <button type="button" class="btn-icon btn-sm" aria-label="Back to the step" data-example-back @click="emit('back')">
         <span aria-hidden="true" class="text-base leading-none">‹</span>
       </button>
       <div class="min-w-0 flex-1">

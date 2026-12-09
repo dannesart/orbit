@@ -14,13 +14,13 @@ import type { StepChoice } from './steps'
 
 defineProps<{ graph: WorkflowGraph; editable: boolean; open: boolean }>()
 const emit = defineEmits<{ toggle: [event: Event]; choose: [choice: StepChoice]; close: []; zoomIn: []; zoomOut: []; fit: [] }>()
-const view = 'grid size-10 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
+const view = 'btn-icon btn-compact rounded-full'
 </script>
 
 <template>
-  <div role="toolbar" aria-label="Canvas" class="relative flex animate-pill-in items-center gap-1 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-lg shadow-slate-900/[0.06] ring-1 ring-slate-900/5 backdrop-blur-md" data-canvas-toolbar>
+  <div role="toolbar" aria-label="Canvas" class="relative flex animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5" data-canvas-toolbar>
     <template v-if="editable">
-      <button type="button" class="btn-primary w-auto shrink-0 rounded-full px-4 py-2 text-sm" aria-haspopup="menu" :aria-expanded="open" data-canvas-add-step @click="emit('toggle', $event)">
+      <button type="button" class="btn-primary btn-compact rounded-full" aria-haspopup="menu" :aria-expanded="open" data-canvas-add-step @click="emit('toggle', $event)">
         <StepIcon name="plus" class="size-4" />
         Add step
       </button>
