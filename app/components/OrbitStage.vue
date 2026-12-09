@@ -9,7 +9,7 @@
         <span class="absolute -top-1.5 left-1/2 size-3 rounded-full bg-accent-300" />
       </div>
       <div class="absolute size-224 animate-orbit [animation-direction:reverse] [animation-duration:40s]">
-        <span class="absolute top-1/2 -left-1 size-2 rounded-full bg-accent-secondary-300" />
+        <span class="absolute top-1/2 -left-1 size-2 rounded-full bg-violet-300" />
       </div>
     </div>
 

@@ -228,7 +228,7 @@ async function loadLatest() {
     <!-- Orbit's distant orbits, far behind the canvas; they never move. -->
     <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
       <div class="size-[56rem] rounded-full border border-accent-100/60" />
-      <div class="absolute size-[36rem] rounded-full border border-accent-secondary-100/50" />
+      <div class="absolute size-[36rem] rounded-full border border-violet-100/50" />
     </div>
 
     <!-- The canvas: the draft's steps and connections, where they're drawn. -->

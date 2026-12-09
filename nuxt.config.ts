@@ -28,7 +28,11 @@ export default defineNuxtConfig({
       title: 'Orbit',
       htmlAttrs: { lang: 'en' },
       meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
-      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+        // Inter, self-hosted (app/assets/css/main.css): fetched early so the swap from the fallback is quick.
+        { rel: 'preload', href: '/fonts/inter/InterVariable.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
+      ],
     },
   },
 })
