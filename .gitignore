@@ -6,3 +6,6 @@ dist
 .env
 *.log
 .netlify
+
+# Experimental A1.2b hosted artifact (scripts/spike/package-hosted.mjs)
+.spike-artifact/

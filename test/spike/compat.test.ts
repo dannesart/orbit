@@ -4,6 +4,7 @@
 // Neither is Netlify's hosted runtime, and neither is a real assistant.
 import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { Client, StreamableHTTPClientTransport, discoverAuthorizationServerMetadata, exchangeAuthorization, refreshAuthorization, registerClient, startAuthorization } from '@modelcontextprotocol/client'
@@ -14,6 +15,17 @@ import { Jar, type OrbitProcess, type Runtime, consent, freePort, hop, mcpPost, 
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 const SHORTCUT_CODE = shortcutCode()
 const secretsSeen: string[] = [SHORTCUT_CODE] // every token, code and verifier the tests handle: none may appear in logs
+
+/** A GET with headers fetch can't set (Host); returns the body, or one response header. */
+const rawGet = (url: string, headers: Record<string, string>, header?: string) => new Promise<string>((resolve, reject) => {
+  const req = httpRequest(url, { headers }, (res) => {
+    const chunks: Buffer[] = []
+    res.on('data', (c: Buffer) => chunks.push(c))
+    res.on('end', () => resolve(header ? String(res.headers[header] ?? '') : Buffer.concat(chunks).toString('utf8')))
+  })
+  req.on('error', reject)
+  req.end()
+})
 
 /** Whether a TCP connection to host:port succeeds. */
 const reachable = (host: string, port: number) => new Promise<boolean>((resolve) => {
@@ -60,6 +72,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
     let mcp: string
     let flow: Awaited<ReturnType<typeof authorizeFlow>>
     let balancer: Awaited<ReturnType<typeof startBalancer>>
+    let env: Record<string, string>
     /** Route the next requests (through the issuer's origin) to instance a, b, or alternately. */
     const on: On = (which) => { balancer.state.target = which; return issuer }
 
@@ -69,7 +82,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       issuer = `http://127.0.0.1:${port}`
       mcp = `${issuer}/mcp`
       // Both processes share the issuer and keys (as instances of one deployment would), and the database.
-      const env = await spikeEnv({ databaseUrl: db.url, issuer })
+      env = await spikeEnv({ databaseUrl: db.url, databaseId: db.databaseId, issuer })
       a = await startOrbit(runtime, env)
       // Another instance, with the probe, and the login shortcut behind this run's access code
       b = await startOrbit(runtime, { ...env, ORBIT_SPIKE_PROBE_TOOL: 'on', ORBIT_SPIKE_LOGIN_SHORTCUT: 'on', ORBIT_SPIKE_LOGIN_SHORTCUT_CODE: SHORTCUT_CODE })
@@ -319,25 +332,58 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       secretsSeen.push(code!)
     })
 
-    it('locks the login shortcut for the process after repeated wrong codes', async () => {
+    it('locks the login shortcut after repeated wrong codes, for every instance (the count is in the database)', async () => {
       const attempt = await shortcutAttempt('still-not-the-code-00000000000')
       for (let i = 0; i < 5; i++) await attempt.submit(`guess-${i}-000000000000000000000`)
       expect((await attempt.submit(SHORTCUT_CODE)).status).toBe(403) // even the right code, once locked
       expect(b.logs.join('')).toMatch(/\[assistant-spike\] login shortcut locked after repeated wrong access codes/)
+      const [row] = await db.sql<{ failures: number }[]>`SELECT failures FROM orbit_spike.lockout WHERE name = 'login-shortcut'`
+      expect(row!.failures).toBeGreaterThanOrEqual(5)
+      // A fresh instance (a new serverless invocation would be the same) is locked too
+      const c = await startOrbit(runtime, { ...env, ORBIT_SPIKE_LOGIN_SHORTCUT: 'on', ORBIT_SPIKE_LOGIN_SHORTCUT_CODE: SHORTCUT_CODE })
+      try {
+        const { authorizationUrl } = await startAuthorization(c.base, { metadata: flow.metadata, clientInformation: flow.client, redirectUrl: REDIRECT, scope: 'spike:read', state: 'c', resource: new URL(mcp) })
+        const jar = new Jar()
+        const interaction = new URL((await hop(jar, authorizationUrl.href)).headers.get('location')!, c.base)
+        expect((await hop(jar, interaction.href)).status).toBe(401) // the shortcut isn't offered
+        const res = await hop(jar, `${interaction.href}/shortcut`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: db.users.ada.id, code: SHORTCUT_CODE }) })
+        expect(res.status).toBe(403)
+        expect(jar.header()).not.toContain('orbit_session')
+      } finally {
+        await c.stop()
+      }
     })
 
-    it('stops open client registration at its ceiling (25 clients in the disposable database)', async () => {
+    it('holds the client registration ceiling (25, in the database) against concurrent registrations on both instances', async () => {
       const count = async () => (await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit_spike.oidc WHERE model = 'Client'`)[0]!.n
-      const metadata = await discoverAuthorizationServerMetadata(on('a'))
-      let refused: unknown
-      for (let i = await count(); i <= 25 && !refused; i++) {
-        await registerClient(on('a'), { metadata, clientMetadata: { client_name: `Filler ${i}`, redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' } }).catch((e) => { refused = e })
-      }
+      const room = 25 - await count()
+      expect(room).toBeGreaterThan(0)
+      // All at once, alternating instances: far more than the room left
+      const register = (i: number) => fetch(`${(i % 2 ? a : b).base}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: `Racer ${i}`, redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' }) })
+      const statuses = await Promise.all(Array.from({ length: room + 20 }, (_, i) => register(i).then((r) => r.status)))
+      expect(statuses.filter((s) => s === 201)).toHaveLength(room)
+      expect(statuses.filter((s) => s !== 201).every((s) => s === 429)).toBe(true)
       expect(await count()).toBe(25)
       const res = await fetch(`${on('b')}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' }) })
       expect(res.status).toBe(429)
       expect(await res.json()).toMatchObject({ error: 'temporarily_unavailable' })
       expect(await count()).toBe(25)
+    })
+
+    it('publishes only the configured issuer, whatever Host or X-Forwarded-* a request claims', async () => {
+      const forged = { host: 'attacker.example', 'x-forwarded-host': 'attacker.example', 'x-forwarded-proto': 'https', forwarded: 'host=attacker.example;proto=https' }
+      for (const p of [a, b]) {
+        for (const path of ['/.well-known/openid-configuration', '/.well-known/oauth-authorization-server']) {
+          const doc = JSON.parse(await rawGet(`${p.base}${path}`, forged))
+          const urls = Object.entries(doc).filter(([k, v]) => typeof v === 'string' && (k === 'issuer' || k.endsWith('_endpoint') || k.endsWith('_uri')))
+          expect(urls.length).toBeGreaterThan(4)
+          for (const [k, v] of urls) expect((v as string) === issuer || (v as string).startsWith(`${issuer}/`), `${k}: ${v}`).toBe(true)
+        }
+        // The resume redirect after an authorization request stays on the issuer too
+        const { authorizationUrl } = await startAuthorization(p.base, { metadata: flow.metadata, clientInformation: flow.client, redirectUrl: REDIRECT, scope: 'spike:read', state: 'f', resource: new URL(mcp) })
+        const location = await rawGet(authorizationUrl.href.replace(issuer, p.base), forged, 'location')
+        expect(location.startsWith('/') || location.startsWith(issuer)).toBe(true)
+      }
     })
   })
 }
@@ -382,7 +428,7 @@ describe('fails closed', () => {
   afterAll(async () => { await Promise.all([marked?.close(), unmarked?.close()]) })
 
   it('is off by default: no experimental endpoint exists without ORBIT_ASSISTANT_SPIKE=on', async () => {
-    const env = await spikeEnv({ databaseUrl: marked.url, issuer: 'http://127.0.0.1:1' })
+    const env = await spikeEnv({ databaseUrl: marked.url, databaseId: marked.databaseId, issuer: 'http://127.0.0.1:1' })
     const { ORBIT_ASSISTANT_SPIKE: _, ...withoutSwitch } = env
     const { statuses, logs } = await probe(withoutSwitch)
     // Spike paths 404; Orbit itself is untouched (its page and API answer, its static file is served)
@@ -393,22 +439,31 @@ describe('fails closed', () => {
     expect(logs).not.toMatch(/assistant-spike/)
   }, 60_000)
 
-  for (const [why, change, reason] of [
-    ['no isolated database', { ORBIT_SPIKE_DATABASE_URL: '' }, /no isolated database/],
-    ['a non-loopback (hosted) database', { ORBIT_SPIKE_DATABASE_URL: 'postgres://u:p@db.example.supabase.co:6543/postgres' }, /not on a loopback host/],
-    ['a loopback database without the isolation marker', 'unmarked', /marker not found/],
-    ['no signing keys', { ORBIT_SPIKE_JWKS: '' }, /no signing keys/],
-    ['Orbit\'s own database setting visible to it', { NUXT_DATABASE_URL: 'postgres://u:p@db.example.supabase.co:6543/postgres' }, /Orbit's own settings are present in the environment \(NUXT_DATABASE_URL\)/],
-    ['a Supabase key visible to it', { NUXT_SUPABASE_KEY: 'sb_secret_example_value' }, /\(NUXT_SUPABASE_KEY\)/],
-    ['the login shortcut on without a strong access code', { ORBIT_SPIKE_LOGIN_SHORTCUT: 'on', ORBIT_SPIKE_LOGIN_SHORTCUT_CODE: 'short' }, /login shortcut enabled without a strong access code/],
-  ] as const) {
+  const HOSTED = 'postgres://u:secretpw@db.example.supabase.co:6543/postgres'
+  type Dbs = { marked: typeof marked; unmarked: typeof unmarked }
+  const cases: [string, (d: Dbs) => Record<string, string>, RegExp][] = [
+    ['no isolated database', () => ({ ORBIT_SPIKE_DATABASE_URL: '' }), /no isolated database configured/],
+    ['a non-loopback database that was never approved', () => ({ ORBIT_SPIKE_DATABASE_URL: HOSTED }), /isolated database host is not approved/],
+    ['a database host other than the approved one', () => ({ ORBIT_SPIKE_DATABASE_URL: HOSTED, ORBIT_SPIKE_DATABASE_HOST: 'db.approved.example' }), /not the approved host/],
+    ['connection options in the database URL (sslmode)', (d) => ({ ORBIT_SPIKE_DATABASE_URL: d.marked.url + '?sslmode=disable' }), /must not carry connection options/],
+    ['the approved host reached without TLS', (d) => ({ ORBIT_SPIKE_DATABASE_HOST: new URL(d.marked.url).hostname }), /unreachable, or its TLS certificate could not be verified/],
+    ['no approved database identity configured', () => ({ ORBIT_SPIKE_DATABASE_ID: '' }), /no approved database identity configured/],
+    ['a database without the spike\'s identity', (d) => ({ ORBIT_SPIKE_DATABASE_URL: d.unmarked.url, ORBIT_SPIKE_DATABASE_ID: d.unmarked.databaseId }), /identity was not found/],
+    ['the marker, but another database\'s identity', () => ({ ORBIT_SPIKE_DATABASE_ID: '00000000-0000-4000-8000-000000000000' }), /identity was not found/],
+    ['an http issuer that isn\'t loopback', () => ({ ORBIT_SPIKE_ISSUER: 'http://spike.example' }), /no valid issuer configured/],
+    ['no signing keys', () => ({ ORBIT_SPIKE_JWKS: '' }), /no signing keys/],
+    ['Orbit\'s own database setting visible to it', () => ({ NUXT_DATABASE_URL: HOSTED }), /Orbit's own settings are present in the environment \(NUXT_DATABASE_URL\)/],
+    ['a Supabase key visible to it', () => ({ NUXT_SUPABASE_KEY: 'sb_secret_example_value' }), /\(NUXT_SUPABASE_KEY\)/],
+    ['the login shortcut on without a strong access code', () => ({ ORBIT_SPIKE_LOGIN_SHORTCUT: 'on', ORBIT_SPIKE_LOGIN_SHORTCUT_CODE: 'short' }), /login shortcut enabled without a strong access code/],
+  ]
+  for (const [why, change, reason] of cases) {
     it(`refuses to serve with ${why}, and serves nothing of Orbit either`, async () => {
-      const env = await spikeEnv({ databaseUrl: change === 'unmarked' ? unmarked.url : marked.url, issuer: 'http://127.0.0.1:1' })
-      const { statuses, logs } = await probe(change === 'unmarked' ? env : { ...env, ...change })
+      const env = await spikeEnv({ databaseUrl: marked.url, databaseId: marked.databaseId, issuer: 'http://127.0.0.1:1' })
+      const { statuses, logs } = await probe({ ...env, ...change({ marked, unmarked }) })
       expect(statuses).toEqual([404, 404, 404, 404, 404, 404, 404, 404])
       expect(logs).toMatch(/\[assistant-spike\] experimental endpoints disabled: /)
       expect(logs).toMatch(reason)
-      expect(logs).not.toMatch(/supabase\.co|postgres:\/\/|sb_secret|short\b/) // the reason names no URL or value
+      expect(logs).not.toMatch(/supabase\.co|postgres:\/\/|secretpw|sb_secret|short\b/) // the reason names no URL or value
     }, 60_000)
   }
 })

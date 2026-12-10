@@ -42,6 +42,18 @@ const spike = defineEventHandler(async (event) => {
 
   const state = await spikeState()
   if (!state.ok) return notFound(event)
+
+  // The public origin is the configured issuer, never the request's word for it. oidc-provider builds
+  // every absolute URL it publishes (discovery, redirects) from Host / X-Forwarded-* (with proxy on),
+  // so those are overwritten here, before any library reads them.
+  const issuer = new URL(state.settings.issuer)
+  const headers = event.node.req.headers
+  headers.host = issuer.host
+  headers['x-forwarded-host'] = issuer.host
+  headers['x-forwarded-proto'] = issuer.protocol.slice(0, -1)
+  delete headers.forwarded
+  delete headers['x-forwarded-port']
+
   if (!runtime) {
     const provider = createSpikeProvider(state)
     runtime = { provider, callback: provider.callback(), mcp: createSpikeMcp(state, provider) }
@@ -59,10 +71,12 @@ const spike = defineEventHandler(async (event) => {
   if (path === '/mcp') return sendWebResponse(event, await runtime.mcp(toWebRequest(event)))
   if (path.startsWith('/spike/')) return handleSpikePage(event, state, runtime.provider)
 
-  // Open registration has a ceiling: the disposable database never holds more than maxClients clients.
+  // Open registration has a ceiling, held by the database (orbit_spike.limits, enforced atomically by a
+  // trigger on every insert: schema.ts). This is only the fast path that spares the library the work.
   if (path === '/oauth/register' && event.method === 'POST') {
-    const [row] = await state.db<{ count: number }[]>`SELECT count(*)::int AS count FROM orbit_spike.oidc WHERE model = 'Client'`
-    if ((row?.count ?? 0) >= state.settings.maxClients) {
+    const [row] = await state.db<{ full: boolean | null }[]>`
+      SELECT (SELECT count(*) FROM orbit_spike.oidc WHERE model = 'Client') >= (SELECT max_clients FROM orbit_spike.limits) AS full`
+    if (row?.full !== false) {
       console.warn('[assistant-spike] client registration refused: limit reached')
       return refuse(event, 429, 'temporarily_unavailable', 'Client registration limit reached.')
     }

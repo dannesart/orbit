@@ -2,27 +2,32 @@
 
 Experimental compatibility spike for #49 and #50, on `exp/assistant-connection-spike` only.
 
-**Isolation.** The endpoints exist only when all of these hold:
+**Isolation.** The endpoints exist only when all of these hold (see `server/spike/isolation.ts`):
 
-- `ORBIT_ASSISTANT_SPIKE=on`;
-- a **loopback** `ORBIT_SPIKE_DATABASE_URL`;
-- that database holds the spike's isolation marker;
-- keys and an issuer are set;
-- none of Orbit's own settings (`NUXT_DATABASE_URL`, `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NUXT_SUPABASE_*`, `SUPABASE_*`) is visible to the process;
-- if the login shortcut is on, it has a strong access code.
+- `ORBIT_ASSISTANT_SPIKE=on`.
+- None of Orbit's own settings is visible to the process: `NUXT_DATABASE_URL`, `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NUXT_SUPABASE_*` or `SUPABASE_*`.
+- The issuer is configured explicitly: https, or http on loopback for local runs.
+- The database is **positively identified** (`server/spike/database.ts`):
+  - It's on loopback (local), or exactly at the approved host `ORBIT_SPIKE_DATABASE_HOST` (hosted). A hosted database is reached over TLS with a **verified certificate and host name**, against the system's roots or `ORBIT_SPIKE_DATABASE_CA`.
+  - It holds the spike's marker **with the exact random database id** (`ORBIT_SPIKE_DATABASE_ID`) that the spike's setup minted for it.
+  - Connection options in the URL (such as `sslmode`) are refused.
+  - There is no deny-list: a database that isn't positively identified is refused.
+- Keys are set.
+- If the login shortcut is on, it has a strong access code.
 
-Otherwise every experimental path answers 404 (see `server/spike/isolation.ts`). The spike never uses Orbit's own database connection. Nothing here can reach the shared hosted database.
+Otherwise every experimental path answers 404. The spike never uses Orbit's own database connection.
 
-**A spike process is spike-only** (`server/plugins/assistant-spike.ts`, `server/spike/guard.ts`):
+**A spike process is spike-only** (`server/plugins/assistant-spike.ts`, ahead of Nitro's static handler):
 
-- With `ORBIT_ASSISTANT_SPIKE=on`, only an explicit allowlist of routes is answered. Orbit's pages, `/api` and static files are 404, even when the isolation checks fail.
-- Request bodies are capped at 64 KiB, whether declared or streamed.
-- Open client registration stops at 25 clients (`ORBIT_SPIKE_MAX_CLIENTS`).
-- The login shortcut needs the run's access code. It locks after 5 wrong codes.
+- **Allowlist:** with the spike on, only an explicit allowlist of routes is answered. Orbit's pages, `/api` and static files are 404, even when the isolation checks fail.
+- **Issuer from configuration only:** Host and `X-Forwarded-*` are overwritten from the configured issuer before any library reads them, so a forged header can't change the published endpoints.
+- **Body cap:** request bodies are capped at 64 KiB, declared or streamed, before authentication.
+- **Registration ceiling:** open client registration stops at the database's limit (`orbit_spike.limits`, 25 by default). It's enforced by a database trigger, so concurrent requests on any number of instances can't exceed it.
+- **Login shortcut:** it needs the run's access code, and locks after 5 wrong codes. The count is in the database, shared by all instances.
 
-**Process isolation.** The launcher and the tests start spike processes with a minimal environment (`isolatedProcessEnv`): `PATH`, `SystemRoot`, `TEMP` and `TMP` only, plus the spike's own settings. The processes are bound to `127.0.0.1`.
+**Process isolation (local).** The launcher and the tests start spike processes with a minimal environment (`isolatedProcessEnv`): `PATH`, `SystemRoot`, `TEMP` and `TMP` only, plus the spike's own settings. They are bound to `127.0.0.1`. On Windows, libuv also adds a fixed set of identity and path variables.
 
-**No public tunnels.** Never expose a spike process, or any service on a personal computer, through Cloudflare Tunnel or another public tunnelling service. This is a standing Orbit constraint. Real-client testing (Claude) happens only in an approved, isolated hosted environment.
+**No public tunnels.** Never expose a spike process, or any service on a personal computer, through Cloudflare Tunnel or another public tunnelling service. This is a standing Orbit constraint, and Codespaces aren't used either. Real-client testing happens only in the approved isolated hosted deployment: see [HOSTED.md](HOSTED.md). That page covers the procedure, both checklists, and which protections are per request, per instance, or in the database.
 
 ## Automated evidence
 
@@ -31,7 +36,15 @@ npx nuxt build && NITRO_PRESET=netlify npx nuxt build
 npm run test:spike
 ```
 
-The suite exercises the built Node server and the built Netlify function handler, each as two instances behind a load balancer over one disposable database, all on loopback.
+| File | Covers |
+|---|---|
+| `compat.test.ts` | The built Node server and the built Netlify function handler, each as two instances behind a load balancer over one disposable database |
+| `database-tls.test.ts` | Verified TLS, with a throwaway CA from Git's OpenSSL |
+| `client-limit.pg.test.ts` | The registration ceiling under real PostgreSQL 17 concurrency (embedded-postgres) |
+| `hosted-setup.test.ts` | The hosted setup script and the deployment artifact |
+| `hosted-check.test.ts` | The post-deployment check, against a local Netlify function |
+
+Everything runs on loopback. Run Vitest from an upper-case `C:\` working directory on Windows: a lower-case `c:\` makes Vitest load two copies of its runner.
 
 ## Local manual check (loopback only)
 

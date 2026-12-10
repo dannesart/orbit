@@ -7,7 +7,8 @@
 // the shared Supabase project). A shortcut is never evidence that the production sign-in journey works.
 // The shortcut is not open to whoever can reach the page: it needs the run's access code
 // (ORBIT_SPIKE_LOGIN_SHORTCUT_CODE, at least 128 bits, given only to the operator), compared in
-// constant time, and it locks for the life of the process after SHORTCUT_MAX_FAILURES wrong codes.
+// constant time, and it locks after SHORTCUT_MAX_FAILURES wrong codes. The count is kept in the
+// disposable database (orbit_spike.lockout), so the lock holds across every instance and invocation.
 import type { H3Event } from 'h3'
 import { createSession, resolveSession } from '../utils/accounts'
 import type { SpikeState } from './isolation'
@@ -18,7 +19,19 @@ type On = Extract<SpikeState, { ok: true }>
 type AnyProvider = any
 
 export const SHORTCUT_MAX_FAILURES = 5
-let shortcutFailures = 0
+
+async function shortcutLocked({ db }: On) {
+  const [row] = await db<{ failures: number }[]>`SELECT failures FROM orbit_spike.lockout WHERE name = 'login-shortcut'`
+  return (row?.failures ?? 0) >= SHORTCUT_MAX_FAILURES
+}
+
+/** Counts one wrong code atomically (shared by all instances); returns the new count. */
+async function countShortcutFailure({ db }: On) {
+  const [row] = await db<{ failures: number }[]>`
+    INSERT INTO orbit_spike.lockout (name, failures) VALUES ('login-shortcut', 1)
+    ON CONFLICT (name) DO UPDATE SET failures = orbit_spike.lockout.failures + 1 RETURNING failures`
+  return row!.failures
+}
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const host = (url: unknown) => { try { return new URL(String(url)).host } catch { return String(url ?? '') } }
@@ -60,11 +73,11 @@ export async function handleSpikePage(event: H3Event, state: On, provider: AnyPr
     const account = await currentAccount(event, state)
 
     if (action === 'shortcut' && method === 'POST') {
-      const locked = shortcutFailures >= SHORTCUT_MAX_FAILURES
+      const locked = await shortcutLocked(state)
       if (!state.settings.loginShortcut || account || locked) return sendHtml(event, page('Not available', '<h1>Not available</h1>'), 403)
       const body = await readBody<{ user?: string; code?: string }>(event)
       if (!state.settings.shortcutCodeMatches(String(body?.code ?? ''))) {
-        if (++shortcutFailures === SHORTCUT_MAX_FAILURES) console.warn('[assistant-spike] login shortcut locked after repeated wrong access codes')
+        if (await countShortcutFailure(state) === SHORTCUT_MAX_FAILURES) console.warn('[assistant-spike] login shortcut locked after repeated wrong access codes')
         return sendHtml(event, page('Wrong access code', '<h1>Wrong access code</h1>'), 403)
       }
       const [user] = await state.db<{ id: string }[]>`SELECT id FROM orbit.users WHERE id::text = ${String(body?.user ?? '')} AND display_name IS NOT NULL`
@@ -74,7 +87,7 @@ export async function handleSpikePage(event: H3Event, state: On, provider: AnyPr
     }
 
     if (!account) {
-      if (!state.settings.loginShortcut || shortcutFailures >= SHORTCUT_MAX_FAILURES) return sendHtml(event, page('Sign in', '<h1>Sign in to Orbit first</h1><p>No Orbit session was found in the isolated test database.</p>'), 401)
+      if (!state.settings.loginShortcut || await shortcutLocked(state)) return sendHtml(event, page('Sign in', '<h1>Sign in to Orbit first</h1><p>No Orbit session was found in the isolated test database.</p>'), 401)
       const users = await state.db<{ id: string; name: string }[]>`SELECT id, display_name AS name FROM orbit.users WHERE display_name IS NOT NULL ORDER BY display_name`
       return sendHtml(event, page('Sign in', `<h1>Sign in (experimental shortcut)</h1>
 <p class="x">Shortcut: choose a seeded test account from the isolated database instead of Orbit's email sign-in. This does not test the production sign-in journey.</p>

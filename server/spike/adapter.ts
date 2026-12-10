@@ -2,28 +2,21 @@
 // protocol state (clients, interactions, sessions, grants, codes, tokens) survives across processes
 // and serverless invocations. It mirrors the library's reference MemoryAdapter semantics; it is not
 // Orbit's final persistence model.
+// The schema itself is in schema.ts (created by the setup scripts, never by the runtime).
+// @ts-expect-error oidc-provider ships no type declarations
+import { errors } from 'oidc-provider'
 import type { Sql } from 'postgres'
-
-/** The spike's own schema, created by its setup scripts only (never a production migration). */
-export const SPIKE_SCHEMA_SQL = `
-CREATE SCHEMA IF NOT EXISTS orbit_spike;
-CREATE TABLE IF NOT EXISTS orbit_spike.isolation (marker text PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS orbit_spike.oidc (
-  model text NOT NULL,
-  id text NOT NULL,
-  payload jsonb NOT NULL,
-  grant_id text,
-  uid text,
-  user_code text,
-  expires_at timestamptz,
-  consumed_at timestamptz,
-  PRIMARY KEY (model, id)
-);
-CREATE INDEX IF NOT EXISTS oidc_grant_id ON orbit_spike.oidc (grant_id);
-CREATE INDEX IF NOT EXISTS oidc_uid ON orbit_spike.oidc (model, uid);
-`
+import { CLIENT_LIMIT_SQLSTATE } from './schema'
 
 const epoch = (d: Date) => Math.floor(d.getTime() / 1000)
+
+/** The database refused a new client (registration limit): rendered by the library as 429. */
+class ClientLimitReached extends errors.OIDCProviderError {
+  constructor() {
+    super(429, 'temporarily_unavailable')
+    Object.assign(this, { error_description: 'Client registration limit reached.' })
+  }
+}
 
 export function createAdapterFactory(db: Sql) {
   return class SpikeAdapter {
@@ -31,12 +24,20 @@ export function createAdapterFactory(db: Sql) {
 
     async upsert(id: string, payload: Record<string, unknown>, expiresIn?: number) {
       const expiresAt = typeof expiresIn === 'number' ? new Date(Date.now() + expiresIn * 1000) : null
-      await db`
-        INSERT INTO orbit_spike.oidc (model, id, payload, grant_id, uid, user_code, expires_at)
-        VALUES (${this.model}, ${id}, ${db.json(payload as never)}, ${(payload.grantId as string) ?? null}, ${(payload.uid as string) ?? null}, ${(payload.userCode as string) ?? null}, ${expiresAt})
-        ON CONFLICT (model, id) DO UPDATE SET payload = excluded.payload, grant_id = excluded.grant_id, uid = excluded.uid,
-          user_code = excluded.user_code, expires_at = excluded.expires_at, consumed_at = NULL
-      `
+      try {
+        await db`
+          INSERT INTO orbit_spike.oidc (model, id, payload, grant_id, uid, user_code, expires_at)
+          VALUES (${this.model}, ${id}, ${db.json(payload as never)}, ${(payload.grantId as string) ?? null}, ${(payload.uid as string) ?? null}, ${(payload.userCode as string) ?? null}, ${expiresAt})
+          ON CONFLICT (model, id) DO UPDATE SET payload = excluded.payload, grant_id = excluded.grant_id, uid = excluded.uid,
+            user_code = excluded.user_code, expires_at = excluded.expires_at, consumed_at = NULL
+        `
+      } catch (e) {
+        if ((e as { code?: string }).code === CLIENT_LIMIT_SQLSTATE) {
+          console.warn('[assistant-spike] client registration refused by the database: limit reached')
+          throw new ClientLimitReached()
+        }
+        throw e
+      }
     }
 
     private shape(rows: { payload: Record<string, unknown>; consumed_at: Date | null }[]) {

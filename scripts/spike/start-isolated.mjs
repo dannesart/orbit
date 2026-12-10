@@ -17,6 +17,7 @@ const code = process.argv.includes('--shortcut') ? shortcutCode() : undefined
 const db = await startIsolatedDatabase()
 const env = isolatedProcessEnv(await spikeEnv({
   databaseUrl: db.url,
+  databaseId: db.databaseId,
   issuer,
   extra: {
     PORT: String(port),
