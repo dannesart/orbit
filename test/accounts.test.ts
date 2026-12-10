@@ -129,7 +129,7 @@ describe('migrations', () => {
   it('apply once; re-running changes nothing', async () => {
     expect(await migrate(testDb.sql)).toEqual([])
     const names = await testDb.sql`SELECT name FROM orbit.schema_migrations ORDER BY name`
-    expect(names.map((r) => r.name)).toEqual(['001_orbit_schema.sql', '002_user_display_name.sql', '003_workspace_description.sql', '004_workspace_owner.sql', '005_workspace_owner_required.sql', '006_invitations.sql', '007_invitation_roles_and_membership_authority.sql', '008_ownership_transfer.sql', '009_definitions.sql', '010_definition_references.sql', '011_definition_metadata.sql', '012_workflows.sql', '013_assistant_connections.sql'])
+    expect(names.map((r) => r.name)).toEqual(['001_orbit_schema.sql', '002_user_display_name.sql', '003_workspace_description.sql', '004_workspace_owner.sql', '005_workspace_owner_required.sql', '006_invitations.sql', '007_invitation_roles_and_membership_authority.sql', '008_ownership_transfer.sql', '009_definitions.sql', '010_definition_references.sql', '011_definition_metadata.sql', '012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql'])
   })
 
   it('give orbit_app row access to Orbit tables only', async () => {
