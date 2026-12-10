@@ -14,6 +14,8 @@ describe('assistant settings', () => {
   it('is off unless explicitly on', () => {
     for (const value of [undefined, '', 'true', 'ON', 'yes']) expect(readAssistantSettings({ ...ON, assistantConnections: value })).toEqual({ ok: false, reason: 'not enabled' })
     expect(readAssistantSettings(ON)).toMatchObject({ ok: true, settings: { issuer: 'https://orbi-t.netlify.app', mcpUrl: 'https://orbi-t.netlify.app/mcp' } })
+    // Nuxt hands a JSON environment value over already parsed
+    expect(readAssistantSettings({ ...ON, assistantJwks: JSON.parse(JWKS) })).toMatchObject({ ok: true })
   })
 
   it('accepts only an explicit https origin as issuer (http only on loopback)', () => {

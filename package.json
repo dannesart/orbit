@@ -13,6 +13,7 @@
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
     "test:concurrency": "vitest run --config vitest.concurrency.config.ts",
+    "test:assistant": "vitest run --config vitest.assistant.config.ts",
     "db:migrate": "node --env-file-if-exists=.env server/db/migrate.ts",
     "db:password": "node --env-file-if-exists=.env server/db/password.ts"
   },

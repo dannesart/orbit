@@ -66,7 +66,9 @@ export function readAssistantSettings(config: Config): { ok: true; settings: Ass
   if (!issuer) return { ok: false, reason: 'no valid issuer configured (an https origin)' }
   let jwks: AssistantSettings['jwks']
   try {
-    jwks = JSON.parse(String(config.assistantJwks ?? ''))
+    // Nuxt parses a JSON-looking environment value into an object; a string is parsed here.
+    const raw = config.assistantJwks
+    jwks = typeof raw === 'string' ? JSON.parse(raw) : raw as AssistantSettings['jwks']
     if (!Array.isArray(jwks?.keys) || !jwks.keys.length || !jwks.keys.every((k) => k && typeof k === 'object' && 'd' in k)) throw new Error()
   } catch {
     return { ok: false, reason: 'no signing keys configured' }
