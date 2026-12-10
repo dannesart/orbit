@@ -10,8 +10,10 @@
 // - Sign-in and consent are Orbit's own (/connect/<uid>, a real Orbit session; no shortcut).
 // @ts-expect-error oidc-provider ships no type declarations
 import Provider, { errors } from 'oidc-provider'
-import type { Queryable } from '../utils/db'
+import type { Sql, TransactionSql } from 'postgres'
 import { ASSISTANT_SCOPE, LIFETIMES, type AssistantSettings, assistantIdentity } from './config'
+import { ConnectionRefused, establishConnection } from './connections'
+import { hashId } from './hash'
 import { createStore } from './store'
 
 export const OAUTH_ROUTES = {
@@ -40,10 +42,36 @@ export function consentLeft(grantIat: number | undefined, cap: number, at = now(
 
 const escapeHtml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-export function createAssistantProvider(settings: AssistantSettings, db: Queryable) {
+/**
+ * The assistant has redeemed its authorization code: record its connection (connections.ts,
+ * establishConnection). Refused, and so no token issued, unless the code names an account, a grant
+ * that's still Orbit's, and an assistant Orbit accepts. Consent runs from when the grant was given.
+ */
+async function codeRedeemed(settings: AssistantSettings, db: TransactionSql, code: Record<string, unknown>) {
+  const { grantId, accountId, clientId } = code
+  const identity = assistantIdentity(settings, clientId)
+  if (typeof grantId !== 'string' || typeof accountId !== 'string' || typeof clientId !== 'string' || !identity) {
+    throw new errors.InvalidGrant('this authorization code can’t establish a connection')
+  }
+  const [grant] = await db<{ iat: string | null }[]>`
+    SELECT payload->>'iat' AS iat FROM orbit.oauth_records WHERE issuer = ${settings.issuer} AND model = 'Grant' AND id_hash = ${hashId(grantId)}`
+  const iat = Number(grant?.iat)
+  if (!grant || !Number.isFinite(iat)) throw new errors.InvalidGrant('grant not found')
+  try {
+    await establishConnection(db, {
+      userId: accountId, issuer: settings.issuer, clientId, clientHost: identity.host, grantId, scope: ASSISTANT_SCOPE,
+      consentExpiresAt: new Date((iat + LIFETIMES.consent) * 1000),
+    })
+  } catch (e) {
+    if (e instanceof ConnectionRefused) throw new errors.InvalidGrant(e.message)
+    throw e
+  }
+}
+
+export function createAssistantProvider(settings: AssistantSettings, db: Sql) {
   const resource = settings.mcpUrl
   const provider = new Provider(settings.issuer, {
-    adapter: createStore(db, settings.issuer),
+    adapter: createStore(db, settings.issuer, { codeRedeemed: (code, tx) => codeRedeemed(settings, tx, code) }),
     clients: [],
     jwks: settings.jwks,
     cookies: { keys: settings.cookieKeys },

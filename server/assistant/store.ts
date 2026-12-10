@@ -8,13 +8,16 @@
 // - Consumption is atomic: of two requests redeeming the same code or refresh token at once, exactly
 //   one wins. The other is refused, and, as for any reuse, the grant and its connection are ended.
 // - Ending a grant (the library's revocation: RFC 7009, or detected reuse) ends Orbit's connection.
-import { createHash } from 'node:crypto'
+// - An authorization code redeemed (consumed by its first, valid presenter) is when a connection is
+//   established: `codeRedeemed` runs before the library issues any token, and if it refuses, none is.
 // @ts-expect-error oidc-provider ships no type declarations
 import { errors } from 'oidc-provider'
+import type { Sql, TransactionSql } from 'postgres'
 import type { Queryable } from '../utils/db'
-import { endConnectionByGrant } from './connections'
+import { deleteProtocolRecords, endConnectionByGrant } from './connections'
+import { hashId } from './hash'
 
-export const hashId = (value: string) => createHash('sha256').update(value).digest('base64url')
+export { hashId }
 
 /** Models whose records stand in for something a client presents (looked up by uid as well). */
 const BY_UID = new Set(['Session', 'Interaction'])
@@ -27,12 +30,20 @@ const epoch = (d: Date) => Math.floor(d.getTime() / 1000)
 
 type Payload = Record<string, unknown>
 
-export function createStore(db: Queryable, issuer: string) {
+export interface StoreHooks {
+  /**
+   * An authorization code was just redeemed: its stored payload (grantId, accountId, clientId, …), in
+   * the consuming transaction. Throwing the library's InvalidGrant refuses the redemption (no token).
+   */
+  codeRedeemed?: (code: Payload, tx: TransactionSql) => Promise<void>
+}
+
+export function createStore(db: Queryable, issuer: string, hooks: StoreHooks = {}) {
   let cleanups = 0
 
   async function endGrant(grantId: string, reason: 'assistant' | 'reuse') {
     await endConnectionByGrant(db, issuer, grantId, reason)
-    await db`DELETE FROM orbit.oauth_records WHERE issuer = ${issuer} AND grant_id = ${grantId}`
+    await deleteProtocolRecords(db, issuer, grantId)
   }
 
   return class OrbitOAuthStore {
@@ -85,11 +96,32 @@ export function createStore(db: Queryable, issuer: string) {
 
     /** Atomic: only the first consumer wins; a second one is reuse (concurrent or not). */
     async consume(id: string) {
-      const [won] = await db<{ grant_id: string | null }[]>`
+      const consume = (q: Queryable) => q<{ grant_id: string | null; payload: Payload }[]>`
         UPDATE orbit.oauth_records SET consumed_at = now()
          WHERE issuer = ${issuer} AND model = ${this.model} AND id_hash = ${hashId(id)} AND consumed_at IS NULL
-         RETURNING grant_id`
-      if (won) return
+         RETURNING grant_id, payload`
+      const { codeRedeemed } = hooks
+      if (this.model === 'AuthorizationCode' && codeRedeemed) {
+        // The connection is recorded in the same transaction as the code's consumption: a concurrent
+        // presenter of the same code waits for it, then finds the code used and the connection there
+        // to end (reuse). A refusal keeps the code consumed.
+        const outcome = await (db as Sql).begin(async (tx) => {
+          const [won] = await consume(tx)
+          if (!won) return null
+          try {
+            await tx.savepoint((sp) => codeRedeemed(won.payload, sp))
+            return { refused: null }
+          } catch (e) {
+            if (e instanceof errors.InvalidGrant) return { refused: e }
+            throw e
+          }
+        })
+        if (outcome?.refused) throw outcome.refused
+        if (outcome) return
+      } else {
+        const [won] = await consume(db)
+        if (won) return
+      }
       const [record] = await db<{ grant_id: string | null }[]>`
         SELECT grant_id FROM orbit.oauth_records WHERE issuer = ${issuer} AND model = ${this.model} AND id_hash = ${hashId(id)}`
       if (record?.grant_id) await endGrant(record.grant_id, 'reuse')

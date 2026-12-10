@@ -14,8 +14,10 @@ import type { H3Event } from 'h3'
 import type { Sql } from 'postgres'
 import { currentAccount } from '../utils/session'
 import { ASSISTANT_SCOPE, type AssistantSettings, assistantIdentity, pilotAllows } from './config'
-import { createConnection } from './connections'
 import { claimInteraction } from './store'
+
+/** The OpenID scopes the library knows (provider.ts: `scopes`, and `openid` always). */
+const OIDC_SCOPES = ['openid', 'offline_access']
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyProvider = any
@@ -84,10 +86,17 @@ export async function answerConsent(event: H3Event, uid: string, approve: boolea
 
   let result: Record<string, unknown>
   if (approve) {
+    // Consent covers the whole request, or the library asks again (a second consent page after the
+    // first approval). What Orbit can grant: its one scope on /mcp, and of OpenID's, only what the
+    // assistant asked for among the two the library knows (`offline_access`; `openid`, whose ID token
+    // carries `sub` alone). No connection yet: it's recorded when the assistant redeems its code.
     const grant = new provider.Grant({ accountId: account.id, clientId: details.params.client_id })
     grant.addResourceScope(settings.mcpUrl, ASSISTANT_SCOPE)
+    const requested = String(details.params.scope ?? '').split(' ')
+    const oidc = OIDC_SCOPES.filter((s) => requested.includes(s))
+    if (oidc.length) grant.addOIDCScope(oidc.join(' '))
+    if (oidc.includes('openid')) grant.addOIDCClaims(['sub'])
     const grantId = await grant.save()
-    await db.begin((tx) => createConnection(tx, { userId: account.id, issuer: settings.issuer, clientId: details.params.client_id, clientHost: identity!.host, grantId, scope: ASSISTANT_SCOPE }))
     result = { login: { accountId: account.id }, consent: { grantId } }
   } else {
     result = { error: 'access_denied', error_description: 'The person declined.' }

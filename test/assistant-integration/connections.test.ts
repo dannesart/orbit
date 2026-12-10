@@ -64,11 +64,11 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
     const on = (target: 'a' | 'b' | 'alternate') => { balancer.state.target = target; return issuer }
 
     /** The assistant sends the person to authorize: returns where Orbit sends them, and the PKCE verifier. */
-    async function authorize(jar: Jar, base = issuer, state = 's', resource = mcp) {
+    async function authorize(jar: Jar, base = issuer, state = 's', resource = mcp, params: Record<string, string> = {}) {
       const verifier = randomBytes(32).toString('base64url')
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const url = new URL(`${base}/oauth/authorize`)
-      url.search = new URLSearchParams({ client_id: CLAUDE, redirect_uri: REDIRECT, response_type: 'code', scope: 'orbit:connect', code_challenge: challenge, code_challenge_method: 'S256', resource, state }).toString()
+      url.search = new URLSearchParams({ client_id: CLAUDE, redirect_uri: REDIRECT, response_type: 'code', scope: 'orbit:connect', code_challenge: challenge, code_challenge_method: 'S256', resource, state, ...params }).toString()
       const res = await hop(jar, url.href)
       const location = res.headers.get('location') ?? ''
       const uid = location.match(/\/connect\/([\w-]+)$/)?.[1] ?? ''
@@ -191,6 +191,121 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await answer(jar, uid, 'approve', body.token)).status).toBe(200)
       expect([409, 410]).toContain((await answer(jar, uid, 'approve', body.token)).status)
       expect([409, 410]).toContain((await answer(jar, uid, 'deny', body.token)).status)
+    })
+
+    // Regressions from the first real Claude connection (PR #70). Claude's request asks for more than
+    // Orbit's one scope; Orbit's consent granted only that scope, so the library asked again after the
+    // first approval (the consent page "reloaded"). The second approval, from a browser that now had the
+    // library's session, carried the first grant's id: recording its connection replaced the first one
+    // and deleted that interaction mid-answer, so it failed ("That didn't work") after recording a
+    // connection the assistant never got: Personal settings said Connected, Claude said Not connected.
+
+    /** A person of their own, with no history, for counting their connections exactly. */
+    async function person(name: string) {
+      const [row] = await db.sql<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES (${`${name}-${runtime}`}, ${`${name}-${runtime}@x.test`}, ${name}) RETURNING id`
+      const session = await createSession(db.sql, row!.id)
+      secrets.push(session)
+      const jar = () => new Jar({ orbit_session: session })
+      const connections = async () => (await hop(jar(), `${issuer}/api/assistant-connections`)).json() as Promise<{ status: string; endedBy: string | null }[]>
+      return { id: row!.id, jar, connections }
+    }
+    /** Authorize, approve once, and follow the browser on: to the assistant (a code), or back to a consent. */
+    async function approveOnce(jar: Jar, params: Record<string, string>) {
+      const { uid, verifier } = await authorize(jar, issuer, 's', mcp, params)
+      expect(uid, 'a consent page').not.toBe('')
+      const d = await details(jar, uid)
+      expect(d.body.state).toBe('ready')
+      const approved = await answer(jar, uid, 'approve', d.body.token)
+      expect(approved.status).toBe(200)
+      let next = approved.body.redirectTo as string
+      while (new URL(next, issuer).origin === new URL(issuer).origin && !new URL(next, issuer).pathname.startsWith('/connect/')) next = (await hop(jar, new URL(next, issuer).href)).headers.get('location')!
+      const landed = new URL(next, issuer)
+      const code = landed.origin === new URL(issuer).origin ? null : landed.searchParams.get('code')
+      if (code) secrets.push(code)
+      return { uid, verifier, code, landed }
+    }
+
+    for (const [label, params] of [
+      ['offline_access with prompt=consent', { scope: 'orbit:connect offline_access', prompt: 'consent' }],
+      ['openid', { scope: 'openid orbit:connect' }],
+      ['only Orbit\'s scope', {}],
+    ] as const) {
+      it(`connects at the first approval when the assistant asks for ${label}`, async () => {
+        const p = await person(`first-${label.replace(/\W+/g, '-')}`)
+        const jar = p.jar()
+        const { code, verifier, landed } = await approveOnce(jar, params)
+        expect(landed.pathname, 'back to the assistant, not to a second consent').toBe('/api/mcp/auth_callback')
+        expect(code).toBeTruthy()
+        expect(await p.connections(), 'consent alone is not a connection').toEqual([])
+        const tokens = (await exchange(code!, verifier)).body
+        expect(tokens.access_token).toBeTruthy()
+        if (tokens.id_token) {
+          secrets.push(tokens.id_token)
+          const claims = JSON.parse(Buffer.from(tokens.id_token.split('.')[1], 'base64url').toString())
+          expect(claims.sub).toBe(p.id)
+          expect(Object.keys(claims).filter((k) => !['sub', 'iss', 'aud', 'exp', 'iat', 'auth_time', 'at_hash', 'nonce', 'azp', 'sid'].includes(k))).toEqual([])
+        }
+        expect((await initialize(tokens.access_token)).status).toBe(200)
+        expect((await p.connections()).map((c) => c.status)).toEqual(['connected'])
+      })
+    }
+
+    it('connects again from the same browser, which still has the library\'s session; the first is replaced only when the second is redeemed', async () => {
+      const p = await person('again')
+      const jar = p.jar()
+      const claude = { scope: 'orbit:connect offline_access', prompt: 'consent' }
+      const first = await approveOnce(jar, claude)
+      const firstTokens = (await exchange(first.code!, first.verifier)).body
+      expect(jar.has('_session')).toBe(true)
+
+      const second = await approveOnce(jar, claude)
+      expect(second.code).toBeTruthy()
+      expect((await p.connections()).map((c) => c.status), 'the second approval alone replaces nothing').toEqual(['connected'])
+      expect((await initialize(firstTokens.access_token)).status).toBe(200)
+
+      const secondTokens = (await exchange(second.code!, second.verifier)).body
+      expect((await initialize(secondTokens.access_token)).status).toBe(200)
+      expect((await initialize(firstTokens.access_token)).status).toBe(401)
+      expect((await refresh(firstTokens.refresh_token)).body.error).toBe('invalid_grant')
+      const after = await p.connections()
+      expect(after.map((c) => c.status)).toEqual(['connected', 'disconnected'])
+    })
+
+    it('records nothing for an approval the assistant never completes, and repeated answers can\'t create or replace anything', async () => {
+      const p = await person('abandoned')
+      const jar = p.jar()
+      const done = await approveOnce(jar, {})
+      const tokens = (await exchange(done.code!, done.verifier)).body
+      const before = await p.connections()
+      expect(before.map((c) => c.status)).toEqual(['connected'])
+
+      // A new request, approved, but its code never redeemed: nothing changes.
+      const fresh = p.jar()
+      const unused = await authorize(fresh, issuer, 's', mcp, { prompt: 'consent' })
+      const d = await details(fresh, unused.uid)
+      expect((await answer(fresh, unused.uid, 'approve', d.body.token)).status).toBe(200)
+      // The same interaction answered again, either way: refused, and still nothing changes.
+      expect((await answer(fresh, unused.uid, 'approve', d.body.token)).status).toBe(409)
+      expect((await answer(fresh, unused.uid, 'deny', d.body.token)).status).toBe(409)
+      expect(await p.connections()).toEqual(before)
+      expect((await initialize(tokens.access_token)).status).toBe(200)
+
+      // A redeemed code presented again: refused, and (as reuse) its connection ends; it never comes back.
+      expect((await exchange(done.code!, done.verifier)).body.error).toBe('invalid_grant')
+      expect((await p.connections()).map((c) => c.status)).toEqual(['disconnected'])
+    })
+
+    it('never brings back a connection that has ended, even for a grant the browser\'s session still names', async () => {
+      const p = await person('ended')
+      const jar = p.jar()
+      const done = await approveOnce(jar, {})
+      await exchange(done.code!, done.verifier)
+      const [connection] = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { id: string }[]
+      expect((await hop(p.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+      // The same browser asks again: its session's grant is gone with the connection, so Orbit asks again.
+      const again = await authorize(jar)
+      expect(again.uid, 'a new consent, not a silent code for the ended grant').not.toBe('')
+      expect((await p.connections()).map((c) => c.status)).toEqual(['disconnected'])
     })
 
     it('records nothing when the person declines', async () => {

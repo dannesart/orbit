@@ -145,8 +145,8 @@ describe('migration 013 (assistant connections) on a database at 012, with data'
     await expect(insert(row({ ended_at: new Date(), ended_reason: 'other', client_id: 'https://a.example/3' }))).rejects.toThrow(/check/i)
     await expect(insert(row({ consent_expires_at: new Date(Date.now() - 1000), client_id: 'https://a.example/4' }))).rejects.toThrow(/check/i)
     await expect(insert(row({ user_id: '00000000-0000-4000-8000-000000000000', client_id: 'https://a.example/5' }))).rejects.toThrow(/foreign key/i)
-    const [{ grant_id }] = await sql<{ grant_id: string }[]>`SELECT grant_id FROM orbit.assistant_connections WHERE id = ${live[0]!.id}`
-    await expect(insert(row({ grant_id, client_id: 'https://a.example/6' }))).rejects.toThrow(/unique/i) // a grant is one connection
+    const [taken] = await sql<{ grant_id: string }[]>`SELECT grant_id FROM orbit.assistant_connections WHERE id = ${live[0]!.id}`
+    await expect(insert(row({ grant_id: taken!.grant_id, client_id: 'https://a.example/6' }))).rejects.toThrow(/unique/i) // a grant is one connection
     await insert(row({ ended_at: new Date(), ended_reason: 'disconnected' })) // ended ones don't count as live
 
     // The account's connections go with the account, and only with it.
