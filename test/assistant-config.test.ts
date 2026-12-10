@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { connectionAccess, connectionHistory, connectionStatus, sortConnections } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, pilotAllows, readAssistantSettings } from '../server/assistant/config'
+import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
 import { consentLeft } from '../server/assistant/provider'
 
@@ -77,6 +78,17 @@ describe('the assistant guard\'s reach', () => {
   it('covers only the assistant\'s own paths', () => {
     for (const p of ['/mcp', '/oauth/authorize', '/oauth/token', '/connect/abc', '/connect/abc/approve', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration', '/api/assistant-connections', '/api/assistant-connections/x/disconnect']) expect(isAssistantPath(p), p).toBe(true)
     for (const p of ['/', '/settings', '/sign-in', '/welcome', '/new', '/w/abc', '/w/abc/people', '/api/me', '/api/auth/code', '/api/workspaces', '/api/invitations', '/invitations/abc', '/favicon.svg', '/_nuxt/x.js', '/fonts/inter/InterVariable.woff2', '/connections', '/connect', '/mcpx', '/oauthx', '/.well-known/security.txt', '/api/assistant-connectionsx']) expect(isAssistantPath(p), p).toBe(false)
+  })
+})
+
+describe('a connection\'s status', () => {
+  const row = (ended: string | null, reason: EndedReason | null) => ({ id: '1', client_host: 'claude.ai', created_at: new Date('2026-09-01T00:00:00Z'), consent_expires_at: new Date('2026-11-30T00:00:00Z'), ended_at: ended ? new Date(ended) : null, ended_reason: reason })
+  const now = new Date('2026-12-10T00:00:00Z')
+  it('is expired when consent ran out first, even if it was replaced or disconnected afterwards', () => {
+    expect(toView(row(null, null), now)).toMatchObject({ status: 'expired', endedAt: '2026-11-30T00:00:00.000Z', endedBy: null })
+    expect(toView(row('2026-12-05T00:00:00Z', 'replaced'), now)).toMatchObject({ status: 'expired', endedAt: '2026-11-30T00:00:00.000Z', endedBy: null })
+    expect(toView(row('2026-11-20T00:00:00Z', 'disconnected'), now)).toMatchObject({ status: 'disconnected', endedAt: '2026-11-20T00:00:00.000Z', endedBy: 'you' })
+    expect(toView(row(null, null), new Date('2026-11-01T00:00:00Z'))).toMatchObject({ status: 'connected', endedAt: null })
   })
 })
 

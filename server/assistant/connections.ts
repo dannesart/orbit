@@ -38,15 +38,16 @@ const ENDED_BY: Record<EndedReason, AssistantConnectionView['endedBy']> = { disc
 
 export function toView(row: Row, now = new Date()): AssistantConnectionView {
   const { name, host } = identityForHost(row.client_host)
-  const expired = !row.ended_at && row.consent_expires_at <= now
+  // Expired if its consent ran out before anything else ended it (even if it was replaced later).
+  const expired = row.consent_expires_at <= (row.ended_at ?? now)
   return {
     id: row.id,
     name,
     website: host,
-    status: row.ended_at ? 'disconnected' : expired ? 'expired' : 'connected',
+    status: expired ? 'expired' : row.ended_at ? 'disconnected' : 'connected',
     connectedAt: row.created_at.toISOString(),
-    endedAt: row.ended_at?.toISOString() ?? (expired ? row.consent_expires_at.toISOString() : null),
-    endedBy: row.ended_reason ? ENDED_BY[row.ended_reason] : null,
+    endedAt: expired ? row.consent_expires_at.toISOString() : (row.ended_at?.toISOString() ?? null),
+    endedBy: !expired && row.ended_reason ? ENDED_BY[row.ended_reason] : null,
   }
 }
 
