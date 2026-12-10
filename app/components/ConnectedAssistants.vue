@@ -2,35 +2,33 @@
   Personal settings → Connected assistants: the assistants the person has connected to their own
   account (in this deployment), what each can do, and Disconnect with one confirmation. Shown only
   when assistant connections are available (the list answers 404 otherwise, and the section isn't
-  rendered at all). States: loading, couldn't load (with a retry), empty, connected, disconnected.
+  rendered at all). States: couldn't load (with a retry), empty, connected, disconnected.
+
+  Whether the section exists is decided once, by the server, before the page is first shown: the list
+  is read during server rendering and carried into hydration, so the section never appears and then
+  vanishes (nor the reverse). Only "not available" (404) removes it; any other failure keeps the
+  section and says the list couldn't be loaded.
 -->
 <script setup lang="ts">
+import { statusOf } from '~/definitions/library'
 import { type AssistantConnection, connectionAccess, connectionHistory, connectionStatus, sortConnections } from '~/utils/assistantConnections'
 
-const connections = ref<AssistantConnection[] | null>(null)
-const available = ref(true)
-const loading = ref(true)
-const loadError = ref(false)
+const { data: connections, error, pending, refresh } = await useFetch<AssistantConnection[]>('/api/assistant-connections', {
+  key: 'assistant-connections',
+  transform: sortConnections,
+})
+const available = computed(() => statusOf(error.value) !== 404) // not available in this deployment: no section at all
+const loadError = computed(() => !!error.value && statusOf(error.value) !== 404)
 const choosing = ref<AssistantConnection | null>(null)
 const busy = ref(false)
 const notice = ref('')
 const problem = ref('')
 
 async function load() {
-  loading.value = true
-  loadError.value = false
-  try {
-    connections.value = sortConnections(await $fetch<AssistantConnection[]>('/api/assistant-connections'))
-  } catch (e: any) {
-    const status = e?.statusCode ?? e?.response?.status
-    if (status === 404) available.value = false // not available in this deployment: no section at all
-    else if (status === 401) return navigateTo('/sign-in')
-    else loadError.value = true
-  } finally {
-    loading.value = false
-  }
+  await refresh()
+  if (statusOf(error.value) === 401) return navigateTo('/sign-in')
 }
-onMounted(load)
+if (statusOf(error.value) === 401) await navigateTo('/sign-in')
 
 async function disconnect() {
   const target = choosing.value
@@ -61,7 +59,7 @@ async function disconnect() {
       Assistants you’ve connected to your Orbit account. They can’t see or change anything in your workspaces.
     </p>
 
-    <p v-if="loading && !connections" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
+    <p v-if="pending && !connections" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
       <Spinner /> Loading your assistants…
     </p>
     <div v-else-if="loadError" class="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-slate-200/70" role="alert" data-assistants-error>

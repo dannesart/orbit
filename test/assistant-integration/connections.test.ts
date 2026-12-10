@@ -256,6 +256,18 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await list('ben'))[0]).toMatchObject({ status: 'expired' })
     })
 
+    it('shows Connected assistants, with the list, in the very first HTML of Personal settings (nothing to appear or vanish on hydration)', async () => {
+      for (const target of ['a', 'b'] as const) {
+        const res = await hop(as('ben'), `${on(target)}/settings`)
+        expect(res.status).toBe(200)
+        const html = await res.text()
+        expect(html).toMatch(/<section[^>]*data-assistants[\s=>]/)
+        expect(html).toContain('data-assistants-list')
+        expect(html).toMatch(/data-assistant="expired"/)
+        expect(html).not.toContain('Loading your assistants')
+      }
+    })
+
     it('caps request bodies before any library reads them', async () => {
       const big = 'x'.repeat(70 * 1024)
       for (const p of [a, b]) {
@@ -313,6 +325,21 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const assistant = ['/mcp', '/oauth/authorize', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/openid-configuration', '/.well-known/oauth-protected-resource/mcp', '/connect/abc', '/connect/abc/details', '/api/assistant-connections']
         for (const p of [off, broken]) {
           for (const path of assistant) expect((await hop(as('ada'), p.base + path, path === '/mcp' ? { method: 'POST' } : {})).status, `${path}`).toBe(404)
+        }
+        // Personal settings while off: no section in the first HTML, so none to remove after hydration.
+        for (const p of [off, broken]) {
+          const res = await hop(as('ada'), `${p.base}/settings`)
+          expect(res.status).toBe(200)
+          expect(await res.text()).not.toContain('data-assistants')
+        }
+        // While on, a list that fails to load keeps the section and says so; it never hides it.
+        await db.sql`REVOKE SELECT ON orbit.assistant_connections FROM orbit_app`
+        try {
+          const html = await (await hop(as('ada'), `${a.base}/settings`)).text()
+          expect(html).toMatch(/<section[^>]*data-assistants[\s=>]/)
+          expect(html).toContain('data-assistants-error')
+        } finally {
+          await db.sql`GRANT SELECT ON orbit.assistant_connections TO orbit_app`
         }
         expect(off.logs.join('')).not.toMatch(/\[assistant\]/)
         expect(broken.logs.join('')).toMatch(/\[assistant\] assistant connections disabled: no signing keys configured/)

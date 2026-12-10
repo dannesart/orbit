@@ -369,6 +369,8 @@ describe('returning after sign-in', () => {
     expect(text).toMatch(/data-profile-email[^>]*>no-workspace@example\.com</) // shown, never an input
     expect(text).not.toMatch(/<input[^>]*type="email"/)
     expect(text).not.toContain('aria-label="Workspace"') // no workspace navigation on an account page
+    // Assistant connections are off here: no Connected assistants in the first HTML, so none to flash away.
+    expect(text).not.toContain('data-assistants')
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
 
     const newcomer = await signIn('settings-first@example.com')
