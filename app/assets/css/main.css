@@ -298,7 +298,7 @@ body {
    * It nudges toward where it leads on hover, only without reduced motion; keyboard focus is ringed.
    */
   .back-link {
-    @apply inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-accent-600 transition hover:text-accent-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
+    @apply inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-accent-700 transition hover:text-accent-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
   }
   @media (prefers-reduced-motion: no-preference) {
     .back-link:hover {
