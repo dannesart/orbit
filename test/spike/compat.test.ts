@@ -140,12 +140,14 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await mcpPost(on('a'), legacyInit, { ...auth, origin: 'https://evil.example' })).status).toBe(403)
     })
 
-    it('refuses invalid, foreign-audience and wrong-scope tokens', async () => {
+    it('refuses invalid, expired, foreign-audience and wrong-scope tokens', async () => {
       expect((await mcpPost(on('a'), { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { authorization: 'Bearer not-a-token' })).status).toBe(401)
       // Forge records the server never issued, from a real one: another audience, another scope.
       const [row] = await db.sql<{ payload: Record<string, unknown> }[]>`SELECT payload FROM orbit_spike.oidc WHERE model = 'AccessToken' AND id = ${flow.tokens.access_token}`
       expect(row).toBeTruthy()
-      for (const [id, change, status] of [['forged-audience-0000000000000000000000000', { aud: 'https://elsewhere.example/mcp' }, 401], ['forged-scope-000000000000000000000000000000', { scope: 'other:read' }, 403]] as const) {
+      const past = Math.floor(Date.now() / 1000) - 60
+      // Expired by its own exp claim (the stored row itself still unexpired): refused all the same.
+      for (const [id, change, status] of [['forged-audience-0000000000000000000000000', { aud: 'https://elsewhere.example/mcp' }, 401], ['forged-scope-000000000000000000000000000000', { scope: 'other:read' }, 403], ['forged-expired-0000000000000000000000000000', { exp: past, iat: past - 300 }, 401]] as const) {
         await db.sql`INSERT INTO orbit_spike.oidc (model, id, payload, grant_id, expires_at) VALUES ('AccessToken', ${id}, ${db.sql.json({ ...row!.payload, jti: id, ...change } as never)}, ${row!.payload.grantId as string}, now() + interval '5 minutes')`
         expect((await mcpPost(on('a'), { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { authorization: `Bearer ${id}` })).status).toBe(status)
       }
