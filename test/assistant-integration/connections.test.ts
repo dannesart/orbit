@@ -7,6 +7,7 @@ import { request as httpRequest } from 'node:http'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSession } from '../../server/utils/accounts'
+import { createWorkspace } from '../../server/utils/workspaces'
 import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
 
 const secrets: string[] = [] // every token, code, verifier and session handled: none may reach a log
@@ -343,6 +344,71 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(html).toMatch(/data-assistant-history-item="disconnected"/) // history, apart from the catalogue
     })
 
+    it('governs what an assistant may do in a workspace: the owner’s policy, then each person’s own authorization (workspace Settings → Assistants)', async () => {
+      const owner = await person('ws-owner')
+      const member = await person('ws-member')
+      const outsider = await person('ws-outsider')
+      const ws = (await createWorkspace(db.sql, owner.id, 'Shared')).id
+      await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws}, 'member')`
+      const json = (body: unknown) => ({ headers: { 'content-type': 'application/json', origin: issuer }, body: JSON.stringify(body) })
+      const api = async (who: { jar: () => Jar }, path = '', init: RequestInit = {}) => {
+        const res = await hop(who.jar(), `${issuer}/api/workspaces/${ws}/assistants${path}`, init)
+        return { status: res.status, body: await res.json().catch(() => null) as any }
+      }
+      const settings = async (who: { jar: () => Jar }) => (await hop(who.jar(), `${issuer}/w/${ws}/settings`)).text()
+      const state = async (who: { jar: () => Jar }) => (await api(who)).body.assistants.map((a: any) => a.capabilities[0].state)
+
+      // The member connects their assistant for real.
+      const done = await approveOnce(member.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+      const tokens = (await exchange(done.code!, done.verifier)).body
+
+      expect((await api(outsider)).status).toBe(404)
+      let view = (await api(member)).body
+      expect(view).toMatchObject({ canChangePolicy: false, policy: [{ capability: 'read_definitions', label: 'Read Definitions', enabled: false }] })
+      const connectionId = view.assistants[0].connectionId
+      expect(view.assistants[0].capabilities[0].state).toBe('policy_disabled')
+      const authorization = `/${connectionId}/authorizations/read_definitions`
+      expect((await api(member, authorization, { method: 'POST' })).body.data.reason).toBe('policy_disabled')
+
+      // Only the owner changes the policy; enabling it authorizes nobody.
+      expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
+      expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
+      expect(await state(member)).toEqual(['not_authorized'])
+      let html = await settings(member)
+      expect(html).toMatch(/<section[^>]*data-workspace-assistants/)
+      expect(html).toMatch(/data-capability-state="not_authorized"/)
+      expect(html).toMatch(/data-policy-status/) // read-only for members
+      expect(html).not.toContain('data-policy-toggle')
+      expect(await settings(owner)).toMatch(/data-policy-toggle/)
+      expect(await settings(owner)).toContain('data-my-assistants-empty') // the owner has no assistant of their own
+
+      // The member authorizes their own assistant; nobody else's can be named.
+      expect((await api(outsider, authorization, { method: 'POST' })).status).toBe(404)
+      expect((await api(owner, authorization, { method: 'POST' })).body.data.reason).toBe('connection_not_found')
+      expect((await api(member, authorization, { method: 'POST' })).status).toBe(200)
+      expect(await state(member)).toEqual(['authorized'])
+      expect(await settings(member)).toMatch(/data-capability-state="authorized"/)
+
+      // Revoking leaves the assistant connected.
+      expect((await api(member, authorization, { method: 'DELETE' })).status).toBe(200)
+      expect(await state(member)).toEqual(['not_authorized'])
+      expect((await initialize(tokens.access_token)).status).toBe(200)
+
+      // Disabling ends it; enabling again needs a fresh authorization.
+      await api(member, authorization, { method: 'POST' })
+      expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: false }) })).status).toBe(200)
+      expect(await state(member)).toEqual(['policy_disabled'])
+      await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })
+      expect(await state(member)).toEqual(['not_authorized'])
+
+      // Disconnecting (in Personal settings) ends it; the workspace no longer lists that assistant.
+      await api(member, authorization, { method: 'POST' })
+      expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connectionId}/disconnect`, { method: 'POST' })).status).toBe(200)
+      expect((await api(member)).body.assistants).toEqual([])
+      const [last] = await db.sql<{ reason: string }[]>`SELECT ended_reason AS reason FROM orbit.assistant_workspace_authorizations WHERE connection_id = ${connectionId} ORDER BY authorized_at DESC LIMIT 1`
+      expect(last!.reason).toBe('connection_ended')
+    })
+
     it('records nothing when the person declines', async () => {
       const before = (await list('ben')).length
       const jar = as('ben')
@@ -472,6 +538,14 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const assistant = ['/mcp', '/oauth/authorize', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/openid-configuration', '/.well-known/oauth-protected-resource/mcp', '/connect/abc', '/connect/abc/details', '/api/assistant-connections']
         for (const p of [off, broken]) {
           for (const path of assistant) expect((await hop(as('ada'), p.base + path, path === '/mcp' ? { method: 'POST' } : {})).status, `${path}`).toBe(404)
+        }
+        // Workspace Settings while off: no Assistants section, and its endpoints answer 404.
+        const offWs = (await createWorkspace(db.sql, users.ada, 'Off')).id
+        for (const p of [off, broken]) {
+          expect((await hop(as('ada'), `${p.base}/api/workspaces/${offWs}/assistants`)).status).toBe(404)
+          const html = await (await hop(as('ada'), `${p.base}/w/${offWs}/settings`)).text()
+          expect(html).toContain('Workspace settings')
+          expect(html).not.toContain('data-workspace-assistants')
         }
         // Personal settings while off: Assistants isn't offered at all (in the first HTML, so nothing to
         // remove after hydration), and its address is not found.
