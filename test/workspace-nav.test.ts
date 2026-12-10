@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { personalPlaceOf, personalPlaces, personalReturn, personalSettingsLink } from '../app/utils/personalNav'
 import { placeOf, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
@@ -46,5 +47,64 @@ describe('placeOf', () => {
   it('treats anything else in the workspace as Home', () => {
     expect(placeOf('/w/abc/peoples', 'abc')).toBe('home')
     expect(placeOf('/w/abc?welcome=1', 'abc')).toBe('home')
+  })
+})
+
+describe('personalPlaces', () => {
+  it('lists Profile, then Assistants only where assistant connections are available; never Preferences yet', () => {
+    expect(personalPlaces({ assistants: true })).toEqual([
+      { key: 'profile', label: 'Profile', to: { path: '/settings', query: {} } },
+      { key: 'assistants', label: 'Assistants', to: { path: '/settings/assistants', query: {} } },
+    ])
+    expect(personalPlaces({ assistants: false }).map((p) => p.key)).toEqual(['profile'])
+  })
+
+  it('keeps the way back on every place, so moving between them never loses it', () => {
+    for (const p of personalPlaces({ back: '/w/abc/people', assistants: true })) expect(p.to).toMatchObject({ query: { back: '/w/abc/people' } })
+  })
+})
+
+describe('personalPlaceOf', () => {
+  it('knows Assistants, and treats anything else in the personal area as Profile', () => {
+    expect(personalPlaceOf('/settings/assistants')).toBe('assistants')
+    expect(personalPlaceOf('/settings/assistants/?back=%2F')).toBe('assistants')
+    expect(personalPlaceOf('/settings')).toBe('profile')
+    expect(personalPlaceOf('/settings?back=%2Fw%2Fx')).toBe('profile')
+    expect(personalPlaceOf('/settings/preferences')).toBe('profile')
+  })
+})
+
+describe('the way back from the personal area', () => {
+  const at = (fullPath: string) => {
+    const [path, search = ''] = fullPath.split('?')
+    return { path: path!, fullPath, query: Object.fromEntries(new URLSearchParams(search)) }
+  }
+
+  it('opens Profile from anywhere else, remembering exactly where that was', () => {
+    expect(personalSettingsLink(at('/w/abc/people?x=1'))).toEqual({ path: '/settings', query: { back: '/w/abc/people?x=1' } })
+  })
+
+  it('keeps the original way back from inside the personal area, never nesting one in another', () => {
+    // Regression: from Assistants, "Personal settings" made Assistants itself the way back.
+    expect(personalSettingsLink(at('/settings/assistants?back=/w/abc'))).toEqual({ path: '/settings', query: { back: '/w/abc' } })
+    expect(personalSettingsLink(at('/settings/assistants'))).toEqual({ path: '/settings', query: {} })
+    expect(personalSettingsLink(at('/settings?back=/w/abc'))).toBeNull() // already on Profile
+  })
+
+  it('follows a way back that leads into the personal area out to where it was first opened from', () => {
+    expect(personalReturn('/w/abc/people?tab=1')).toBe('/w/abc/people?tab=1')
+    expect(personalReturn('/settings/assistants?back=%2Fw%2Fabc')).toBe('/w/abc')
+    expect(personalReturn(`/settings?back=${encodeURIComponent('/settings/assistants?back=/w/abc')}`)).toBe('/w/abc')
+    expect(personalReturn('/settings/assistants')).toBeNull() // nowhere outside: Orbit's arrival
+    expect(personalReturn('//evil.example')).toBeNull()
+    expect(personalReturn(undefined)).toBeNull()
+    let loop = '/w/abc'
+    for (let i = 0; i < 8; i++) loop = `/settings?back=${encodeURIComponent(loop)}`
+    expect(personalReturn(loop)).toBeNull() // absurdly deep: given up on, never followed forever
+  })
+
+  it('offers places that carry the resolved way back', () => {
+    const back = personalReturn('/settings/assistants?back=%2Fw%2Fabc') ?? undefined
+    for (const p of personalPlaces({ back, assistants: true })) expect(p.to).toMatchObject({ query: { back: '/w/abc' } })
   })
 })

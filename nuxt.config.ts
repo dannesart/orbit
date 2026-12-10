@@ -11,12 +11,24 @@ export default defineNuxtConfig({
     databaseUrl: '',
     supabaseUrl: '',
     supabaseKey: '',
+    // Assistant connections (#49, #50; server/assistant/config.ts). Off unless NUXT_ASSISTANT_CONNECTIONS=on.
+    assistantConnections: '',
+    // The trusted public origin of this deployment, fixed at build time from Netlify's own deploy
+    // settings (production: URL; deploy previews: their own DEPLOY_PRIME_URL), never from a request.
+    // NUXT_ASSISTANT_ISSUER overrides it at runtime.
+    assistantIssuer: process.env.CONTEXT === 'production' ? (process.env.URL ?? '') : process.env.CONTEXT === 'deploy-preview' ? (process.env.DEPLOY_PRIME_URL ?? '') : '',
+    assistantJwks: '',
+    assistantCookieKeys: '',
+    assistantClientHosts: 'claude.ai',
   },
   routeRules: {
     // Invitations and workspaces are personal (addresses, offers, who belongs, membership ids
     // and what you may do to them): never stored by a browser, proxy or CDN, errors included.
     '/api/invitations/**': { headers: { 'cache-control': 'private, no-store' } },
     '/api/workspaces/**': { headers: { 'cache-control': 'private, no-store' } },
+    // A person's connected assistants, and the consent page: personal, never stored by anyone.
+    '/api/assistant-connections/**': { headers: { 'cache-control': 'private, no-store' } },
+    '/connect/**': { headers: { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' } },
     // An invitation's public preview is reached by a link that is effectively a secret: never
     // indexed, and never passed on in a Referer header.
     '/api/invitations/*/preview': { headers: { 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' } },

@@ -1,0 +1,156 @@
+// Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
+// described to people. Pure functions: no server, no database.
+import { describe, expect, it } from 'vitest'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections } from '../app/utils/assistantConnections'
+import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
+import { type EndedReason, toView } from '../server/assistant/connections'
+import { isAssistantPath } from '../server/assistant/paths'
+import { consentLeft } from '../server/assistant/provider'
+
+const KEY = 'k'.repeat(32)
+const JWKS = JSON.stringify({ keys: [{ kty: 'RSA', d: 'private', n: 'x', e: 'AQAB' }] })
+const ON = { assistantConnections: 'on', assistantIssuer: 'https://orbi-t.netlify.app', assistantJwks: JWKS, assistantCookieKeys: KEY, assistantClientHosts: 'claude.ai' }
+
+describe('assistant settings', () => {
+  it('is off unless explicitly on', () => {
+    for (const value of [undefined, '', 'true', 'ON', 'yes']) expect(readAssistantSettings({ ...ON, assistantConnections: value })).toEqual({ ok: false, reason: 'not enabled' })
+    expect(readAssistantSettings(ON)).toMatchObject({ ok: true, settings: { issuer: 'https://orbi-t.netlify.app', mcpUrl: 'https://orbi-t.netlify.app/mcp' } })
+    // Nuxt hands a JSON environment value over already parsed
+    expect(readAssistantSettings({ ...ON, assistantJwks: JSON.parse(JWKS) })).toMatchObject({ ok: true })
+  })
+
+  it('accepts only an explicit https origin as issuer (http only on loopback)', () => {
+    for (const ok of ['https://orbi-t.netlify.app', 'https://deploy-preview-70--orbi-t.netlify.app', 'http://127.0.0.1:3000', 'http://localhost:4000']) expect(parseIssuer(ok)).toBe(ok)
+    for (const bad of ['', 'http://orbi-t.netlify.app', 'https://orbi-t.netlify.app/', 'https://orbi-t.netlify.app/mcp', 'https://a@orbi-t.netlify.app', 'https://orbi-t.netlify.app?x=1', 'ftp://x.example', 'orbi-t.netlify.app', undefined, 42]) expect(parseIssuer(bad), String(bad)).toBeUndefined()
+  })
+
+  it('fails closed, naming the reason, when something it needs is missing or malformed', () => {
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ assistantIssuer: '' }, /issuer/],
+      [{ assistantIssuer: 'http://orbi-t.netlify.app' }, /issuer/],
+      [{ assistantJwks: '' }, /signing keys/],
+      [{ assistantJwks: JSON.stringify({ keys: [{ kty: 'RSA', n: 'x', e: 'AQAB' }] }) }, /signing keys/], // public key only
+      [{ assistantCookieKeys: 'short' }, /cookie keys/],
+      [{ assistantClientHosts: 'claude.ai,not a host' }, /hosts/],
+    ]
+    for (const [change, reason] of cases) {
+      const read = readAssistantSettings({ ...ON, ...change })
+      expect(read.ok, JSON.stringify(change)).toBe(false)
+      expect(!read.ok && read.reason).toMatch(reason)
+    }
+  })
+
+  it('has no per-account restriction: every signed-in account may connect its own assistants', () => {
+    const read = readAssistantSettings({ ...ON, assistantPilotAccounts: '0f8fad5b-d9cb-469f-a165-70867728950e' }) // an old setting is ignored
+    expect(read.ok && Object.keys(read.settings).sort()).toEqual(['clientHosts', 'cookieKeys', 'issuer', 'jwks', 'mcpUrl'])
+  })
+})
+
+describe('assistant identity', () => {
+  const settings = { clientHosts: ['claude.ai'] }
+  it('is Orbit\'s name for an allowed https host, never the name a client gives itself', () => {
+    expect(assistantIdentity(settings, 'https://claude.ai/oauth/mcp-oauth-client-metadata')).toEqual({ name: 'Claude', host: 'claude.ai' })
+    expect(assistantIdentity({ clientHosts: ['assistant.example'] }, 'https://assistant.example/client.json')).toEqual({ name: 'assistant.example', host: 'assistant.example' })
+  })
+  it('refuses anything else', () => {
+    for (const id of ['http://claude.ai/x', 'https://claude.ai:8443/x', 'https://user@claude.ai/x', 'https://claude.ai.evil.example/x', 'https://evil.example/claude.ai', 'Claude', '', null, 'client-123']) expect(assistantIdentity(settings, id), String(id)).toBeUndefined()
+  })
+})
+
+describe('absolute consent', () => {
+  const at = 1_000_000_000
+  it('never extends past 90 days from consent, however often tokens are refreshed', () => {
+    expect(consentLeft(at, LIFETIMES.refreshToken, at)).toBe(LIFETIMES.refreshToken) // fresh: capped at 30 days
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 80 * 86_400)).toBe(10 * 86_400) // 80 days in: 10 days left
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 90 * 86_400)).toBe(0)
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 400 * 86_400)).toBe(0)
+    expect(consentLeft(at, LIFETIMES.consent, at + 1)).toBe(LIFETIMES.consent - 1)
+  })
+})
+
+describe('the assistant guard\'s reach', () => {
+  it('covers only the assistant\'s own paths', () => {
+    for (const p of ['/mcp', '/oauth/authorize', '/oauth/token', '/connect/abc', '/connect/abc/approve', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration', '/api/assistant-connections', '/api/assistant-connections/x/disconnect']) expect(isAssistantPath(p), p).toBe(true)
+    for (const p of ['/', '/settings', '/sign-in', '/welcome', '/new', '/w/abc', '/w/abc/people', '/api/me', '/api/auth/code', '/api/workspaces', '/api/invitations', '/invitations/abc', '/favicon.svg', '/_nuxt/x.js', '/fonts/inter/InterVariable.woff2', '/connections', '/connect', '/mcpx', '/oauthx', '/.well-known/security.txt', '/api/assistant-connectionsx']) expect(isAssistantPath(p), p).toBe(false)
+  })
+})
+
+describe('a connection\'s status', () => {
+  const row = (ended: string | null, reason: EndedReason | null) => ({ id: '1', client_host: 'claude.ai', created_at: new Date('2026-09-01T00:00:00Z'), consent_expires_at: new Date('2026-11-30T00:00:00Z'), ended_at: ended ? new Date(ended) : null, ended_reason: reason })
+  const now = new Date('2026-12-10T00:00:00Z')
+  it('is expired when consent ran out first, even if it was replaced or disconnected afterwards', () => {
+    expect(toView(row(null, null), now)).toMatchObject({ status: 'expired', endedAt: '2026-11-30T00:00:00.000Z', endedBy: null })
+    expect(toView(row('2026-12-05T00:00:00Z', 'replaced'), now)).toMatchObject({ status: 'expired', endedAt: '2026-11-30T00:00:00.000Z', endedBy: null })
+    expect(toView(row('2026-11-20T00:00:00Z', 'disconnected'), now)).toMatchObject({ status: 'disconnected', endedAt: '2026-11-20T00:00:00.000Z', endedBy: 'you' })
+    expect(toView(row(null, null), new Date('2026-11-01T00:00:00Z'))).toMatchObject({ status: 'connected', endedAt: null })
+  })
+})
+
+describe('how a connection is described', () => {
+  const base = { id: '1', name: 'Claude', website: 'claude.ai', connectedAt: '2026-12-10T10:00:00Z', endedAt: null, endedBy: null }
+  it('in plain words, with no protocol terms', () => {
+    const connected = { ...base, status: 'connected' as const }
+    const byYou = { ...base, status: 'disconnected' as const, endedAt: '2026-12-12T10:00:00Z', endedBy: 'you' as const }
+    const byAssistant = { ...byYou, endedBy: 'assistant' as const }
+    const byOrbit = { ...byYou, endedBy: 'orbit' as const }
+    const expired = { ...base, status: 'expired' as const, endedAt: '2027-03-10T10:00:00Z' }
+    expect([connected, byYou, expired].map(connectionStatus)).toEqual(['Connected', 'Disconnected', 'Expired'])
+    expect(connectionHistory(connected)).toBe('Connected 10 Dec 2026')
+    expect(connectionHistory(byYou)).toBe('Connected 10 Dec 2026 · Disconnected 12 Dec 2026')
+    expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
+    expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
+    expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
+    expect(connectionAccess(connected)).toMatch(/can’t see or change anything in your workspaces/)
+    expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
+    for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
+      expect(`${connectionStatus(c)} ${connectionHistory(c)} ${connectionAccess(c)}`).not.toMatch(/oauth|token|scope|grant|client|issuer|mcp/i)
+    }
+    expect(sortConnections([byYou, connected]).map((c) => c.status)).toEqual(['connected', 'disconnected'])
+  })
+})
+
+describe('Personal assistants catalogue', () => {
+  const connection = (over: Partial<AssistantConnection>): AssistantConnection => ({
+    id: 'c1', name: 'Claude', website: 'claude.ai', status: 'connected', connectedAt: '2026-12-10T12:00:00Z', endedAt: null, endedBy: null, ...over,
+  })
+
+  it('always lists Claude (available) and ChatGPT (not yet), with nothing connected when there are no connections', () => {
+    expect(ASSISTANT_CATALOGUE.map((a) => [a.name, a.available])).toEqual([['Claude', true], ['ChatGPT', false]])
+    expect(catalogueRows([]).map((r) => [r.key, r.available, r.connection])).toEqual([['claude', true, null], ['chatgpt', false, null]])
+  })
+
+  it('is Connected only for a live connection from that assistant\'s address: ended ones are history, never Connected', () => {
+    const live = connection({ id: 'live' })
+    const gone = connection({ id: 'gone', status: 'disconnected', endedAt: '2026-12-10T13:00:00Z', endedBy: 'you' })
+    const old = connection({ id: 'old', status: 'expired', endedAt: '2026-09-10T13:00:00Z' })
+    const rows = catalogueRows([live, gone, old])
+    expect(rows.map((r) => [r.key, r.connection?.id ?? null])).toEqual([['claude', 'live'], ['chatgpt', null]])
+    expect(catalogueRows([gone, old]).every((r) => r.connection === null)).toBe(true)
+    expect(endedConnections([live, gone, old]).map((c) => c.id)).toEqual(['gone', 'old'])
+  })
+
+  it('still gives a live connection from an assistant it doesn\'t list a row, so it can be seen and disconnected', () => {
+    const other = connection({ id: 'x', name: 'example.ai', website: 'example.ai' })
+    const rows = catalogueRows([other])
+    expect(rows.map((r) => r.key)).toEqual(['claude', 'chatgpt', 'example.ai'])
+    expect(rows[2]!.connection?.id).toBe('x')
+  })
+})
+
+describe('connection dates', () => {
+  // Regression: dates were formatted in the runtime's own locale and time zone, so the server-rendered
+  // Assistants page and the browser hydrating it could disagree (the date changing after load).
+  it('reads the same wherever it is formatted: Orbit\'s English, in UTC', () => {
+    const zone = process.env.TZ
+    try {
+      for (const tz of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles', 'Europe/Stockholm']) {
+        process.env.TZ = tz
+        expect(connectionDate('2026-12-10T23:30:00Z'), tz).toBe('10 Dec 2026')
+        expect(connectionDate('2027-03-10T00:15:00Z'), tz).toBe('10 Mar 2027')
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+})

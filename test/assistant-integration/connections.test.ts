@@ -1,0 +1,502 @@
+// Assistant connections, end to end on Orbit's BUILT outputs (the Node server, and the Netlify function's
+// handler), two instances of one deployment behind one origin, one disposable database, real Orbit
+// sessions, Claude's client ID metadata document served by a fixture. Loopback only.
+// Not covered here (and not claimed): Netlify's hosted runtime, and the real Claude.
+import { createHash, randomBytes } from 'node:crypto'
+import { request as httpRequest } from 'node:http'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createSession } from '../../server/utils/accounts'
+import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
+
+const secrets: string[] = [] // every token, code, verifier and session handled: none may reach a log
+
+const rawGet = (url: string, headers: Record<string, string>) => new Promise<string>((resolve, reject) => {
+  const req = httpRequest(url, { headers }, (res) => {
+    const chunks: Buffer[] = []
+    res.on('data', (c: Buffer) => chunks.push(c))
+    res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+  })
+  req.on('error', reject)
+  req.end()
+})
+
+for (const runtime of ['node', 'netlify'] as Runtime[]) {
+  describe(`assistant connections on the ${runtime === 'node' ? 'Node server build' : 'Netlify function handler'} (two instances, one database)`, () => {
+    let db: Awaited<ReturnType<typeof startDatabase>>
+    let a: OrbitProcess
+    let b: OrbitProcess
+    let balancer: Awaited<ReturnType<typeof startBalancer>>
+    let issuer: string
+    let mcp: string
+    let env: Record<string, string>
+    const users = { ada: '', ben: '' }
+    const sessions = { ada: '', ben: '' }
+    const extra: OrbitProcess[] = []
+    const as = (who: 'ada' | 'ben') => new Jar({ orbit_session: sessions[who] })
+
+    beforeAll(async () => {
+      db = await startDatabase()
+      const rows = await db.sql<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES ('ada', 'ada@x.test', 'Ada'), ('ben', 'ben@x.test', 'Ben') RETURNING id`
+      users.ada = rows[0]!.id
+      users.ben = rows[1]!.id
+      sessions.ada = await createSession(db.sql, users.ada)
+      sessions.ben = await createSession(db.sql, users.ben)
+      secrets.push(sessions.ada, sessions.ben)
+      const port = await freePort()
+      issuer = `http://127.0.0.1:${port}`
+      mcp = `${issuer}/mcp`
+      env = await deploymentEnv(db.url, issuer)
+      secrets.push(env.NUXT_ASSISTANT_COOKIE_KEYS!)
+      ;[a, b] = await Promise.all([startOrbit(runtime, env), startOrbit(runtime, env)])
+      balancer = await startBalancer(port, { a: a.base, b: b.base })
+    }, 180_000)
+
+    afterAll(async () => {
+      const logs = [a, b, ...extra].flatMap((p) => p?.logs ?? []).join('')
+      console.log(`--- assistant diagnostics (${runtime}) ---\n${logs.split('\n').filter((l) => l.includes('[assistant]')).join('\n')}`)
+      for (const secret of secrets.filter((s) => s && s.length > 8)) expect(logs).not.toContain(secret)
+      await balancer?.close()
+      await Promise.all([a, b, ...extra].map((p) => p?.stop()))
+      await db?.close()
+    })
+
+    const on = (target: 'a' | 'b' | 'alternate') => { balancer.state.target = target; return issuer }
+
+    /** The assistant sends the person to authorize: returns where Orbit sends them, and the PKCE verifier. */
+    async function authorize(jar: Jar, base = issuer, state = 's', resource = mcp, params: Record<string, string> = {}) {
+      const verifier = randomBytes(32).toString('base64url')
+      const challenge = createHash('sha256').update(verifier).digest('base64url')
+      const url = new URL(`${base}/oauth/authorize`)
+      url.search = new URLSearchParams({ client_id: CLAUDE, redirect_uri: REDIRECT, response_type: 'code', scope: 'orbit:connect', code_challenge: challenge, code_challenge_method: 'S256', resource, state, ...params }).toString()
+      const res = await hop(jar, url.href)
+      const location = res.headers.get('location') ?? ''
+      const uid = location.match(/\/connect\/([\w-]+)$/)?.[1] ?? ''
+      secrets.push(verifier)
+      return { status: res.status, uid, verifier }
+    }
+    const details = async (jar: Jar, uid: string, base = issuer) => {
+      const res = await hop(jar, `${base}/connect/${uid}/details`)
+      return { status: res.status, body: await res.json() as Record<string, any> }
+    }
+    const answer = async (jar: Jar, uid: string, choice: 'approve' | 'deny', token: unknown, origin: string | null = issuer, base = issuer) => {
+      const res = await hop(jar, `${base}/connect/${uid}/${choice}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify({ token }) })
+      return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, any> }
+    }
+    /** Follows the library's redirects on Orbit's origin, back to the assistant. */
+    async function backToAssistant(jar: Jar, redirectTo: string, base = issuer) {
+      let location: string | null = redirectTo
+      while (location && new URL(location, base).origin === new URL(base).origin) location = (await hop(jar, new URL(location, base).href)).headers.get('location')
+      return new URL(location!)
+    }
+    const token = async (params: Record<string, string>, base = issuer) => {
+      const res = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CLAUDE, ...params }) })
+      const body = await res.json() as Record<string, any>
+      for (const k of ['access_token', 'refresh_token']) if (body[k]) secrets.push(body[k])
+      return { status: res.status, body }
+    }
+    const exchange = (code: string, verifier: string, base = issuer, resource = mcp) =>
+      token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: verifier, resource }, base)
+    const refresh = (refreshToken: string, base = issuer, resource = mcp) => token({ grant_type: 'refresh_token', refresh_token: refreshToken, resource }, base)
+    const list = async (who: 'ada' | 'ben', base = issuer) => ((await (await hop(as(who), `${base}/api/assistant-connections`)).json()) as { connections: any[] }).connections
+    const initialize = (accessToken: string, base = issuer) => mcpPost(base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '0' } } }, { authorization: `Bearer ${accessToken}` })
+
+    /** A whole connection for `who`: authorize, consent, exchange. */
+    async function connect(who: 'ada' | 'ben' = 'ada') {
+      const jar = as(who)
+      const { uid, verifier } = await authorize(jar)
+      const d = await details(jar, uid)
+      const approved = await answer(jar, uid, 'approve', d.body.token)
+      const back = await backToAssistant(jar, approved.body.redirectTo)
+      const code = back.searchParams.get('code')!
+      secrets.push(code)
+      return { jar, uid, verifier, code, back, tokens: (await exchange(code, verifier)).body }
+    }
+
+    it('is discoverable, and publishes only its own issuer even to forged Host and X-Forwarded-* headers', async () => {
+      const as1 = await (await fetch(`${on('a')}/.well-known/oauth-authorization-server`)).json()
+      expect(as1).toMatchObject({ issuer, code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true })
+      expect(as1.registration_endpoint).toBeUndefined() // no dynamic registration
+      expect(await (await fetch(`${issuer}/.well-known/oauth-protected-resource/mcp`)).json()).toMatchObject({ resource: mcp, authorization_servers: [issuer], scopes_supported: ['orbit:connect'] })
+      for (const p of [a, b]) {
+        const forged = JSON.parse(await rawGet(`${p.base}/.well-known/openid-configuration`, { host: 'attacker.example', 'x-forwarded-host': 'attacker.example', 'x-forwarded-proto': 'https', forwarded: 'host=attacker.example' }))
+        for (const [k, v] of Object.entries(forged)) if (k === 'issuer' || k.endsWith('_endpoint') || k.endsWith('_uri')) expect(String(v) === issuer || String(v).startsWith(`${issuer}/`), `${k}: ${v}`).toBe(true)
+      }
+      const res = await mcpPost(issuer, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+      expect(res.status).toBe(401)
+      expect(res.headers.get('www-authenticate')).toContain(`resource_metadata="${issuer}/.well-known/oauth-protected-resource/mcp"`)
+    })
+
+    it('sends someone without an Orbit session to sign in first, and back to the consent afterwards', async () => {
+      const jar = new Jar()
+      const { status, uid } = await authorize(jar)
+      expect(status).toBe(303)
+      const page = await hop(jar, `${issuer}/connect/${uid}`)
+      expect(page.status).toBe(302)
+      expect(page.headers.get('location')).toBe(`/sign-in?next=${encodeURIComponent(`/connect/${uid}`)}`)
+      expect((await details(jar, uid)).status).toBe(401)
+    })
+
+    it('connects through Orbit\'s own consent: Orbit\'s name for the assistant, no workspace access, the code redeemed on the other instance', async () => {
+      const jar = as('ada')
+      on('a')
+      const { uid, verifier } = await authorize(jar)
+      const page = await hop(jar, `${issuer}/connect/${uid}`)
+      expect(page.status).toBe(200)
+      expect(page.headers.get('x-frame-options')).toBe('DENY')
+      const d = await details(jar, uid)
+      expect(d.body).toMatchObject({ state: 'ready', assistant: { name: 'Claude', website: 'claude.ai' }, returnsTo: 'claude.ai' })
+      expect(JSON.stringify(d.body)).not.toMatch(/Totally Official/) // never the name a client gives itself
+      const approved = await answer(jar, uid, 'approve', d.body.token)
+      expect(approved.status).toBe(200)
+      const back = await backToAssistant(jar, approved.body.redirectTo)
+      expect(back.origin + back.pathname).toBe(REDIRECT)
+      expect(back.searchParams.get('iss')).toBe(issuer)
+      const code = back.searchParams.get('code')!
+      secrets.push(code)
+      on('b')
+      const { status, body } = await exchange(code, verifier)
+      expect(status).toBe(200)
+      expect(body).toMatchObject({ token_type: 'Bearer', scope: 'orbit:connect', expires_in: 600 })
+      expect(body.refresh_token).toBeTruthy()
+      for (const target of ['a', 'b'] as const) {
+        for (const mode of ['auto', 'legacy'] as const) {
+          const client = new Client({ name: 't', version: '0' }, { versionNegotiation: { mode } })
+          await client.connect(new StreamableHTTPClientTransport(new URL(`${on(target)}/mcp`), { requestInit: { headers: { authorization: `Bearer ${body.access_token}` } } }))
+          expect((await client.listTools()).tools).toEqual([]) // no tools: nothing of Orbit
+          await client.close()
+        }
+      }
+      const mine = await list('ada')
+      expect(mine.find((c) => c.status === 'connected')).toMatchObject({ name: 'Claude', website: 'claude.ai' })
+      expect(JSON.stringify(mine)).not.toMatch(/grant|oauth|token|client_id|https:\/\//i) // no technical identifiers
+      expect((await list('ben')).filter((c) => c.status === 'connected')).toEqual([])
+    })
+
+    it('protects consent against cross-site requests, another account, replay and a stolen interaction', async () => {
+      const jar = as('ada')
+      const { uid } = await authorize(jar)
+      const { body } = await details(jar, uid)
+      expect((await answer(jar, uid, 'approve', body.token, null)).status).toBe(403) // no Origin
+      expect((await answer(jar, uid, 'approve', body.token, 'https://evil.example')).status).toBe(403)
+      expect((await answer(jar, uid, 'approve', 'forged-token')).status).toBe(403)
+      // The same browser, now signed in as Ben, can't answer with the token Ada was shown
+      const swapped = new Jar(Object.fromEntries(jar.header().split('; ').map((kv) => kv.split('=') as [string, string])))
+      swapped.take(new Response(null, { headers: { 'set-cookie': `orbit_session=${sessions.ben}` } }))
+      expect((await answer(swapped, uid, 'approve', body.token)).status).toBe(403)
+      // Another browser (Ada's session, but not the interaction's cookie) can't see or answer it
+      expect((await details(as('ada'), uid)).body).toEqual({ state: 'expired' })
+      expect((await answer(as('ada'), uid, 'approve', body.token)).status).toBe(410)
+      // Answered once only
+      expect((await answer(jar, uid, 'approve', body.token)).status).toBe(200)
+      expect([409, 410]).toContain((await answer(jar, uid, 'approve', body.token)).status)
+      expect([409, 410]).toContain((await answer(jar, uid, 'deny', body.token)).status)
+    })
+
+    // Regressions from the first real Claude connection (PR #70). Claude's request asks for more than
+    // Orbit's one scope; Orbit's consent granted only that scope, so the library asked again after the
+    // first approval (the consent page "reloaded"). The second approval, from a browser that now had the
+    // library's session, carried the first grant's id: recording its connection replaced the first one
+    // and deleted that interaction mid-answer, so it failed ("That didn't work") after recording a
+    // connection the assistant never got: Personal settings said Connected, Claude said Not connected.
+
+    /** A person of their own, with no history, for counting their connections exactly. */
+    async function person(name: string) {
+      const [row] = await db.sql<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES (${`${name}-${runtime}`}, ${`${name}-${runtime}@x.test`}, ${name}) RETURNING id`
+      const session = await createSession(db.sql, row!.id)
+      secrets.push(session)
+      const jar = () => new Jar({ orbit_session: session })
+      const connections = async () => ((await (await hop(jar(), `${issuer}/api/assistant-connections`)).json()) as { connections: { id: string; status: string; endedBy: string | null }[] }).connections
+      return { id: row!.id, jar, connections }
+    }
+    /** Authorize, approve once, and follow the browser on: to the assistant (a code), or back to a consent. */
+    async function approveOnce(jar: Jar, params: Record<string, string>) {
+      const { uid, verifier } = await authorize(jar, issuer, 's', mcp, params)
+      expect(uid, 'a consent page').not.toBe('')
+      const d = await details(jar, uid)
+      expect(d.body.state).toBe('ready')
+      const approved = await answer(jar, uid, 'approve', d.body.token)
+      expect(approved.status).toBe(200)
+      let next = approved.body.redirectTo as string
+      while (new URL(next, issuer).origin === new URL(issuer).origin && !new URL(next, issuer).pathname.startsWith('/connect/')) next = (await hop(jar, new URL(next, issuer).href)).headers.get('location')!
+      const landed = new URL(next, issuer)
+      const code = landed.origin === new URL(issuer).origin ? null : landed.searchParams.get('code')
+      if (code) secrets.push(code)
+      return { uid, verifier, code, landed }
+    }
+
+    for (const [label, params] of [
+      ['offline_access with prompt=consent', { scope: 'orbit:connect offline_access', prompt: 'consent' }],
+      ['openid', { scope: 'openid orbit:connect' }],
+      ['only Orbit\'s scope', {}],
+    ] as const) {
+      it(`connects at the first approval when the assistant asks for ${label}`, async () => {
+        const p = await person(`first-${label.replace(/\W+/g, '-')}`)
+        const jar = p.jar()
+        const { code, verifier, landed } = await approveOnce(jar, params)
+        expect(landed.pathname, 'back to the assistant, not to a second consent').toBe('/api/mcp/auth_callback')
+        expect(code).toBeTruthy()
+        expect(await p.connections(), 'consent alone is not a connection').toEqual([])
+        const tokens = (await exchange(code!, verifier)).body
+        expect(tokens.access_token).toBeTruthy()
+        if (tokens.id_token) {
+          secrets.push(tokens.id_token)
+          const claims = JSON.parse(Buffer.from(tokens.id_token.split('.')[1], 'base64url').toString())
+          expect(claims.sub).toBe(p.id)
+          expect(Object.keys(claims).filter((k) => !['sub', 'iss', 'aud', 'exp', 'iat', 'auth_time', 'at_hash', 'nonce', 'azp', 'sid'].includes(k))).toEqual([])
+        }
+        expect((await initialize(tokens.access_token)).status).toBe(200)
+        expect((await p.connections()).map((c) => c.status)).toEqual(['connected'])
+      })
+    }
+
+    it('connects again from the same browser, which still has the library\'s session; the first is replaced only when the second is redeemed', async () => {
+      const p = await person('again')
+      const jar = p.jar()
+      const claude = { scope: 'orbit:connect offline_access', prompt: 'consent' }
+      const first = await approveOnce(jar, claude)
+      const firstTokens = (await exchange(first.code!, first.verifier)).body
+      expect(jar.has('_session')).toBe(true)
+
+      const second = await approveOnce(jar, claude)
+      expect(second.code).toBeTruthy()
+      expect((await p.connections()).map((c) => c.status), 'the second approval alone replaces nothing').toEqual(['connected'])
+      expect((await initialize(firstTokens.access_token)).status).toBe(200)
+
+      const secondTokens = (await exchange(second.code!, second.verifier)).body
+      expect((await initialize(secondTokens.access_token)).status).toBe(200)
+      expect((await initialize(firstTokens.access_token)).status).toBe(401)
+      expect((await refresh(firstTokens.refresh_token)).body.error).toBe('invalid_grant')
+      const after = await p.connections()
+      expect(after.map((c) => c.status)).toEqual(['connected', 'disconnected'])
+    })
+
+    it('records nothing for an approval the assistant never completes, and repeated answers can\'t create or replace anything', async () => {
+      const p = await person('abandoned')
+      const jar = p.jar()
+      const done = await approveOnce(jar, {})
+      const tokens = (await exchange(done.code!, done.verifier)).body
+      const before = await p.connections()
+      expect(before.map((c) => c.status)).toEqual(['connected'])
+
+      // A new request, approved, but its code never redeemed: nothing changes.
+      const fresh = p.jar()
+      const unused = await authorize(fresh, issuer, 's', mcp, { prompt: 'consent' })
+      const d = await details(fresh, unused.uid)
+      expect((await answer(fresh, unused.uid, 'approve', d.body.token)).status).toBe(200)
+      // The same interaction answered again, either way: refused, and still nothing changes.
+      expect((await answer(fresh, unused.uid, 'approve', d.body.token)).status).toBe(409)
+      expect((await answer(fresh, unused.uid, 'deny', d.body.token)).status).toBe(409)
+      expect(await p.connections()).toEqual(before)
+      expect((await initialize(tokens.access_token)).status).toBe(200)
+
+      // A redeemed code presented again: refused, and (as reuse) its connection ends; it never comes back.
+      expect((await exchange(done.code!, done.verifier)).body.error).toBe('invalid_grant')
+      expect((await p.connections()).map((c) => c.status)).toEqual(['disconnected'])
+    })
+
+    it('never brings back a connection that has ended, even for a grant the browser\'s session still names', async () => {
+      const p = await person('ended')
+      const jar = p.jar()
+      const done = await approveOnce(jar, {})
+      await exchange(done.code!, done.verifier)
+      const [connection] = await p.connections()
+      expect((await hop(p.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+      // The same browser asks again: its session's grant is gone with the connection, so Orbit asks again.
+      const again = await authorize(jar)
+      expect(again.uid, 'a new consent, not a silent code for the ended grant').not.toBe('')
+      expect((await p.connections()).map((c) => c.status)).toEqual(['disconnected'])
+    })
+
+    it('shows Personal assistants as a catalogue from the first HTML: Connected only once the assistant has redeemed its code', async () => {
+      const p = await person('catalogue')
+      const settings = async () => (await hop(p.jar(), `${issuer}/settings/assistants`)).text()
+      const row = (html: string, key: string) => html.match(new RegExp(`<li[^>]*data-assistant-row="${key}"[^>]*>[\\s\\S]*?</li>`))?.[0] ?? ''
+      const answer0 = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { mcpUrl: string; connections: unknown[] }
+      expect(answer0).toEqual({ mcpUrl: mcp, connections: [] })
+
+      let html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)
+      expect(row(html, 'claude')).toMatch(/<button[^>]*data-assistant-connect/)
+      expect(row(html, 'claude')).not.toMatch(/disabled/)
+      expect(row(html, 'chatgpt')).toMatch(/data-assistant-state="unavailable"/)
+      expect(row(html, 'chatgpt')).toMatch(/<button[^>]*disabled[^>]*data-assistant-connect|<button[^>]*data-assistant-connect[^>]*disabled/)
+      expect(row(html, 'chatgpt')).toContain('can’t be connected to Orbit yet')
+      expect(html).toContain(`value="${mcp}"`) // the instructions carry this deployment's MCP address
+      expect(html).not.toContain('data-assistants-history')
+
+      const { code, verifier } = await approveOnce(p.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+      expect(row(await settings(), 'claude'), 'approved, not yet redeemed').toMatch(/data-assistant-state="not-connected"/)
+      await exchange(code!, verifier)
+      html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="connected"/)
+      expect(row(html, 'claude')).toMatch(/data-assistant-disconnect/)
+      // Dates in Orbit's English, the same on the server as in any browser (UTC): e.g. "Connected 10 Dec 2026".
+      const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      expect(row(html, 'claude')).toContain(`Connected ${today}`)
+      expect(row(html, 'chatgpt')).toMatch(/data-assistant-state="unavailable"/)
+
+      const [live] = await p.connections()
+      expect((await hop(p.jar(), `${issuer}/api/assistant-connections/${live!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+      html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)
+      expect(html).toMatch(/data-assistant-history-item="disconnected"/) // history, apart from the catalogue
+    })
+
+    it('records nothing when the person declines', async () => {
+      const before = (await list('ben')).length
+      const jar = as('ben')
+      const { uid } = await authorize(jar)
+      const { body } = await details(jar, uid)
+      const declined = await answer(jar, uid, 'deny', body.token)
+      expect((await backToAssistant(jar, declined.body.redirectTo)).searchParams.get('error')).toBe('access_denied')
+      expect((await list('ben')).length).toBe(before)
+    })
+
+    it('redeems a code once when many requests race on both instances; a reused code ends the connection', async () => {
+      const jar = as('ada')
+      const { uid, verifier } = await authorize(jar)
+      const { body } = await details(jar, uid)
+      const back = await backToAssistant(jar, (await answer(jar, uid, 'approve', body.token)).body.redirectTo)
+      const code = back.searchParams.get('code')!
+      secrets.push(code)
+      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => exchange(code, verifier, i % 2 ? a.base : b.base)))
+      expect(results.filter((r) => r.status === 200)).toHaveLength(1)
+      expect(results.filter((r) => r.status !== 200).every((r) => r.body.error === 'invalid_grant')).toBe(true)
+      const winner = results.find((r) => r.status === 200)!.body
+      expect((await initialize(winner.access_token)).status).toBe(401) // the reuse ended the connection
+      expect((await list('ada')).find((c) => c.endedBy === 'orbit')).toBeTruthy()
+    })
+
+    it('rotates refresh tokens; of many concurrent refreshes one wins, and the reuse ends the connection', async () => {
+      const { tokens } = await connect('ada')
+      const rotated = await refresh(tokens.refresh_token, a.base)
+      expect(rotated.status).toBe(200)
+      expect(rotated.body.refresh_token).not.toBe(tokens.refresh_token)
+      expect((await initialize(rotated.body.access_token)).status).toBe(200)
+      const racing = await Promise.all(Array.from({ length: 8 }, (_, i) => refresh(rotated.body.refresh_token, i % 2 ? a.base : b.base)))
+      expect(racing.filter((r) => r.status === 200)).toHaveLength(1)
+      expect((await initialize(rotated.body.access_token)).status).toBe(401)
+    })
+
+    it('refuses the very next request once the person disconnects in Personal settings', async () => {
+      const { tokens } = await connect('ada')
+      expect((await initialize(tokens.access_token)).status).toBe(200)
+      const connection = (await list('ada')).find((c) => c.status === 'connected')!
+      expect((await hop(as('ben'), `${issuer}/api/assistant-connections/${connection.id}/disconnect`, { method: 'POST' })).status).toBe(404) // not Ben's
+      const res = await hop(as('ada'), `${issuer}/api/assistant-connections/${connection.id}/disconnect`, { method: 'POST' })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ status: 'disconnected', endedBy: 'you' })
+      expect((await initialize(tokens.access_token)).status).toBe(401)
+      expect((await refresh(tokens.refresh_token)).body.error).toBe('invalid_grant')
+    })
+
+    it('ends the connection when the assistant revokes its token', async () => {
+      const { tokens } = await connect('ada')
+      const res = await fetch(`${issuer}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: tokens.access_token, client_id: CLAUDE }) })
+      expect(res.status).toBe(200)
+      expect((await initialize(tokens.access_token)).status).toBe(401)
+      expect((await list('ada'))[0]).toMatchObject({ status: 'disconnected', endedBy: 'assistant' })
+    })
+
+    it('refuses a connection whose consent has run out, and shows it as expired', async () => {
+      const { tokens } = await connect('ben')
+      await db.sql`UPDATE orbit.assistant_connections SET created_at = now() - interval '91 days', consent_expires_at = now() - interval '1 second' WHERE user_id = ${users.ben} AND ended_at IS NULL`
+      expect((await initialize(tokens.access_token)).status).toBe(401)
+      expect((await list('ben'))[0]).toMatchObject({ status: 'expired' })
+    })
+
+    it('shows the Assistants catalogue, with the history, in the very first HTML of Personal settings → Assistants (nothing to appear or vanish on hydration)', async () => {
+      for (const target of ['a', 'b'] as const) {
+        const res = await hop(as('ben'), `${on(target)}/settings/assistants?back=%2Fw%2Fsomewhere`)
+        expect(res.status).toBe(200)
+        const html = await res.text()
+        expect(html).toMatch(/<section[^>]*data-assistants[\s=>]/)
+        expect(html).toMatch(/<h1[^>]*>Assistants<\/h1>/)
+        // The personal area's navigation offers Assistants (current) and Profile, each keeping the way back.
+        expect(html).toMatch(/<a[^>]*href="\/settings\/assistants\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/settings\/assistants\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"/)
+        expect(html).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
+        // And Profile, there, has no catalogue of its own.
+        expect(await (await hop(as('ben'), `${on(target)}/settings`)).text()).not.toContain('data-assistants')
+        expect(html).toMatch(/data-assistant-row="claude" data-assistant-state="not-connected"/) // Ben's only connection has expired
+        expect(html).toMatch(/data-assistant-row="chatgpt" data-assistant-state="unavailable"/)
+        expect(html).toMatch(/data-assistant-history-item="expired"/)
+        expect(html).not.toContain('Loading your assistants')
+      }
+    })
+
+    it('caps request bodies before any library reads them', async () => {
+      const big = 'x'.repeat(70 * 1024)
+      for (const p of [a, b]) {
+        expect((await fetch(`${p.base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `grant_type=x&pad=${big}` })).status).toBe(413)
+        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: big } })).status).toBe(413)
+      }
+    })
+
+    it('keeps no recoverable bearer credential in the database', async () => {
+      const stored = JSON.stringify(await db.sql`SELECT * FROM orbit.oauth_records`) + JSON.stringify(await db.sql`SELECT * FROM orbit.assistant_connections`)
+      const credentials = secrets.filter((s) => s.length > 16)
+      expect(credentials.length).toBeGreaterThan(10)
+      for (const value of credentials) expect(stored).not.toContain(value)
+    })
+
+    if (runtime === 'node') {
+      it('never lets one deployment\'s credentials work against another sharing the database', async () => {
+        const otherPort = await freePort()
+        const other = await startOrbit('node', await deploymentEnv(db.url, `http://127.0.0.1:${otherPort}`), otherPort)
+        extra.push(other)
+        const otherMcp = `http://127.0.0.1:${otherPort}/mcp`
+        const { tokens } = await connect('ada')
+        const jar = as('ben')
+        const { uid, verifier } = await authorize(jar)
+        const { body } = await details(jar, uid)
+        const code = (await backToAssistant(jar, (await answer(jar, uid, 'approve', body.token)).body.redirectTo)).searchParams.get('code')!
+        secrets.push(code)
+        expect((await initialize(tokens.access_token, other.base)).status).toBe(401)
+        expect((await exchange(code, verifier, other.base, otherMcp)).body.error).toBe('invalid_grant')
+        expect((await refresh(tokens.refresh_token, other.base, otherMcp)).body.error).toBe('invalid_grant')
+        expect((await list('ada', other.base)).filter((c) => c.status === 'connected')).toEqual([])
+        expect((await initialize(tokens.access_token)).status).toBe(200) // and here it still works
+      })
+
+      it('leaves ordinary Orbit untouched, and answers 404 on every assistant path while off or misconfigured', async () => {
+        const { NUXT_ASSISTANT_CONNECTIONS: _, ...offEnv } = env
+        const [off, broken] = await Promise.all([startOrbit('node', offEnv), startOrbit('node', { ...env, NUXT_ASSISTANT_JWKS: '' })])
+        extra.push(off, broken)
+        const ordinary = ['/', '/sign-in', '/settings', '/welcome', '/new', '/api/me', '/api/workspaces', '/api/invitations', '/favicon.svg', '/w/00000000-0000-4000-8000-000000000000']
+        for (const path of ordinary) {
+          const onStatus = (await hop(as('ada'), a.base + path)).status
+          const offStatus = (await hop(as('ada'), off.base + path)).status
+          expect(onStatus, path).toBe(offStatus)
+        }
+        const assistant = ['/mcp', '/oauth/authorize', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/openid-configuration', '/.well-known/oauth-protected-resource/mcp', '/connect/abc', '/connect/abc/details', '/api/assistant-connections']
+        for (const p of [off, broken]) {
+          for (const path of assistant) expect((await hop(as('ada'), p.base + path, path === '/mcp' ? { method: 'POST' } : {})).status, `${path}`).toBe(404)
+        }
+        // Personal settings while off: Assistants isn't offered at all (in the first HTML, so nothing to
+        // remove after hydration), and its address is not found.
+        for (const p of [off, broken]) {
+          const res = await hop(as('ada'), `${p.base}/settings`)
+          expect(res.status).toBe(200)
+          const html = await res.text()
+          expect(html).not.toContain('data-assistants')
+          expect(html).toContain('data-nav-place="profile"')
+          expect(html).not.toContain('data-nav-place="assistants"')
+          expect((await hop(as('ada'), `${p.base}/settings/assistants`)).status).toBe(404)
+        }
+        // While on, a list that fails to load keeps the section and says so; it never hides it.
+        await db.sql`REVOKE SELECT ON orbit.assistant_connections FROM orbit_app`
+        try {
+          const html = await (await hop(as('ada'), `${a.base}/settings/assistants`)).text()
+          expect(html).toContain('data-nav-place="assistants"') // still offered: only "not available" removes it
+          expect(html).toMatch(/<section[^>]*data-assistants[\s=>]/)
+          expect(html).toContain('data-assistants-error')
+        } finally {
+          await db.sql`GRANT SELECT ON orbit.assistant_connections TO orbit_app`
+        }
+        expect(off.logs.join('')).not.toMatch(/\[assistant\]/)
+        expect(broken.logs.join('')).toMatch(/\[assistant\] assistant connections disabled: no signing keys configured/)
+      })
+    }
+  })
+}

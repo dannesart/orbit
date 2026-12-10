@@ -8,11 +8,12 @@ const ids = useId()
 const name = computed(() => account.value?.name ?? account.value?.email ?? '')
 
 // Personal settings belongs to the account, not to the workspace it's opened from; it only
-// remembers that place as the way back (validated there by safeDestination).
+// remembers that place as the way back (validated there by safeDestination). From inside the
+// personal area it keeps the way back it already has (personalNav.ts: personalSettingsLink).
 function openPersonalSettings() {
   open.value = false
-  if (route.path === '/settings') return
-  navigateTo({ path: '/settings', query: { back: route.fullPath } })
+  const to = personalSettingsLink(route)
+  if (to) navigateTo(to)
 }
 
 // Closed first: if the page asks (unsaved work) and the answer is to stay, the menu isn't left open.
