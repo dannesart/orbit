@@ -9,6 +9,6 @@ export default defineConfig({
     // in parallel that setup can exceed the 10 s default on slower machines.
     hookTimeout: 60_000,
     // Real concurrent PostgreSQL sessions: opt-in, `npm run test:concurrency`.
-    exclude: [...configDefaults.exclude, 'test/concurrency/**'],
+    exclude: [...configDefaults.exclude, 'test/concurrency/**', 'test/spike/**'], // spike: npm run test:spike
   },
 })
