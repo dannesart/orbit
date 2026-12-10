@@ -380,6 +380,12 @@ describe('returning after sign-in', () => {
     // The way back survives moving between the personal area's places.
     const kept = await (await loner.request('/settings?back=%2Fw%2Fsomewhere', html)).text()
     expect(kept).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
+    // A way back that leads into the personal area itself (one nested in another) is followed out to
+    // where Personal settings was first opened from: the back link and the places never nest it.
+    const nested = await (await loner.request(`/settings?back=${encodeURIComponent('/settings/assistants?back=/w/somewhere')}`, html)).text()
+    expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-settings-back/)
+    expect(nested).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
+    expect(nested).not.toMatch(/href="[^"]*back=(?:%2F|\/)settings/i) // no link leads back into the personal area
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
 
     const newcomer = await signIn('settings-first@example.com')

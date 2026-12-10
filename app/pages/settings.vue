@@ -18,7 +18,7 @@ import { statusOf } from '~/definitions/library'
 
 const route = useRoute()
 const { error } = await useAssistantConnections()
-const back = computed(() => (typeof route.query.back === 'string' ? route.query.back : undefined))
+const back = computed(() => personalReturn(route.query.back) ?? undefined) // never one nested in another
 const places = computed(() => personalPlaces({ back: back.value, assistants: statusOf(error.value) !== 404 }).map((p) => ({
   ...p,
   icon: p.key,

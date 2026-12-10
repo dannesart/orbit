@@ -1,7 +1,7 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections } from '../app/utils/assistantConnections'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -95,11 +95,11 @@ describe('how a connection is described', () => {
     const byOrbit = { ...byYou, endedBy: 'orbit' as const }
     const expired = { ...base, status: 'expired' as const, endedAt: '2027-03-10T10:00:00Z' }
     expect([connected, byYou, expired].map(connectionStatus)).toEqual(['Connected', 'Disconnected', 'Expired'])
-    expect(connectionHistory(connected, 'en-GB')).toBe('Connected 10 Dec 2026')
-    expect(connectionHistory(byYou, 'en-GB')).toBe('Connected 10 Dec 2026 · Disconnected 12 Dec 2026')
-    expect(connectionHistory(byAssistant, 'en-GB')).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
-    expect(connectionHistory(byOrbit, 'en-GB')).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
-    expect(connectionHistory(expired, 'en-GB')).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
+    expect(connectionHistory(connected)).toBe('Connected 10 Dec 2026')
+    expect(connectionHistory(byYou)).toBe('Connected 10 Dec 2026 · Disconnected 12 Dec 2026')
+    expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
+    expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
+    expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
     expect(connectionAccess(connected)).toMatch(/can’t see or change anything in your workspaces/)
     expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
     for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
@@ -134,5 +134,23 @@ describe('Personal assistants catalogue', () => {
     const rows = catalogueRows([other])
     expect(rows.map((r) => r.key)).toEqual(['claude', 'chatgpt', 'example.ai'])
     expect(rows[2]!.connection?.id).toBe('x')
+  })
+})
+
+describe('connection dates', () => {
+  // Regression: dates were formatted in the runtime's own locale and time zone, so the server-rendered
+  // Assistants page and the browser hydrating it could disagree (the date changing after load).
+  it('reads the same wherever it is formatted: Orbit\'s English, in UTC', () => {
+    const zone = process.env.TZ
+    try {
+      for (const tz of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles', 'Europe/Stockholm']) {
+        process.env.TZ = tz
+        expect(connectionDate('2026-12-10T23:30:00Z'), tz).toBe('10 Dec 2026')
+        expect(connectionDate('2027-03-10T00:15:00Z'), tz).toBe('10 Mar 2027')
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
   })
 })

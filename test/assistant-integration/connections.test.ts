@@ -331,6 +331,9 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       html = await settings()
       expect(row(html, 'claude')).toMatch(/data-assistant-state="connected"/)
       expect(row(html, 'claude')).toMatch(/data-assistant-disconnect/)
+      // Dates in Orbit's English, the same on the server as in any browser (UTC): e.g. "Connected 10 Dec 2026".
+      const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      expect(row(html, 'claude')).toContain(`Connected ${today}`)
       expect(row(html, 'chatgpt')).toMatch(/data-assistant-state="unavailable"/)
 
       const [live] = await p.connections()

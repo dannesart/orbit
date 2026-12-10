@@ -1,12 +1,15 @@
-// Connected assistants (Personal settings): how a connection is described to the person. Plain words
+// Personal assistants (Personal settings → Assistants): how a connection is described to the person. Plain words
 // only: no protocol terms, ids or scopes.
 import type { AssistantConnectionView } from '~~/server/assistant/connections'
 
 export type AssistantConnection = AssistantConnectionView
 
-/** A date as the person reads dates (e.g. "10 Dec 2026", by their locale). */
-export const connectionDate = (iso: string, locale?: string) =>
-  new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+/**
+ * A date in Orbit's English, the same wherever it's formatted (e.g. "10 Dec 2026"): a fixed locale
+ * and time zone (UTC), so the server-rendered page and the browser that hydrates it always agree.
+ */
+const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+export const connectionDate = (iso: string) => DATE.format(new Date(iso))
 
 /** The short status shown next to the assistant's name. */
 export function connectionStatus(c: AssistantConnection): string {
@@ -16,10 +19,10 @@ export function connectionStatus(c: AssistantConnection): string {
 }
 
 /** When it was connected and, if it has ended, when and how. */
-export function connectionHistory(c: AssistantConnection, locale?: string): string {
-  const connected = `Connected ${connectionDate(c.connectedAt, locale)}`
+export function connectionHistory(c: AssistantConnection): string {
+  const connected = `Connected ${connectionDate(c.connectedAt)}`
   if (c.status === 'connected' || !c.endedAt) return connected
-  const ended = connectionDate(c.endedAt, locale)
+  const ended = connectionDate(c.endedAt)
   if (c.status === 'expired') return `${connected} · Ended ${ended}, after 90 days`
   if (c.endedBy === 'assistant') return `${connected} · Disconnected by ${c.name} ${ended}`
   if (c.endedBy === 'orbit') return `${connected} · Disconnected by Orbit ${ended} to keep your account safe`
