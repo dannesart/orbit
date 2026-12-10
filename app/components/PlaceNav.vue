@@ -1,0 +1,96 @@
+<!--
+  Orbit's place navigation (concept E3, "The Workspace Frame"): a few places in a small floating glass
+  object, with a pink moon that glides to where you are. Used by the workspace (WorkspaceNav) and by
+  the personal area (PersonalNav): one navigation, in two contexts.
+
+    rail  From lg up: a slim icon-only rail in Orbit’s frame, directly beneath the logo; each
+          place’s name is its accessible name and a tooltip on hover and keyboard focus. It lives
+          in its area's layout, so it stays mounted between pages and the moon glides rather than
+          jumps. Pages are kept clear of it by .workspace-stage.
+    pill  Below lg: the same places, labelled (touch has no hover), in a bottom pill, above the
+          safe area. .workspace-stage reserves its height so it never covers the end of a page;
+          it steps aside while you type, so it can't cover a focused field or the keyboard's edge.
+
+  Only one of the two is ever displayed, so only one navigation landmark exists at a time.
+  With reduced motion, neither the entrance nor the moon moves.
+-->
+<script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
+import type { NavIconName } from './WorkspaceNavIcon.vue'
+
+export interface NavPlace {
+  key: string
+  label: string
+  to: RouteLocationRaw
+  icon: NavIconName
+}
+
+const props = defineProps<{ variant: 'rail' | 'pill'; label: string; places: NavPlace[]; current: string }>()
+const index = computed(() => props.places.findIndex((p) => p.key === props.current))
+</script>
+
+<template>
+  <!-- Rail: a lane over the whole stage, laid out by the same frame as the header. -->
+  <div v-if="variant === 'rail'" class="pointer-events-none absolute inset-0 z-10 hidden lg:block">
+    <div class="orbit-frame h-full pt-14">
+      <nav :aria-label="label" class="pointer-events-auto sticky top-6 w-fit animate-rail-in">
+        <!--
+          Icon only: each place's name is its link's accessible name (visually hidden), and shows as a
+          tooltip to the right on hover and keyboard focus. The pill below keeps visible labels, since
+          touch has no hover.
+        -->
+        <ul class="relative flex flex-col gap-3 rounded-[1.75rem] surface-glass p-3">
+          <li
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-3 top-3 size-12 rounded-2xl bg-accent-600 shadow-md shadow-accent-600/30 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
+            :style="{ transform: `translateY(calc(${index} * (100% + 0.75rem)))` }"
+          />
+          <li v-for="p in places" :key="p.key" class="relative">
+            <NuxtLink
+              :to="p.to"
+              :aria-current="p.key === current ? 'page' : undefined"
+              class="group grid size-12 place-items-center rounded-2xl transition-colors duration-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2"
+              :class="p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.05] hover:text-slate-800 hover:duration-150'"
+              :data-nav-place="p.key"
+            >
+              <WorkspaceNavIcon :name="p.icon" class="size-[22px]" />
+              <span class="sr-only">{{ p.label }}</span>
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute top-1/2 left-full z-20 ml-3 -translate-x-1 -translate-y-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-float transition duration-150 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
+                data-nav-tooltip
+              >{{ p.label }}</span>
+            </NuxtLink>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Pill: phones and narrow windows. -->
+  <nav
+    v-else
+    :aria-label="label"
+    class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in justify-center px-4 lg:hidden"
+  >
+    <ul class="relative grid rounded-full surface-glass p-1" :style="{ gridTemplateColumns: `repeat(${places.length}, minmax(0, 1fr))` }">
+      <li
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-1 left-1 rounded-full bg-accent-600 shadow-md shadow-accent-600/30 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
+        :style="{ width: `calc((100% - 0.5rem) / ${places.length})`, transform: `translateX(${index * 100}%)` }"
+      >
+      </li>
+      <li v-for="p in places" :key="p.key" class="relative">
+        <NuxtLink
+          :to="p.to"
+          :aria-current="p.key === current ? 'page' : undefined"
+          class="flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 rounded-full px-1.5 py-2 text-xs font-medium transition-colors duration-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2"
+          :class="p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800'"
+        >
+          <WorkspaceNavIcon :name="p.icon" class="size-[18px]" />
+          {{ p.label }}
+        </NuxtLink>
+      </li>
+    </ul>
+  </nav>
+</template>

@@ -1,6 +1,7 @@
 <!--
-  Personal settings → Personal assistants: the assistants this person can connect to their own Orbit
-  account (in this deployment), always listed, each in a compact row:
+  Personal settings → Assistants (pages/settings/assistants.vue, whose heading labels it): the
+  assistants this person can connect to their own Orbit account (in this deployment), always listed,
+  each in a compact row:
     available, not connected   Connect (how to connect it from the assistant) and an information toggle
     connected                  Connected, Disconnect (one confirmation) and an information toggle
     not available yet          a disabled Connect and an information toggle saying so
@@ -9,22 +10,20 @@
   (disconnected, expired) are history, listed apart below the catalogue.
 
   The section exists only when assistant connections are available in this deployment (the list
-  answers 404 otherwise). That's decided by the server before the page is first shown: the list is read
-  during server rendering and carried into hydration, so the section never appears and then vanishes.
+  answers 404 otherwise; the page isn't offered then). That's decided by the server before the page is
+  first shown: the list is read during server rendering (useAssistantConnections, shared with the
+  personal area's frame) and carried into hydration, so nothing appears and then vanishes.
   Any other failure keeps the section and says the assistants couldn't be loaded, with a retry: it
   never shows "not connected" for something it couldn't read.
 -->
 <script setup lang="ts">
 import { statusOf } from '~/definitions/library'
 import {
-  type AssistantConnection, type AssistantConnections, type CatalogueRow,
+  type AssistantConnection, type CatalogueRow,
   catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections,
 } from '~/utils/assistantConnections'
 
-const { data, error, pending, refresh } = await useFetch<AssistantConnections>('/api/assistant-connections', {
-  key: 'assistant-connections',
-  transform: (answer) => ({ ...answer, connections: sortConnections(answer.connections) }),
-})
+const { data, error, pending, refresh } = await useAssistantConnections()
 const available = computed(() => statusOf(error.value) !== 404) // not available in this deployment: no section at all
 const loadError = computed(() => !!error.value && statusOf(error.value) !== 404)
 const rows = computed(() => catalogueRows(data.value?.connections ?? []))
@@ -79,20 +78,15 @@ async function disconnect() {
 
 <template>
   <section v-if="available" class="animate-rise card mt-6 p-6 sm:p-8" aria-labelledby="assistants" data-assistants>
-    <h2 id="assistants" class="text-lg font-semibold tracking-tight text-slate-900">Personal assistants</h2>
-    <p class="mt-1 text-sm text-pretty text-slate-500">
-      Assistants you can connect to your Orbit account. They can’t see or change anything in your workspaces.
-    </p>
-
-    <p v-if="pending && !data" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
+    <p v-if="pending && !data" class="flex items-center gap-2 text-sm text-slate-500" role="status">
       <Spinner /> Loading your assistants…
     </p>
-    <div v-else-if="loadError || !data" class="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-slate-200/70" role="alert" data-assistants-error>
+    <div v-else-if="loadError || !data" class="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-slate-200/70" role="alert" data-assistants-error>
       Your assistants couldn’t be loaded.
       <button type="button" class="link ml-1" @click="load">Try again</button>
     </div>
     <template v-else>
-      <ul class="mt-4 divide-y divide-slate-200/70" data-assistant-catalogue>
+      <ul class="-my-3 divide-y divide-slate-200/70" data-assistant-catalogue>
         <li v-for="row in rows" :key="row.key" class="py-3" :data-assistant-row="row.key" :data-assistant-state="stateOf(row)">
           <div class="flex items-center gap-3">
             <AssistantLogo :assistant="row.key" :name="row.name" />
@@ -101,7 +95,7 @@ async function disconnect() {
                 <span class="font-medium" :class="row.available || row.connection ? 'text-slate-900' : 'text-slate-500'">{{ row.name }}</span>
                 <span v-if="row.connection" class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200" data-assistant-status>Connected</span>
               </p>
-              <p class="truncate text-xs text-slate-500">{{ subline(row) }}</p>
+              <p class="text-xs text-slate-500 [overflow-wrap:anywhere] sm:truncate">{{ subline(row) }}</p>
             </div>
             <button
               type="button"

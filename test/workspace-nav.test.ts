@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { personalPlaceOf, personalPlaces } from '../app/utils/personalNav'
 import { placeOf, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
@@ -46,5 +47,29 @@ describe('placeOf', () => {
   it('treats anything else in the workspace as Home', () => {
     expect(placeOf('/w/abc/peoples', 'abc')).toBe('home')
     expect(placeOf('/w/abc?welcome=1', 'abc')).toBe('home')
+  })
+})
+
+describe('personalPlaces', () => {
+  it('lists Profile, then Assistants only where assistant connections are available; never Preferences yet', () => {
+    expect(personalPlaces({ assistants: true })).toEqual([
+      { key: 'profile', label: 'Profile', to: { path: '/settings', query: {} } },
+      { key: 'assistants', label: 'Assistants', to: { path: '/settings/assistants', query: {} } },
+    ])
+    expect(personalPlaces({ assistants: false }).map((p) => p.key)).toEqual(['profile'])
+  })
+
+  it('keeps the way back on every place, so moving between them never loses it', () => {
+    for (const p of personalPlaces({ back: '/w/abc/people', assistants: true })) expect(p.to).toMatchObject({ query: { back: '/w/abc/people' } })
+  })
+})
+
+describe('personalPlaceOf', () => {
+  it('knows Assistants, and treats anything else in the personal area as Profile', () => {
+    expect(personalPlaceOf('/settings/assistants')).toBe('assistants')
+    expect(personalPlaceOf('/settings/assistants/?back=%2F')).toBe('assistants')
+    expect(personalPlaceOf('/settings')).toBe('profile')
+    expect(personalPlaceOf('/settings?back=%2Fw%2Fx')).toBe('profile')
+    expect(personalPlaceOf('/settings/preferences')).toBe('profile')
   })
 })

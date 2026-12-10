@@ -1,0 +1,24 @@
+<!--
+  Personal settings → Assistants (/settings/assistants): the Personal assistants catalogue
+  (PersonalAssistants.vue), with room for its rows. Only where assistant connections are available
+  in this deployment: otherwise it isn't offered in the navigation, and this address is not found.
+-->
+<script setup lang="ts">
+import { statusOf } from '~/definitions/library'
+
+useHead({ title: 'Assistants · Personal settings · Orbit' })
+
+const { error } = await useAssistantConnections()
+if (statusOf(error.value) === 404) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+</script>
+
+<template>
+  <main class="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
+    <SettingsBackLink />
+    <h1 id="assistants" class="page-title mt-3">Assistants</h1>
+    <p class="mt-1 text-sm text-pretty text-slate-500">
+      Assistants you can connect to your Orbit account. They can’t see or change anything in your workspaces.
+    </p>
+    <PersonalAssistants />
+  </main>
+</template>

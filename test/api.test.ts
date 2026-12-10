@@ -369,8 +369,17 @@ describe('returning after sign-in', () => {
     expect(text).toMatch(/data-profile-email[^>]*>no-workspace@example\.com</) // shown, never an input
     expect(text).not.toMatch(/<input[^>]*type="email"/)
     expect(text).not.toContain('aria-label="Workspace"') // no workspace navigation on an account page
-    // Assistant connections are off here: no Connected assistants in the first HTML, so none to flash away.
+    // The personal area: Orbit's place navigation, without a workspace; Profile is where you are.
+    expect(text).toMatch(/<nav[^>]*aria-label="Personal settings"/)
+    expect(text).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav-place="profile"/)
+    // Assistant connections are off here: no Assistants anywhere in the first HTML, so none to flash
+    // away, and its address is not found.
     expect(text).not.toContain('data-assistants')
+    expect(text).not.toContain('data-nav-place="assistants"')
+    expect((await loner.request('/settings/assistants', html)).status).toBe(404)
+    // The way back survives moving between the personal area's places.
+    const kept = await (await loner.request('/settings?back=%2Fw%2Fsomewhere', html)).text()
+    expect(kept).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
 
     const newcomer = await signIn('settings-first@example.com')
