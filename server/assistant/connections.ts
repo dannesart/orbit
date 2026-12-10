@@ -1,0 +1,132 @@
+// Assistant connections (#49, #50): Orbit's authoritative record of which assistants a person has
+// connected to their own account (orbit.assistant_connections, migration 013).
+//
+// - A person owns their connections; nobody else sees or ends them.
+// - A connection grants nothing in any workspace.
+// - Every assistant request is checked here (activeConnection): an ended or expired connection is
+//   refused immediately, whatever state the protocol's records are in.
+// - Connections are per deployment (issuer): a deploy preview's never answer for production's.
+import type { Queryable } from '../utils/db'
+import { LIFETIMES, identityForHost } from './config'
+
+export type EndedReason = 'disconnected' | 'replaced' | 'assistant' | 'reuse'
+
+export interface AssistantConnectionView {
+  id: string
+  /** Orbit's name for the assistant, or its web address. */
+  name: string
+  /** The verified web address it connects from. */
+  website: string
+  status: 'connected' | 'disconnected' | 'expired'
+  connectedAt: string
+  /** When it was disconnected, or when its consent ran out. */
+  endedAt: string | null
+  /** Who ended it, for a disconnected connection. */
+  endedBy: 'you' | 'assistant' | 'orbit' | null
+}
+
+interface Row {
+  id: string
+  client_host: string
+  created_at: Date
+  consent_expires_at: Date
+  ended_at: Date | null
+  ended_reason: EndedReason | null
+}
+
+const ENDED_BY: Record<EndedReason, AssistantConnectionView['endedBy']> = { disconnected: 'you', replaced: 'you', assistant: 'assistant', reuse: 'orbit' }
+
+export function toView(row: Row, now = new Date()): AssistantConnectionView {
+  const { name, host } = identityForHost(row.client_host)
+  const expired = !row.ended_at && row.consent_expires_at <= now
+  return {
+    id: row.id,
+    name,
+    website: host,
+    status: row.ended_at ? 'disconnected' : expired ? 'expired' : 'connected',
+    connectedAt: row.created_at.toISOString(),
+    endedAt: row.ended_at?.toISOString() ?? (expired ? row.consent_expires_at.toISOString() : null),
+    endedBy: row.ended_reason ? ENDED_BY[row.ended_reason] : null,
+  }
+}
+
+/** How many ended connections a person's list keeps showing. */
+const ENDED_SHOWN = 10
+
+/** A person's connections in this deployment: connected ones first (newest first), then recently ended ones. */
+export async function listConnections(db: Queryable, userId: string, issuer: string): Promise<AssistantConnectionView[]> {
+  const live = await db<Row[]>`
+    SELECT id, client_host, created_at, consent_expires_at, ended_at, ended_reason FROM orbit.assistant_connections
+     WHERE user_id = ${userId} AND issuer = ${issuer} AND ended_at IS NULL AND consent_expires_at > now()
+     ORDER BY created_at DESC`
+  const ended = await db<Row[]>`
+    SELECT id, client_host, created_at, consent_expires_at, ended_at, ended_reason FROM orbit.assistant_connections
+     WHERE user_id = ${userId} AND issuer = ${issuer} AND (ended_at IS NOT NULL OR consent_expires_at <= now())
+     ORDER BY coalesce(ended_at, consent_expires_at) DESC
+     LIMIT ${ENDED_SHOWN}`
+  return [...live, ...ended].map((r) => toView(r))
+}
+
+/**
+ * Records a new connection when a person consents. Connecting the same assistant again replaces the
+ * live one (one live connection per person, assistant and deployment); the replaced one's protocol
+ * records are deleted with it. Runs in the caller's transaction.
+ */
+export async function createConnection(tx: Queryable, input: { userId: string; issuer: string; clientId: string; clientHost: string; grantId: string; scope: string }) {
+  const replaced = await tx<{ grant_id: string }[]>`
+    UPDATE orbit.assistant_connections SET ended_at = now(), ended_reason = 'replaced'
+     WHERE user_id = ${input.userId} AND issuer = ${input.issuer} AND client_id = ${input.clientId} AND ended_at IS NULL
+     RETURNING grant_id`
+  for (const { grant_id } of replaced) await deleteProtocolRecords(tx, input.issuer, grant_id)
+  const [row] = await tx<{ id: string }[]>`
+    INSERT INTO orbit.assistant_connections (user_id, issuer, client_id, client_host, grant_id, scope, consent_expires_at)
+    VALUES (${input.userId}, ${input.issuer}, ${input.clientId}, ${input.clientHost}, ${input.grantId}, ${input.scope},
+            now() + make_interval(secs => ${LIFETIMES.consent}))
+    RETURNING id`
+  return row!.id
+}
+
+const deleteProtocolRecords = (db: Queryable, issuer: string, grantId: string) =>
+  db`DELETE FROM orbit.oauth_records WHERE issuer = ${issuer} AND grant_id = ${grantId}`
+
+/**
+ * The person disconnects one of their own connections. The connection ends first (from then on every
+ * request with it is refused), then its protocol records are deleted. Returns the ended connection,
+ * or null if it isn't theirs or doesn't exist; disconnecting an ended one changes nothing.
+ */
+export async function disconnect(db: Queryable, userId: string, issuer: string, connectionId: string): Promise<AssistantConnectionView | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(connectionId)) return null
+  const [ended] = await db<(Row & { grant_id: string })[]>`
+    UPDATE orbit.assistant_connections SET ended_at = now(), ended_reason = 'disconnected'
+     WHERE id = ${connectionId} AND user_id = ${userId} AND issuer = ${issuer} AND ended_at IS NULL
+     RETURNING id, client_host, created_at, consent_expires_at, ended_at, ended_reason, grant_id`
+  if (ended) {
+    await deleteProtocolRecords(db, issuer, ended.grant_id)
+    return toView(ended)
+  }
+  const [existing] = await db<Row[]>`
+    SELECT id, client_host, created_at, consent_expires_at, ended_at, ended_reason FROM orbit.assistant_connections
+     WHERE id = ${connectionId} AND user_id = ${userId} AND issuer = ${issuer}`
+  return existing ? toView(existing) : null
+}
+
+/** Ends the connection behind a grant (the assistant revoked it, or a credential was reused). */
+export async function endConnectionByGrant(db: Queryable, issuer: string, grantId: string, reason: 'assistant' | 'reuse') {
+  await db`
+    UPDATE orbit.assistant_connections SET ended_at = now(), ended_reason = ${reason}
+     WHERE issuer = ${issuer} AND grant_id = ${grantId} AND ended_at IS NULL`
+}
+
+/**
+ * The live connection behind an assistant's request, or null: it must belong to this deployment, to
+ * the token's account, not have ended, and still be within its consent. Records when it was last
+ * used (at most once a minute).
+ */
+export async function activeConnection(db: Queryable, issuer: string, grantId: string, userId: string): Promise<{ id: string } | null> {
+  const [row] = await db<{ id: string }[]>`
+    UPDATE orbit.assistant_connections
+       SET last_used_at = CASE WHEN last_used_at IS NULL OR last_used_at < now() - interval '1 minute' THEN now() ELSE last_used_at END
+     WHERE issuer = ${issuer} AND grant_id = ${grantId} AND user_id = ${userId} AND ended_at IS NULL AND consent_expires_at > now()
+     RETURNING id`
+  return row ?? null
+}
