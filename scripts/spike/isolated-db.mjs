@@ -58,16 +58,33 @@ export async function freshKeys() {
   return { ORBIT_SPIKE_JWKS: JSON.stringify({ keys: [jwk] }), ORBIT_SPIKE_COOKIE_KEYS: randomBytes(32).toString('base64url') }
 }
 
+/** A one-run access code for the experimental login shortcut (192 bits), shown only to the operator. */
+export const shortcutCode = () => randomBytes(24).toString('base64url')
+
+/**
+ * The spike's own settings. Orbit's settings (NUXT_DATABASE_URL, NUXT_SUPABASE_*) are deliberately
+ * absent: a spike process serves only the spike's routes, and refuses to run if it can see them.
+ */
 export async function spikeEnv({ databaseUrl, issuer, extra = {} }) {
   return {
     ORBIT_ASSISTANT_SPIKE: 'on',
     ORBIT_SPIKE_DATABASE_URL: databaseUrl,
     ORBIT_SPIKE_ISSUER: issuer,
     ...(await freshKeys()),
-    // Orbit's own database is the same disposable one, so nothing at all reaches the shared database.
-    NUXT_DATABASE_URL: databaseUrl,
-    NUXT_SUPABASE_URL: 'http://127.0.0.1:9',
-    NUXT_SUPABASE_KEY: 'unused',
     ...extra,
   }
+}
+
+/** The only variables a spike process inherits from whoever starts it: what Node needs to run. */
+const INHERITED = ['PATH', 'SystemRoot', 'TEMP', 'TMP']
+
+/**
+ * The whole environment of a spike process: nothing inherited beyond INHERITED (no tokens, credential
+ * helpers or Orbit settings from the operator's shell), plus `vars`, and always bound to loopback.
+ */
+export function isolatedProcessEnv(vars) {
+  /** @type {Record<string, string>} */
+  const env = {}
+  for (const name of INHERITED) if (process.env[name] !== undefined) env[name] = /** @type {string} */ (process.env[name])
+  return { ...env, ...vars, NITRO_HOST: '127.0.0.1', HOST: '127.0.0.1' }
 }

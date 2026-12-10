@@ -101,7 +101,7 @@ export function createSpikeProvider({ db, settings }: On) {
       ctx.body = `<!doctype html><meta charset="utf-8"><title>Orbit (experimental)</title><h1>Authorization failed</h1><p>${esc(out.error)}: ${esc(out.error_description ?? '')}</p>`
     },
   })
-  provider.proxy = true // behind a tunnel or Netlify: the public scheme comes from X-Forwarded-Proto
+  provider.proxy = true // behind Netlify's edge: the public scheme comes from X-Forwarded-Proto
   // Diagnostics: the error's class, message and the library's error_detail only (no request data, tokens or codes).
   const describe = (e: { name?: string; message?: string; error_detail?: string; stack?: string }) =>
     `${e?.name ?? 'Error'}: ${e?.message ?? ''}${e?.error_detail ? ` (${e.error_detail})` : ''}`

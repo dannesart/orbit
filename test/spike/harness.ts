@@ -3,6 +3,7 @@
 // OAuth helpers. Requires both builds first (npm run test:spike says how).
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
+import { isolatedProcessEnv } from '../../scripts/spike/isolated-db.mjs'
 
 export type Runtime = 'node' | 'netlify'
 
@@ -21,7 +22,8 @@ export interface OrbitProcess { base: string; logs: string[]; stop: () => Promis
 export async function startOrbit(runtime: Runtime, env: Record<string, string>, port?: number): Promise<OrbitProcess> {
   const p = port ?? await freePort()
   const args = runtime === 'node' ? ['.output/server/index.mjs'] : ['scripts/spike/netlify-handler-host.mjs', String(p)]
-  const child = spawn(process.execPath, args, { env: { ...process.env, ...env, PORT: String(p) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  // The same minimal, loopback-bound environment the launcher gives: nothing else inherited from this shell.
+  const child = spawn(process.execPath, args, { env: isolatedProcessEnv({ ...env, PORT: String(p) }), stdio: ['ignore', 'pipe', 'pipe'] })
   const logs: string[] = []
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Orbit (${runtime}) did not start:\n${logs.join('')}`)), 45_000)

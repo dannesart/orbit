@@ -5,6 +5,9 @@
 // exactly as Orbit resolves sessions. EXPERIMENTAL SHORTCUT: with ORBIT_SPIKE_LOGIN_SHORTCUT=on and no
 // session, a seeded test account may be chosen instead of Orbit's email sign-in (which would need
 // the shared Supabase project). A shortcut is never evidence that the production sign-in journey works.
+// The shortcut is not open to whoever can reach the page: it needs the run's access code
+// (ORBIT_SPIKE_LOGIN_SHORTCUT_CODE, at least 128 bits, given only to the operator), compared in
+// constant time, and it locks for the life of the process after SHORTCUT_MAX_FAILURES wrong codes.
 import type { H3Event } from 'h3'
 import { createSession, resolveSession } from '../utils/accounts'
 import type { SpikeState } from './isolation'
@@ -13,6 +16,9 @@ import { SPIKE_SCOPE } from './provider'
 type On = Extract<SpikeState, { ok: true }>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyProvider = any
+
+export const SHORTCUT_MAX_FAILURES = 5
+let shortcutFailures = 0
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const host = (url: unknown) => { try { return new URL(String(url)).host } catch { return String(url ?? '') } }
@@ -54,8 +60,13 @@ export async function handleSpikePage(event: H3Event, state: On, provider: AnyPr
     const account = await currentAccount(event, state)
 
     if (action === 'shortcut' && method === 'POST') {
-      if (!state.settings.loginShortcut || account) return sendHtml(event, page('Not available', '<h1>Not available</h1>'), 403)
-      const body = await readBody<{ user?: string }>(event)
+      const locked = shortcutFailures >= SHORTCUT_MAX_FAILURES
+      if (!state.settings.loginShortcut || account || locked) return sendHtml(event, page('Not available', '<h1>Not available</h1>'), 403)
+      const body = await readBody<{ user?: string; code?: string }>(event)
+      if (!state.settings.shortcutCodeMatches(String(body?.code ?? ''))) {
+        if (++shortcutFailures === SHORTCUT_MAX_FAILURES) console.warn('[assistant-spike] login shortcut locked after repeated wrong access codes')
+        return sendHtml(event, page('Wrong access code', '<h1>Wrong access code</h1>'), 403)
+      }
       const [user] = await state.db<{ id: string }[]>`SELECT id FROM orbit.users WHERE id::text = ${String(body?.user ?? '')} AND display_name IS NOT NULL`
       if (!user) return sendHtml(event, page('Unknown account', '<h1>Unknown test account</h1>'), 400)
       setCookie(event, 'orbit_session', await createSession(state.db as never, user.id), { httpOnly: true, sameSite: 'lax', secure: state.settings.issuer.startsWith('https:'), path: '/', maxAge: 3600 })
@@ -63,11 +74,11 @@ export async function handleSpikePage(event: H3Event, state: On, provider: AnyPr
     }
 
     if (!account) {
-      if (!state.settings.loginShortcut) return sendHtml(event, page('Sign in', '<h1>Sign in to Orbit first</h1><p>No Orbit session was found in the isolated test database.</p>'), 401)
+      if (!state.settings.loginShortcut || shortcutFailures >= SHORTCUT_MAX_FAILURES) return sendHtml(event, page('Sign in', '<h1>Sign in to Orbit first</h1><p>No Orbit session was found in the isolated test database.</p>'), 401)
       const users = await state.db<{ id: string; name: string }[]>`SELECT id, display_name AS name FROM orbit.users WHERE display_name IS NOT NULL ORDER BY display_name`
       return sendHtml(event, page('Sign in', `<h1>Sign in (experimental shortcut)</h1>
 <p class="x">Shortcut: choose a seeded test account from the isolated database instead of Orbit's email sign-in. This does not test the production sign-in journey.</p>
-<form method="post" action="/spike/interaction/${esc(details.uid)}/shortcut"><select name="user">${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><br><button class="p" type="submit">Continue as this test account</button></form>`))
+<form method="post" action="/spike/interaction/${esc(details.uid)}/shortcut"><label>Access code for this run<br><input name="code" type="password" autocomplete="off" required style="height:40px;border-radius:10px;font-size:15px;width:100%"></label><br><br><select name="user">${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><br><button class="p" type="submit">Continue as this test account</button></form>`))
     }
 
     const params = details.params as Record<string, string>
