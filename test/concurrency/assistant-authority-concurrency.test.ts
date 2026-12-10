@@ -6,7 +6,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection, disconnect } from '../../server/assistant/connections'
 import {
-  assistantWorkspaceAuthority, authorizeAssistant, setAssistantPolicy,
+  assistantWorkspaceAuthority, authorizeAssistant, revokeAssistant, setAssistantPolicy,
 } from '../../server/utils/assistant-authority'
 import { type Session, startPostgres } from './postgres'
 
@@ -49,7 +49,7 @@ async function world() {
   return { ws: w!.id, owner: owner!.id, member: member!.id, membership: m!.id, policy: p!.id, connection, grantId }
 }
 type World = Awaited<ReturnType<typeof world>>
-const authorize = (w: World, s = A) => authorizeAssistant(s.sql, w.member, w.ws, w.connection, READ, ISSUER)
+const authorize = (w: World, s: Pick<Session, 'sql'> = A) => authorizeAssistant(s.sql, w.member, w.ws, w.connection, READ, ISSUER)
 const access = (w: World) => assistantWorkspaceAuthority(pg.admin, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: READ })
 const reasons = async (w: World) => (await pg.admin<{ ended_reason: string | null }[]>`
   SELECT ended_reason FROM orbit.assistant_workspace_authorizations WHERE connection_id = ${w.connection} AND workspace_id = ${w.ws}`).map((r) => r.ended_reason)
@@ -159,5 +159,23 @@ describe('many changes at once', () => {
     const [{ n }] = await pg.admin<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws} AND disabled_at IS NULL` as unknown as [{ n: number }]
     expect(n).toBe(1)
     expect(await access(w)).toBeNull() // and nobody is authorized by it
+  })
+})
+
+describe('revoking while the capability is disabled', () => {
+  it('ends the authorization once, with the first reason; the other finds it already ended', async () => {
+    const w = await world()
+    expect(await authorize(w, { sql: pg.admin })).toMatchObject({ ok: true })
+    const [a] = await pg.admin<{ id: string }[]>`SELECT id FROM orbit.assistant_workspace_authorizations WHERE connection_id = ${w.connection} AND ended_at IS NULL`
+    await hold('assistant_workspace_authorizations', a!.id) // both endings queue behind X, revoke first
+    const revoking = revokeAssistant(A.sql, w.member, w.ws, w.connection, READ)
+    await pg.waitsFor(A, X)
+    const disabling = setAssistantPolicy(C.sql, w.owner, w.ws, READ, false)
+    await pg.waitsFor(C, A) // the disable's ending waits behind the revoke
+    await release()
+    expect(await revoking).toEqual({ ok: true, capability: READ })
+    expect(await disabling).toMatchObject({ ok: true, enabled: false })
+    expect(await reasons(w)).toEqual(['revoked']) // ended once; its history unchanged by the second ending
+    expect(await access(w)).toBeNull()
   })
 })

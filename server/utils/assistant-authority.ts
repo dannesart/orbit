@@ -7,7 +7,8 @@ import type { Db, Queryable } from './db'
 import { isOrbitId, lockStanding } from './workspaces'
 
 /**
- * Workspace assistant authority (A1.3a; migration 014). A personal assistant connection (013)
+ * Workspace assistant authority (A1.3a; migration 014). The domain, and why: docs/domain/assistant-authority.md.
+ * A personal assistant connection (013)
  * establishes who the assistant acts for, not what it may do in any workspace. It may use a
  * capability in a workspace only while ALL of these hold, at the moment of access
  * (assistantWorkspaceAuthority, one statement):
