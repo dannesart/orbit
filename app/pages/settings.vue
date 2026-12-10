@@ -9,6 +9,9 @@
   Unsaved changes are protected like any unsaved work (definitions/leaving.ts): leaving, reloading,
   closing the tab and signing out ask first.
 
+  Connected assistants (ConnectedAssistants.vue): the assistants connected to this account, when
+  assistant connections are available in this deployment; nothing at all otherwise.
+
   The way back is where Personal settings was opened from (`back`, validated by safeDestination),
   named after its workspace when it's one of theirs; otherwise Orbit's arrival (`/`).
 -->
@@ -159,6 +162,8 @@ watch(dirty, (now) => {
           </div>
         </form>
       </section>
+
+      <ConnectedAssistants />
     </main>
 
     <DiscardDialog
