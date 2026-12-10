@@ -291,6 +291,20 @@ body {
   .link {
     @apply rounded font-medium text-accent-700 underline-offset-4 transition hover:text-accent-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:text-slate-400 disabled:no-underline;
   }
+
+  /*
+   * The way back to where a page was opened from: a left-facing chevron and the destination's name
+   * (<NuxtLink class="back-link"><DefinitionsIcon name="chevron" class="size-4 rotate-180" />…</NuxtLink>).
+   * It nudges toward where it leads on hover, only without reduced motion; keyboard focus is ringed.
+   */
+  .back-link {
+    @apply inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-accent-600 transition hover:text-accent-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .back-link:hover {
+      translate: -0.25rem 0;
+    }
+  }
 }
 
 /*

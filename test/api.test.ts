@@ -357,6 +357,24 @@ describe('returning after sign-in', () => {
     expect(await location(person, destination)).toBe(200) // and nothing else in the way
   })
 
+  it('opens Personal settings for any signed-in, named account, with or without a workspace', async () => {
+    expect(await location(undefined, '/settings')).toBe('/sign-in?next=%2Fsettings') // refused when signed out
+
+    const loner = await named('no-workspace@example.com', 'Lone Wanderer') // belongs to no workspace
+    const page = await loner.request('/settings', html)
+    expect(page.status).toBe(200)
+    const text = await page.text()
+    expect(text).toContain('Personal settings')
+    expect(text).toMatch(/<input[^>]*id="profile-name"[^>]*value="Lone Wanderer"/)
+    expect(text).toMatch(/data-profile-email[^>]*>no-workspace@example\.com</) // shown, never an input
+    expect(text).not.toMatch(/<input[^>]*type="email"/)
+    expect(text).not.toContain('aria-label="Workspace"') // no workspace navigation on an account page
+    expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
+
+    const newcomer = await signIn('settings-first@example.com')
+    expect(await location(newcomer, '/settings')).toBe('/welcome?back=%2Fsettings') // the first question still comes first
+  })
+
   it('keeps it through the name question for someone new, then returns there, which still has to let them in', async () => {
     const host = await upsertAccount(db, 'supabase-return-host', 'return-host@example.com')
     const ws = await createWorkspaceFor(db, host.id, 'Somewhere Else')
@@ -377,7 +395,7 @@ describe('returning after sign-in', () => {
     expect((await newcomer.request(`/api/workspaces/${ws.id}`)).status).toBe(404)
   })
 
-  it('leaves signing in directly, and changing your name, exactly as they were', async () => {
+  it('leaves signing in directly as it was, and takes changing a name to Personal settings', async () => {
     expect(await location(undefined, '/sign-in')).toBe(200)
     expect(await location(undefined, '/')).toBe('/sign-in')
     expect(await location(undefined, '/welcome?back=%2Fw%2Fx')).toBe('/sign-in')
@@ -385,7 +403,8 @@ describe('returning after sign-in', () => {
     const person = await named('direct@example.com', 'Dara')
     expect(await location(person, '/sign-in')).toBe('/')
     expect(await location(person, '/welcome')).toBe('/')
-    expect(await location(person, '/welcome?change=1&back=%2Fw%2Fx')).toBe(200)
+    // Changing a name lives in Personal settings: an old "change" link arrives there, keeping its way back
+    expect(await location(person, '/welcome?change=1&back=%2Fw%2Fx')).toBe('/settings?back=/w/x')
 
     const newcomer = await signIn('direct-new@example.com')
     expect(await location(newcomer, '/sign-in')).toBe('/welcome')
@@ -479,9 +498,9 @@ describe('workspace arrival', () => {
     expect(dialogs(asMember)).toHaveLength(0)
   })
 
-  it('lets named people reach "Change name", but sends them past the first-time question', async () => {
+  it('sends named people changing their name to Personal settings, and past the first-time question', async () => {
     const change = await api('/welcome?change=1', adaPhone) // adaLaptop was signed out above
-    expect([change.status, change.headers.get('location')]).toEqual([200, null])
+    expect([change.status, change.headers.get('location')]).toEqual([302, '/settings'])
     const plain = await api('/welcome', adaPhone)
     expect(plain.status).toBe(302)
     expect(plain.headers.get('location')).toBe('/')
