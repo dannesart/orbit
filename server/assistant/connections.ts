@@ -2,7 +2,9 @@
 // connected to their own account (orbit.assistant_connections, migration 013).
 //
 // - A person owns their connections; nobody else sees or ends them.
-// - A connection grants nothing in any workspace.
+// - A connection grants nothing in any workspace: it establishes who the assistant acts for, not what
+//   it may do. Workspace authority is separate, explicit and per workspace and capability
+//   (server/utils/assistant-authority.ts); ending a connection ends all of it (migration 014).
 // - Every assistant request is checked here (activeConnection): an ended or expired connection is
 //   refused immediately, whatever state the protocol's records are in.
 // - A connection exists from when the assistant redeems its authorization code (establishConnection),

@@ -1,14 +1,17 @@
-// Migration 013 (assistant connections), as it will meet a real database: one already at 012, with data.
-// It must be additive (two new tables; nothing that exists changes: no column, constraint, index,
-// trigger, function, privilege or row), and its own constraints and privileges must hold.
+// Migrations 013 (assistant connections) and 014 (workspace assistant authority), each as it will meet
+// a real database: one already at the migration before, with data. Each must be additive (new tables;
+// nothing that exists changes: no column, constraint, index, function, privilege or row; 014 adds only
+// the two named triggers that record when authority ends), and its own constraints and privileges must hold.
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createConnection } from '../server/assistant/connections'
 import { migrate } from '../server/db/migrate'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 
 const NEW = ['assistant_connections', 'oauth_records']
+const NEW_014 = ['assistant_workspace_authorizations', 'workspace_assistant_policies']
 
 /** Everything about schema `orbit` that a migration could change, and every row of every table. */
 async function snapshot(sql: postgres.Sql) {
@@ -47,9 +50,12 @@ async function snapshot(sql: postgres.Sql) {
   }
 }
 
-/** The snapshot without what 013 adds. */
-function withoutNew(s: Awaited<ReturnType<typeof snapshot>>) {
-  const isNew = (name: unknown) => typeof name === 'string' && NEW.some((t) => name === t || name.startsWith(`${t}_`))
+/** The snapshot without what a migration adds: its tables (`added`), and any triggers or functions it names. */
+function withoutNew(
+  s: Awaited<ReturnType<typeof snapshot>>, added: string[] = NEW,
+  { triggers = [] as string[], functions = [] as string[] } = {},
+) {
+  const isNew = (name: unknown) => typeof name === 'string' && added.some((t) => name === t || name.startsWith(`${t}_`))
   return {
     ...s,
     tables: s.tables.filter((t) => !isNew(t)),
@@ -57,7 +63,8 @@ function withoutNew(s: Awaited<ReturnType<typeof snapshot>>) {
     columns: s.columns.filter((c) => !isNew(c.relname)),
     constraints: s.constraints.filter((c) => !isNew(c.relname)),
     indexes: s.indexes.filter((i) => !isNew(i.tablename)),
-    triggers: s.triggers.filter((t) => !isNew(t.relname)),
+    triggers: s.triggers.filter((t) => !isNew(t.relname) && !triggers.includes(`${t.relname}.${t.tgname}`)),
+    functions: s.functions.filter((f) => !functions.includes(f.proname)),
     rows: Object.fromEntries(Object.entries(s.rows).filter(([t]) => !isNew(t))),
   }
 }
@@ -78,13 +85,13 @@ describe('migration 013 (assistant connections) on a database at 012, with data'
     await createWorkspace(sql, user, 'Existing')
     before = await snapshot(sql)
     expect(before.tables).not.toContain('assistant_connections')
-    applied = await migrate(sql)
+    applied = await migrate(sql, { upTo: '013_assistant_connections.sql' })
   }, 60_000)
   afterAll(() => db?.close())
 
   it('applies 013 alone, once', async () => {
     expect(applied).toEqual(['013_assistant_connections.sql'])
-    expect(await migrate(sql)).toEqual([])
+    expect(await migrate(sql, { upTo: '013_assistant_connections.sql' })).toEqual([])
   })
 
   it('is additive: two new tables, and nothing that existed changes (schema, privileges, rows)', async () => {
@@ -155,5 +162,81 @@ describe('migration 013 (assistant connections) on a database at 012, with data'
     await sql`DELETE FROM orbit.users WHERE id = ${other}`
     expect(await sql`SELECT 1 FROM orbit.assistant_connections WHERE user_id = ${other}`).toHaveLength(0)
     expect((await sql`SELECT 1 FROM orbit.assistant_connections WHERE user_id = ${user}`).length).toBeGreaterThan(0)
+  })
+})
+
+describe('migration 014 (workspace assistant authority) on a database at 013, with data', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const ADDED_TRIGGERS = ['assistant_connections.assistant_connection_ended', 'memberships.assistant_membership_ended']
+  const ADDED_FUNCTIONS = ['assistant_authority_end', 'assistant_authority_only_ends', 'assistant_authorization_check']
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '013_assistant_connections.sql' })
+    sql = db.sql
+    const user = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    await setName(sql, user, 'Ada')
+    await createSession(sql, user)
+    const ws = await createWorkspace(sql, user, 'Existing')
+    const other = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    await sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${other}, ${ws.id}, 'member')`
+    await sql.begin((tx) => createConnection(tx, { userId: user, issuer: 'https://orbi-t.netlify.app', clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', grantId: 'g', scope: 'orbit:connect' }))
+    before = await snapshot(sql)
+    expect(before.tables).not.toContain('workspace_assistant_policies')
+    applied = await migrate(sql)
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 014 alone, once', async () => {
+    expect(applied).toEqual(['014_workspace_assistant_authority.sql'])
+    expect(await migrate(sql)).toEqual([])
+  })
+
+  it('is additive: two new tables, and on existing tables only the two triggers that record endings', async () => {
+    const after = await snapshot(sql)
+    expect(after.tables.filter((t) => !before.tables.includes(t))).toEqual(NEW_014)
+    const addedTriggers = after.triggers
+      .filter((t) => !NEW_014.includes(t.relname as string) && !before.triggers.some((b) => b.tgname === t.tgname))
+      .map((t) => `${t.relname}.${t.tgname}`)
+    expect(addedTriggers.sort()).toEqual(ADDED_TRIGGERS)
+    expect(after.functions.filter((f) => !before.functions.some((b) => b.proname === f.proname)).map((f) => f.proname).sort()).toEqual(ADDED_FUNCTIONS)
+    expect(withoutNew(after, NEW_014, { triggers: ADDED_TRIGGERS, functions: ADDED_FUNCTIONS })).toEqual(before)
+    expect(Object.values(before.rows).flat().length).toBeGreaterThan(4) // the comparison saw real data, a connection included
+  })
+
+  it('grants orbit_app only what the app needs, and nothing to PUBLIC or Supabase\'s API roles', async () => {
+    const grants = await sql`
+      SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants
+       WHERE table_schema = 'orbit' AND table_name IN ('workspace_assistant_policies', 'assistant_workspace_authorizations') AND grantee <> 'postgres' ORDER BY 1, 2, 3`
+    expect(grants.map((g) => `${g.table_name} ${g.grantee} ${g.privilege_type}`)).toEqual([
+      'assistant_workspace_authorizations orbit_app SELECT',
+      'workspace_assistant_policies orbit_app SELECT',
+    ])
+    const columns = await sql`
+      SELECT table_name, privilege_type, column_name FROM information_schema.column_privileges
+       WHERE table_schema = 'orbit' AND table_name IN ('workspace_assistant_policies', 'assistant_workspace_authorizations') AND grantee = 'orbit_app' AND privilege_type IN ('INSERT', 'UPDATE') ORDER BY 1, 2, 3`
+    expect(columns.map((c) => `${c.table_name} ${c.privilege_type} ${c.column_name}`)).toEqual([
+      'assistant_workspace_authorizations INSERT capability',
+      'assistant_workspace_authorizations INSERT connection_id',
+      'assistant_workspace_authorizations INSERT membership_id',
+      'assistant_workspace_authorizations INSERT policy_id',
+      'assistant_workspace_authorizations INSERT user_id',
+      'assistant_workspace_authorizations INSERT workspace_id',
+      'assistant_workspace_authorizations UPDATE ended_at',
+      'assistant_workspace_authorizations UPDATE ended_reason',
+      'workspace_assistant_policies INSERT capability',
+      'workspace_assistant_policies INSERT enabled_by',
+      'workspace_assistant_policies INSERT workspace_id',
+      'workspace_assistant_policies UPDATE disabled_at',
+      'workspace_assistant_policies UPDATE disabled_by',
+    ])
+    for (const role of ['anon', 'authenticated', 'public']) {
+      for (const table of NEW_014) {
+        const [p] = await sql<{ any: boolean }[]>`SELECT has_table_privilege(${role}, ${`orbit.${table}`}, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS any`
+        expect(p!.any, `${role} on ${table}`).toBe(false)
+      }
+    }
   })
 })

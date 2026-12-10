@@ -1,0 +1,280 @@
+// Workspace assistant authority (A1.3a; migration 014), on Orbit's real migrations (PGlite), as the
+// least-privileged orbit_app. A connection is identity, not authority: an assistant may use a
+// capability in a workspace only while its connection is live, its person belongs there and may do
+// it, the workspace permits it, and the person has authorized that connection for it. Authority never
+// silently returns.
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createConnection, disconnect } from '../server/assistant/connections'
+import { mayChangeAssistantPolicy, mayUseAssistantCapability } from '../server/utils/authority'
+import {
+  assistantWorkspaceAuthority, authorizeAssistant, getWorkspaceAssistants, revokeAssistant, setAssistantPolicy,
+} from '../server/utils/assistant-authority'
+import { transferOwnership } from '../server/utils/ownership'
+import { createWorkspace } from '../server/utils/workspaces'
+import { startTestDatabase } from './db'
+
+const ISSUER = 'https://orbi-t.netlify.app'
+const OTHER_ISSUER = 'https://deploy-preview-70--orbi-t.netlify.app'
+const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+const READ = 'read_definitions' as const
+
+let db: Awaited<ReturnType<typeof startTestDatabase>>
+const sql = () => db.sql
+beforeAll(async () => { db = await startTestDatabase({ asApp: true }) }, 60_000)
+afterAll(async () => { await db?.close() })
+
+async function person(name: string) {
+  const tag = `${name}-${randomUUID().slice(0, 8)}`
+  const [row] = await sql()<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES (${tag}, ${`${tag}@x.test`}, ${name}) RETURNING id`
+  return row!.id
+}
+async function join(userId: string, workspaceId: string, role: 'admin' | 'member' = 'member') {
+  const [m] = await sql()<{ id: string }[]>`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${userId}, ${workspaceId}, ${role}) RETURNING id`
+  return m!.id
+}
+const leave = (userId: string, workspaceId: string) => sql()`DELETE FROM orbit.memberships WHERE user_id = ${userId} AND workspace_id = ${workspaceId}`
+async function connect(userId: string, issuer = ISSUER) {
+  const grantId = `grant-${randomUUID()}`
+  const id = await sql().begin((tx) => createConnection(tx, { userId, issuer, clientId: CLAUDE, clientHost: 'claude.ai', grantId, scope: 'orbit:connect' }))
+  return { id, grantId }
+}
+/** An owner, a steward and a member in a fresh workspace, each with a live connection. */
+async function world() {
+  const owner = await person('Owner')
+  const steward = await person('Steward')
+  const member = await person('Member')
+  const ws = (await createWorkspace(sql(), owner, 'W')).id
+  await join(steward, ws, 'admin')
+  await join(member, ws, 'member')
+  return { ws, owner, steward, member, conn: { owner: await connect(owner), steward: await connect(steward), member: await connect(member) } }
+}
+const access = (userId: string, grantId: string, workspaceId: string, issuer = ISSUER) =>
+  assistantWorkspaceAuthority(sql(), { issuer, grantId, userId, workspaceId, capability: READ })
+const ended = async (connectionId: string, workspaceId: string) =>
+  (await sql()<{ ended_reason: string | null }[]>`
+    SELECT ended_reason FROM orbit.assistant_workspace_authorizations WHERE connection_id = ${connectionId} AND workspace_id = ${workspaceId} ORDER BY authorized_at`).map((r) => r.ended_reason)
+
+describe('authority rules', () => {
+  it('lets only the owner change the policy; every member may use Read Definitions themselves', () => {
+    expect(mayChangeAssistantPolicy({ userId: 'o', role: 'admin', owner: true })).toBe(true)
+    expect(mayChangeAssistantPolicy({ userId: 's', role: 'admin', owner: false })).toBe(false)
+    expect(mayChangeAssistantPolicy({ userId: 'm', role: 'member', owner: false })).toBe(false)
+    for (const role of ['admin', 'member'] as const) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, READ)).toBe(true)
+  })
+})
+
+describe('workspace policy', () => {
+  it('is disabled by default, changed only by the owner, and enabling it grants nobody anything', async () => {
+    const w = await world()
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.policy).toEqual([expect.objectContaining({ capability: READ, enabled: false })])
+    expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
+    expect(await setAssistantPolicy(sql(), w.member, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
+    expect(await setAssistantPolicy(await sql(), await person('Outsider'), w.ws, READ, true)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, 'all', true)).toEqual({ ok: false, reason: 'invalid_capability' })
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)).toEqual({ ok: true, capability: READ, enabled: true })
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)).toMatchObject({ ok: true }) // already: nothing changes
+    expect((await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).length).toBe(1)
+    for (const who of ['owner', 'steward', 'member'] as const) expect(await access(w[who], w.conn[who].grantId, w.ws), who).toBeNull()
+    const view = await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER)
+    expect(view!.canChangePolicy).toBe(false)
+    expect(view!.assistants[0]!.capabilities).toEqual([expect.objectContaining({ capability: READ, state: 'not_authorized' })])
+    expect((await getWorkspaceAssistants(sql(), w.owner, w.ws, ISSUER))!.canChangePolicy).toBe(true)
+  })
+})
+
+describe('personal authorization', () => {
+  it('needs the workspace to permit it, and covers only the person’s own connection, here, for that capability; owners too', async () => {
+    const w = await world()
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)).toEqual({ ok: false, reason: 'policy_disabled' })
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.assistants[0]!.capabilities[0]!.state).toBe('policy_disabled')
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+
+    // Someone else's connection, an unknown one, another deployment's, an outsider, a made-up capability: no.
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.steward.id, READ, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' })
+    expect(await authorizeAssistant(sql(), w.member, w.ws, randomUUID(), READ, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' })
+    const elsewhere = await connect(w.member, OTHER_ISSUER)
+    expect(await authorizeAssistant(sql(), w.member, w.ws, elsewhere.id, READ, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' })
+    const outsider = await person('Outsider')
+    const outsiderConn = await connect(outsider)
+    expect(await authorizeAssistant(sql(), outsider, w.ws, outsiderConn.id, READ, ISSUER)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, 'write_definitions', ISSUER)).toEqual({ ok: false, reason: 'invalid_capability' })
+
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)).toEqual({ ok: true, capability: READ })
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)).toMatchObject({ ok: true }) // already: nothing changes
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toEqual({ authorizationId: expect.any(String) })
+    // Only that connection, in that deployment: not the person's other one, not the same grant id elsewhere.
+    expect(await access(w.member, elsewhere.grantId, w.ws)).toBeNull()
+    expect(await access(w.member, w.conn.member.grantId, w.ws, OTHER_ISSUER)).toBeNull()
+    // The owner's assistant isn't authorized by owning the workspace.
+    expect(await access(w.owner, w.conn.owner.grantId, w.ws)).toBeNull()
+    expect(await authorizeAssistant(sql(), w.owner, w.ws, w.conn.owner.id, READ, ISSUER)).toMatchObject({ ok: true })
+    expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull()
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.assistants[0]!.capabilities[0]).toMatchObject({ state: 'authorized', authorizedAt: expect.any(String) })
+  })
+
+  it('is only ever recorded for what it names, whatever code writes it', async () => {
+    const w = await world()
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    const [p] = await sql()<{ id: string }[]>`SELECT id FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`
+    const [m] = await sql()<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE workspace_id = ${w.ws} AND user_id = ${w.member}`
+    const insert = (over: Record<string, string>) => sql()`INSERT INTO orbit.assistant_workspace_authorizations ${sql()({
+      connection_id: w.conn.member.id, user_id: w.member, workspace_id: w.ws, membership_id: m!.id, policy_id: p!.id, capability: READ, ...over,
+    })}`
+    await expect(insert({ connection_id: w.conn.steward.id })).rejects.toThrow(/live connection/) // someone else's
+    await expect(insert({ membership_id: randomUUID() })).rejects.toThrow(/membership/)
+    const other = (await createWorkspace(sql(), w.owner, 'Other')).id
+    await expect(insert({ workspace_id: other })).rejects.toThrow(/membership/)
+    await expect(insert({ capability: 'everything' })).rejects.toThrow(/permit the capability|check/i) // no such capability, nor policy for it
+  })
+})
+
+describe('revocation: authority never silently returns', () => {
+  async function authorizedWorld() {
+    const w = await world()
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)
+    // The same person and connection, authorized in a second workspace too.
+    const ws2 = (await createWorkspace(sql(), w.owner, 'W2')).id
+    await join(w.member, ws2)
+    await setAssistantPolicy(sql(), w.owner, ws2, READ, true)
+    await authorizeAssistant(sql(), w.member, ws2, w.conn.member.id, READ, ISSUER)
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
+    expect(await access(w.member, w.conn.member.grantId, ws2)).not.toBeNull()
+    return { ...w, ws2 }
+  }
+
+  it('revoking ends that authorization only: the connection and other workspaces are untouched', async () => {
+    const w = await authorizedWorld()
+    expect(await revokeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ)).toEqual({ ok: true, capability: READ })
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    expect(await access(w.member, w.conn.member.grantId, w.ws2)).not.toBeNull()
+    expect((await sql()`SELECT ended_at FROM orbit.assistant_connections WHERE id = ${w.conn.member.id}`)[0]!.ended_at).toBeNull()
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['revoked'])
+    expect(await revokeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ)).toMatchObject({ ok: true }) // already: nothing changes
+  })
+
+  it('disabling the capability ends every authorization for it; enabling again needs fresh authorization', async () => {
+    const w = await authorizedWorld()
+    await authorizeAssistant(sql(), w.owner, w.ws, w.conn.owner.id, READ, ISSUER)
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toMatchObject({ ok: true, enabled: false })
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['policy_disabled'])
+    expect(await ended(w.conn.owner.id, w.ws)).toEqual(['policy_disabled'])
+    expect(await access(w.member, w.conn.member.grantId, w.ws2)).not.toBeNull() // another workspace's policy
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    expect(await access(w.owner, w.conn.owner.grantId, w.ws)).toBeNull()
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.assistants[0]!.capabilities[0]!.state).toBe('not_authorized')
+    await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
+  })
+
+  it('losing membership ends it; rejoining doesn’t restore it; other workspaces are untouched', async () => {
+    const w = await authorizedWorld()
+    await leave(w.member, w.ws)
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['membership_ended'])
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    expect(await access(w.member, w.conn.member.grantId, w.ws2)).not.toBeNull()
+    expect(await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)).toEqual({ ok: false, reason: 'not_found' })
+    await join(w.member, w.ws)
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.assistants[0]!.capabilities[0]!.state).toBe('not_authorized')
+  })
+
+  it('disconnecting ends it everywhere; connecting again doesn’t restore it', async () => {
+    const w = await authorizedWorld()
+    await disconnect(sql(), w.member, ISSUER, w.conn.member.id)
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['connection_ended'])
+    expect(await ended(w.conn.member.id, w.ws2)).toEqual(['connection_ended'])
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    const again = await connect(w.member)
+    expect(await access(w.member, again.grantId, w.ws)).toBeNull()
+    expect(await access(w.member, again.grantId, w.ws2)).toBeNull()
+    // Replacing a connection (connecting the same assistant again) ends the old one's too.
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    await authorizeAssistant(sql(), w.member, w.ws, again.id, READ, ISSUER)
+    const third = await connect(w.member)
+    expect(await ended(again.id, w.ws)).toEqual(['connection_ended'])
+    expect(await access(w.member, third.grantId, w.ws)).toBeNull()
+  })
+
+  it('ends at the moment consent runs out, with nothing to record', async () => {
+    const w = await authorizedWorld()
+    await db.sql`RESET ROLE`
+    try {
+      await db.sql`UPDATE orbit.assistant_connections SET created_at = now() - interval '91 days', consent_expires_at = now() - interval '1 second' WHERE id = ${w.conn.member.id}`
+    } finally {
+      await db.sql`SET ROLE orbit_app`
+    }
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).toBeNull()
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws, ISSUER))!.assistants).toEqual([]) // no live connection to show
+  })
+
+  it('keeps history fixed: what ended stays ended, and nothing is deleted or rewritten', async () => {
+    const w = await authorizedWorld()
+    await revokeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ)
+    await expect(sql()`UPDATE orbit.assistant_workspace_authorizations SET ended_at = NULL, ended_reason = NULL WHERE connection_id = ${w.conn.member.id} AND workspace_id = ${w.ws}`).rejects.toThrow(/has ended/)
+    await expect(sql()`DELETE FROM orbit.assistant_workspace_authorizations WHERE workspace_id = ${w.ws}`).rejects.toThrow(/permission denied/)
+    await expect(sql()`UPDATE orbit.assistant_workspace_authorizations SET workspace_id = ${w.ws2} WHERE workspace_id = ${w.ws}`).rejects.toThrow(/permission denied/)
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)
+    await expect(sql()`UPDATE orbit.workspace_assistant_policies SET disabled_at = NULL, disabled_by = NULL WHERE workspace_id = ${w.ws}`).rejects.toThrow(/has ended/)
+    await expect(sql()`DELETE FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('ownership and deletion', () => {
+  it('a transfer of ownership keeps the policy and every authorization: the policy belongs to the workspace, the owner only governs it', async () => {
+    const w = await world()
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)
+    await authorizeAssistant(sql(), w.owner, w.ws, w.conn.owner.id, READ, ISSUER)
+    const [s] = await sql()<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE workspace_id = ${w.ws} AND user_id = ${w.steward}`
+    expect(await transferOwnership(sql(), w.owner, w.ws, s!.id)).toMatchObject({ ok: true })
+
+    expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
+    expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull() // the former owner is still a member
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws, ISSUER))!.policy[0]!.enabled).toBe(true)
+    // Who governs it has changed.
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws, ISSUER))!.canChangePolicy).toBe(true)
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
+    expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true })
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['policy_disabled'])
+  })
+
+  it('deleting an account (possible once it belongs nowhere, as before 014) takes its connections and authorization history with it, and touches nobody else’s', async () => {
+    const w = await world()
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    await authorizeAssistant(sql(), w.member, w.ws, w.conn.member.id, READ, ISSUER)
+    await authorizeAssistant(sql(), w.owner, w.ws, w.conn.owner.id, READ, ISSUER)
+    // A member's account can't be deleted (memberships, since 001): 014 changes nothing about that.
+    await expect(sql()`DELETE FROM orbit.users WHERE id = ${w.member}`).rejects.toThrow(/memberships_user_id_fkey/)
+    await leave(w.member, w.ws) // ends their authorization here (recorded)
+    expect(await ended(w.conn.member.id, w.ws)).toEqual(['membership_ended'])
+    await sql()`DELETE FROM orbit.users WHERE id = ${w.member}` // as orbit_app: connections and authorizations cascade
+    expect(await sql()`SELECT 1 FROM orbit.assistant_workspace_authorizations WHERE user_id = ${w.member}`).toHaveLength(0)
+    expect(await sql()`SELECT 1 FROM orbit.assistant_connections WHERE user_id = ${w.member}`).toHaveLength(0)
+    expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull()
+  })
+
+  it('keeps the account of whoever changed a policy, as for other records of who did what', async () => {
+    const w = await world()
+    const [s] = await sql()<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE workspace_id = ${w.ws} AND user_id = ${w.steward}`
+    await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
+    await transferOwnership(sql(), w.owner, w.ws, s!.id)
+    await expect(sql()`DELETE FROM orbit.users WHERE id = ${w.owner}`).rejects.toThrow(/foreign key/i)
+  })
+
+  it('deleting a workspace takes its policy and authorizations with it (memberships end on the way), and touches no other workspace', async () => {
+    const w = await world()
+    const other = (await createWorkspace(sql(), w.owner, 'Other')).id
+    await join(w.member, other)
+    for (const ws of [w.ws, other]) {
+      await setAssistantPolicy(sql(), w.owner, ws, READ, true)
+      await authorizeAssistant(sql(), w.member, ws, w.conn.member.id, READ, ISSUER)
+    }
+    await sql()`DELETE FROM orbit.workspaces WHERE id = ${w.ws}` // as orbit_app
+    expect(await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).toHaveLength(0)
+    expect(await sql()`SELECT 1 FROM orbit.assistant_workspace_authorizations WHERE workspace_id = ${w.ws}`).toHaveLength(0)
+    expect(await access(w.member, w.conn.member.grantId, other)).not.toBeNull()
+  })
+})

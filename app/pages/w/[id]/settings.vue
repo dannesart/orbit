@@ -108,5 +108,7 @@ async function submit() {
         </dl>
       </div>
     </section>
+
+    <WorkspaceAssistants :workspace-id="ws.id" />
   </main>
 </template>
