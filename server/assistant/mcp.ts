@@ -6,7 +6,7 @@
 // token's own lifetime. No tools in this slice: an empty catalogue, and no Orbit information.
 import { McpServer, OAuthError, OAuthErrorCode, createMcpHandler, requireBearerAuth } from '@modelcontextprotocol/server'
 import type { Queryable } from '../utils/db'
-import { ASSISTANT_SCOPE, type AssistantSettings, pilotAllows } from './config'
+import { ASSISTANT_SCOPE, type AssistantSettings } from './config'
 import { activeConnection } from './connections'
 
 type AccessToken = { aud?: string | string[]; scope?: string; exp?: number; clientId?: string; accountId?: string; grantId?: string }
@@ -34,7 +34,6 @@ export function createAssistantMcp(settings: AssistantSettings, db: Queryable, p
       async verifyAccessToken(token: string) {
         const at = await provider.AccessToken.find(token) // unknown, expired, revoked or another deployment's: undefined
         if (!at?.grantId || !at.accountId || !at.exp) throw invalid('The access token is not valid.')
-        if (!pilotAllows(settings, at.accountId)) throw invalid('Assistant connections aren’t available for this account.')
         if (!(await activeConnection(db, settings.issuer, at.grantId, at.accountId))) throw invalid('The connection has ended.')
         const aud = Array.isArray(at.aud) ? at.aud : at.aud ? [at.aud] : []
         return {

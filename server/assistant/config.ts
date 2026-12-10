@@ -9,8 +9,6 @@
 //   NUXT_ASSISTANT_COOKIE_KEYS     comma-separated keys of 32+ characters (per deploy context)
 //   NUXT_ASSISTANT_CLIENT_HOSTS    which assistants may connect, by their verified web address
 //                                  (default claude.ai)
-//   NUXT_ASSISTANT_PILOT_ACCOUNTS  TEMPORARY rollout restriction: comma-separated Orbit account ids that
-//                                  may connect; empty means no restriction. Not a domain concept.
 
 /** What a connection lets an assistant do. In this slice: be connected, nothing else. */
 export const ASSISTANT_SCOPE = 'orbit:connect'
@@ -34,10 +32,8 @@ export interface AssistantSettings {
   jwks: { keys: Record<string, unknown>[] }
   cookieKeys: string[]
   clientHosts: string[]
-  pilotAccounts: string[]
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -77,14 +73,8 @@ export function readAssistantSettings(config: Config): { ok: true; settings: Ass
   if (!cookieKeys.length || cookieKeys.some((k) => k.length < 32)) return { ok: false, reason: 'no cookie keys configured (32+ characters each)' }
   const clientHosts = list(config.assistantClientHosts ?? 'claude.ai').map((h) => h.toLowerCase())
   if (!clientHosts.length || !clientHosts.every((h) => HOST.test(h))) return { ok: false, reason: 'invalid assistant hosts' }
-  const pilotAccounts = list(config.assistantPilotAccounts)
-  if (!pilotAccounts.every((id) => UUID.test(id))) return { ok: false, reason: 'invalid pilot accounts' }
-  return { ok: true, settings: { issuer, mcpUrl: `${issuer}/mcp`, jwks, cookieKeys, clientHosts, pilotAccounts } }
+  return { ok: true, settings: { issuer, mcpUrl: `${issuer}/mcp`, jwks, cookieKeys, clientHosts } }
 }
-
-/** TEMPORARY rollout restriction: whether this account may connect assistants (and use them). */
-export const pilotAllows = (settings: AssistantSettings, accountId: string) =>
-  !settings.pilotAccounts.length || settings.pilotAccounts.includes(accountId)
 
 export interface AssistantIdentity {
   /** Orbit's own name for it when Orbit knows it, otherwise its web address. Never a name it gives itself. */

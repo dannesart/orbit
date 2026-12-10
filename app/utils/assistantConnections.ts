@@ -36,3 +36,48 @@ export function connectionAccess(c: AssistantConnection): string {
 /** Connected ones first (as the server sends them), then ended ones. */
 export const sortConnections = (list: AssistantConnection[]) =>
   [...list].sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'))
+
+/** What GET /api/assistant-connections answers: the person's connections, and where an assistant connects. */
+export interface AssistantConnections {
+  /** This deployment's MCP endpoint: what the person gives their assistant. */
+  mcpUrl: string
+  connections: AssistantConnection[]
+}
+
+/** An assistant Personal assistants always lists, connected or not. */
+export interface CatalogueAssistant {
+  key: string
+  name: string
+  /** The verified web address its connections come from (a connection's `website`). */
+  host: string
+  /** Whether it can be connected to Orbit today. */
+  available: boolean
+}
+
+/** The catalogue, in order. Availability matches what the server accepts (NUXT_ASSISTANT_CLIENT_HOSTS). */
+export const ASSISTANT_CATALOGUE: readonly CatalogueAssistant[] = [
+  { key: 'claude', name: 'Claude', host: 'claude.ai', available: true },
+  { key: 'chatgpt', name: 'ChatGPT', host: 'chatgpt.com', available: false },
+]
+
+export interface CatalogueRow extends CatalogueAssistant {
+  /** The person's live connection to it, if they have one: only ever a real, persisted connection. */
+  connection: AssistantConnection | null
+}
+
+/**
+ * The catalogue as this person sees it: each assistant with its live connection, if any. A live
+ * connection from an assistant the catalogue doesn't list still gets a row, so it can be seen and
+ * disconnected. Nothing here is invented: no connection, no Connected.
+ */
+export function catalogueRows(connections: readonly AssistantConnection[]): CatalogueRow[] {
+  const live = connections.filter((c) => c.status === 'connected')
+  const rows: CatalogueRow[] = ASSISTANT_CATALOGUE.map((a) => ({ ...a, connection: live.find((c) => c.website === a.host) ?? null }))
+  for (const c of live) {
+    if (!rows.some((r) => r.connection?.id === c.id)) rows.push({ key: c.website, name: c.name, host: c.website, available: true, connection: c })
+  }
+  return rows
+}
+
+/** Ended connections (disconnected or expired), newest first as the server sends them: the person's history. */
+export const endedConnections = (connections: readonly AssistantConnection[]) => connections.filter((c) => c.status !== 'connected')

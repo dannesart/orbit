@@ -13,7 +13,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'
 import type { Sql } from 'postgres'
 import { currentAccount } from '../utils/session'
-import { ASSISTANT_SCOPE, type AssistantSettings, assistantIdentity, pilotAllows } from './config'
+import { ASSISTANT_SCOPE, type AssistantSettings, assistantIdentity } from './config'
 import { claimInteraction } from './store'
 
 /** The OpenID scopes the library knows (provider.ts: `scopes`, and `openid` always). */
@@ -60,7 +60,6 @@ export async function consentDetails(event: H3Event, uid: string, settings: Assi
   if (!account) return refuse(event, 401, 'Please sign in.')
   const details = await interaction(event, provider)
   if (!details || details.uid !== uid) return { state: 'expired' } satisfies ConsentDetails
-  if (!pilotAllows(settings, account.id)) return { state: 'unavailable' } satisfies ConsentDetails
   const identity = assistantIdentity(settings, details.params.client_id)
   if (!identity) return { state: 'unavailable' } satisfies ConsentDetails
   return {
@@ -81,7 +80,7 @@ export async function answerConsent(event: H3Event, uid: string, approve: boolea
   const details = await interaction(event, provider)
   if (!details || details.uid !== uid) return refuse(event, 410, 'This request has expired.')
   const identity = assistantIdentity(settings, details.params.client_id)
-  if (approve && (!identity || !pilotAllows(settings, account.id))) return refuse(event, 403, 'Assistants can’t be connected to this account yet.')
+  if (approve && !identity) return refuse(event, 403, 'This assistant can’t be connected to Orbit.')
   if (!(await claimInteraction(db, settings.issuer, uid))) return refuse(event, 409, 'This request has already been answered.')
 
   let result: Record<string, unknown>

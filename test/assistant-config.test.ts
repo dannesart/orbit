@@ -1,15 +1,15 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { connectionAccess, connectionHistory, connectionStatus, sortConnections } from '../app/utils/assistantConnections'
-import { LIFETIMES, assistantIdentity, parseIssuer, pilotAllows, readAssistantSettings } from '../server/assistant/config'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections } from '../app/utils/assistantConnections'
+import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
 import { consentLeft } from '../server/assistant/provider'
 
 const KEY = 'k'.repeat(32)
 const JWKS = JSON.stringify({ keys: [{ kty: 'RSA', d: 'private', n: 'x', e: 'AQAB' }] })
-const ON = { assistantConnections: 'on', assistantIssuer: 'https://orbi-t.netlify.app', assistantJwks: JWKS, assistantCookieKeys: KEY, assistantClientHosts: 'claude.ai', assistantPilotAccounts: '' }
+const ON = { assistantConnections: 'on', assistantIssuer: 'https://orbi-t.netlify.app', assistantJwks: JWKS, assistantCookieKeys: KEY, assistantClientHosts: 'claude.ai' }
 
 describe('assistant settings', () => {
   it('is off unless explicitly on', () => {
@@ -32,7 +32,6 @@ describe('assistant settings', () => {
       [{ assistantJwks: JSON.stringify({ keys: [{ kty: 'RSA', n: 'x', e: 'AQAB' }] }) }, /signing keys/], // public key only
       [{ assistantCookieKeys: 'short' }, /cookie keys/],
       [{ assistantClientHosts: 'claude.ai,not a host' }, /hosts/],
-      [{ assistantPilotAccounts: 'not-an-id' }, /pilot/],
     ]
     for (const [change, reason] of cases) {
       const read = readAssistantSettings({ ...ON, ...change })
@@ -41,14 +40,9 @@ describe('assistant settings', () => {
     }
   })
 
-  it('restricts the pilot to the listed accounts only while a list is set', () => {
-    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
-    const open = readAssistantSettings(ON)
-    const pilot = readAssistantSettings({ ...ON, assistantPilotAccounts: ` ${id} ` })
-    if (!open.ok || !pilot.ok) throw new Error('settings')
-    expect(pilotAllows(open.settings, 'anyone')).toBe(true)
-    expect(pilotAllows(pilot.settings, id)).toBe(true)
-    expect(pilotAllows(pilot.settings, '7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBe(false)
+  it('has no per-account restriction: every signed-in account may connect its own assistants', () => {
+    const read = readAssistantSettings({ ...ON, assistantPilotAccounts: '0f8fad5b-d9cb-469f-a165-70867728950e' }) // an old setting is ignored
+    expect(read.ok && Object.keys(read.settings).sort()).toEqual(['clientHosts', 'cookieKeys', 'issuer', 'jwks', 'mcpUrl'])
   })
 })
 
@@ -112,5 +106,33 @@ describe('how a connection is described', () => {
       expect(`${connectionStatus(c)} ${connectionHistory(c)} ${connectionAccess(c)}`).not.toMatch(/oauth|token|scope|grant|client|issuer|mcp/i)
     }
     expect(sortConnections([byYou, connected]).map((c) => c.status)).toEqual(['connected', 'disconnected'])
+  })
+})
+
+describe('Personal assistants catalogue', () => {
+  const connection = (over: Partial<AssistantConnection>): AssistantConnection => ({
+    id: 'c1', name: 'Claude', website: 'claude.ai', status: 'connected', connectedAt: '2026-12-10T12:00:00Z', endedAt: null, endedBy: null, ...over,
+  })
+
+  it('always lists Claude (available) and ChatGPT (not yet), with nothing connected when there are no connections', () => {
+    expect(ASSISTANT_CATALOGUE.map((a) => [a.name, a.available])).toEqual([['Claude', true], ['ChatGPT', false]])
+    expect(catalogueRows([]).map((r) => [r.key, r.available, r.connection])).toEqual([['claude', true, null], ['chatgpt', false, null]])
+  })
+
+  it('is Connected only for a live connection from that assistant\'s address: ended ones are history, never Connected', () => {
+    const live = connection({ id: 'live' })
+    const gone = connection({ id: 'gone', status: 'disconnected', endedAt: '2026-12-10T13:00:00Z', endedBy: 'you' })
+    const old = connection({ id: 'old', status: 'expired', endedAt: '2026-09-10T13:00:00Z' })
+    const rows = catalogueRows([live, gone, old])
+    expect(rows.map((r) => [r.key, r.connection?.id ?? null])).toEqual([['claude', 'live'], ['chatgpt', null]])
+    expect(catalogueRows([gone, old]).every((r) => r.connection === null)).toBe(true)
+    expect(endedConnections([live, gone, old]).map((c) => c.id)).toEqual(['gone', 'old'])
+  })
+
+  it('still gives a live connection from an assistant it doesn\'t list a row, so it can be seen and disconnected', () => {
+    const other = connection({ id: 'x', name: 'example.ai', website: 'example.ai' })
+    const rows = catalogueRows([other])
+    expect(rows.map((r) => r.key)).toEqual(['claude', 'chatgpt', 'example.ai'])
+    expect(rows[2]!.connection?.id).toBe('x')
   })
 })

@@ -9,7 +9,7 @@
   Unsaved changes are protected like any unsaved work (definitions/leaving.ts): leaving, reloading,
   closing the tab and signing out ask first.
 
-  Connected assistants (ConnectedAssistants.vue): the assistants connected to this account, when
+  Personal assistants (PersonalAssistants.vue): the assistants this account can connect, and has, when
   assistant connections are available in this deployment; nothing at all otherwise.
 
   The way back is where Personal settings was opened from (`back`, validated by safeDestination),
@@ -163,7 +163,7 @@ watch(dirty, (now) => {
         </form>
       </section>
 
-      <ConnectedAssistants />
+      <PersonalAssistants />
     </main>
 
     <DiscardDialog

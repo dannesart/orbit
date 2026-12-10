@@ -20,8 +20,6 @@ export default defineNuxtConfig({
     assistantJwks: '',
     assistantCookieKeys: '',
     assistantClientHosts: 'claude.ai',
-    // TEMPORARY rollout restriction (account ids); empty: no restriction.
-    assistantPilotAccounts: '',
   },
   routeRules: {
     // Invitations and workspaces are personal (addresses, offers, who belongs, membership ids

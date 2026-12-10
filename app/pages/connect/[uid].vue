@@ -4,7 +4,7 @@
   is named by Orbit, from the verified web address it connects from, never by a name it gives itself.
   What it may do is said plainly: be connected, nothing in any workspace.
 
-  States: loading; ready (Connect / Cancel); unavailable (not for this account yet); expired (start
+  States: loading; ready (Connect / Cancel); unavailable (not an assistant Orbit connects with); expired (start
   again from the assistant); answering (on to the assistant). Each request is answered once.
   The server side is /connect/<uid>/{details,approve,deny} (server/assistant/consent.ts).
 -->
@@ -71,8 +71,8 @@ async function answer(choice: 'approve' | 'deny') {
     </div>
 
     <div v-else-if="details?.state === 'unavailable'" class="text-center" data-connect-unavailable>
-      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">Not available yet</h1>
-      <p class="mx-auto mt-2 max-w-xs text-balance text-slate-500">Assistants can’t be connected to your Orbit account yet.</p>
+      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">Can’t connect this assistant</h1>
+      <p class="mx-auto mt-2 max-w-xs text-balance text-slate-500">Orbit doesn’t connect with this assistant.</p>
       <NuxtLink to="/" class="btn-secondary btn-block mt-8">Go to Orbit</NuxtLink>
     </div>
 

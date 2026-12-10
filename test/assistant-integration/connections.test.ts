@@ -98,7 +98,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
     const exchange = (code: string, verifier: string, base = issuer, resource = mcp) =>
       token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: verifier, resource }, base)
     const refresh = (refreshToken: string, base = issuer, resource = mcp) => token({ grant_type: 'refresh_token', refresh_token: refreshToken, resource }, base)
-    const list = async (who: 'ada' | 'ben', base = issuer) => (await hop(as(who), `${base}/api/assistant-connections`)).json() as Promise<any[]>
+    const list = async (who: 'ada' | 'ben', base = issuer) => ((await (await hop(as(who), `${base}/api/assistant-connections`)).json()) as { connections: any[] }).connections
     const initialize = (accessToken: string, base = issuer) => mcpPost(base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '0' } } }, { authorization: `Bearer ${accessToken}` })
 
     /** A whole connection for `who`: authorize, consent, exchange. */
@@ -206,7 +206,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const session = await createSession(db.sql, row!.id)
       secrets.push(session)
       const jar = () => new Jar({ orbit_session: session })
-      const connections = async () => (await hop(jar(), `${issuer}/api/assistant-connections`)).json() as Promise<{ status: string; endedBy: string | null }[]>
+      const connections = async () => ((await (await hop(jar(), `${issuer}/api/assistant-connections`)).json()) as { connections: { id: string; status: string; endedBy: string | null }[] }).connections
       return { id: row!.id, jar, connections }
     }
     /** Authorize, approve once, and follow the browser on: to the assistant (a code), or back to a consent. */
@@ -300,12 +300,44 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const jar = p.jar()
       const done = await approveOnce(jar, {})
       await exchange(done.code!, done.verifier)
-      const [connection] = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { id: string }[]
+      const [connection] = await p.connections()
       expect((await hop(p.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
       // The same browser asks again: its session's grant is gone with the connection, so Orbit asks again.
       const again = await authorize(jar)
       expect(again.uid, 'a new consent, not a silent code for the ended grant').not.toBe('')
       expect((await p.connections()).map((c) => c.status)).toEqual(['disconnected'])
+    })
+
+    it('shows Personal assistants as a catalogue from the first HTML: Connected only once the assistant has redeemed its code', async () => {
+      const p = await person('catalogue')
+      const settings = async () => (await hop(p.jar(), `${issuer}/settings`)).text()
+      const row = (html: string, key: string) => html.match(new RegExp(`<li[^>]*data-assistant-row="${key}"[^>]*>[\\s\\S]*?</li>`))?.[0] ?? ''
+      const answer0 = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { mcpUrl: string; connections: unknown[] }
+      expect(answer0).toEqual({ mcpUrl: mcp, connections: [] })
+
+      let html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)
+      expect(row(html, 'claude')).toMatch(/<button[^>]*data-assistant-connect/)
+      expect(row(html, 'claude')).not.toMatch(/disabled/)
+      expect(row(html, 'chatgpt')).toMatch(/data-assistant-state="unavailable"/)
+      expect(row(html, 'chatgpt')).toMatch(/<button[^>]*disabled[^>]*data-assistant-connect|<button[^>]*data-assistant-connect[^>]*disabled/)
+      expect(row(html, 'chatgpt')).toContain('can’t be connected to Orbit yet')
+      expect(html).toContain(`value="${mcp}"`) // the instructions carry this deployment's MCP address
+      expect(html).not.toContain('data-assistants-history')
+
+      const { code, verifier } = await approveOnce(p.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+      expect(row(await settings(), 'claude'), 'approved, not yet redeemed').toMatch(/data-assistant-state="not-connected"/)
+      await exchange(code!, verifier)
+      html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="connected"/)
+      expect(row(html, 'claude')).toMatch(/data-assistant-disconnect/)
+      expect(row(html, 'chatgpt')).toMatch(/data-assistant-state="unavailable"/)
+
+      const [live] = await p.connections()
+      expect((await hop(p.jar(), `${issuer}/api/assistant-connections/${live!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+      html = await settings()
+      expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)
+      expect(html).toMatch(/data-assistant-history-item="disconnected"/) // history, apart from the catalogue
     })
 
     it('records nothing when the person declines', async () => {
@@ -377,8 +409,10 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(res.status).toBe(200)
         const html = await res.text()
         expect(html).toMatch(/<section[^>]*data-assistants[\s=>]/)
-        expect(html).toContain('data-assistants-list')
-        expect(html).toMatch(/data-assistant="expired"/)
+        expect(html).toContain('Personal assistants')
+        expect(html).toMatch(/data-assistant-row="claude" data-assistant-state="not-connected"/) // Ben's only connection has expired
+        expect(html).toMatch(/data-assistant-row="chatgpt" data-assistant-state="unavailable"/)
+        expect(html).toMatch(/data-assistant-history-item="expired"/)
         expect(html).not.toContain('Loading your assistants')
       }
     })
@@ -415,51 +449,6 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await refresh(tokens.refresh_token, other.base, otherMcp)).body.error).toBe('invalid_grant')
         expect((await list('ada', other.base)).filter((c) => c.status === 'connected')).toEqual([])
         expect((await initialize(tokens.access_token)).status).toBe(200) // and here it still works
-      })
-
-      it('applies the temporary pilot restriction to consent and to every request', async () => {
-        const { tokens } = await connect('ada')
-        const pilot = await startOrbit('node', { ...env, NUXT_ASSISTANT_PILOT_ACCOUNTS: users.ben })
-        extra.push(pilot)
-        expect((await initialize(tokens.access_token, pilot.base)).status).toBe(401) // Ada isn't in the pilot
-        const jar = as('ada')
-        const { uid } = await authorize(jar, pilot.base)
-        expect((await details(jar, uid, pilot.base)).body).toEqual({ state: 'unavailable' })
-      })
-
-      it('shows Connected assistants to the pilot, and outside it only to accounts that already have connections, which they can still disconnect', async () => {
-        const [cy] = await db.sql<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES ('cy', 'cy@x.test', 'Cy') RETURNING id`
-        const cySession = await createSession(db.sql, cy!.id)
-        secrets.push(cySession)
-        const asCy = () => new Jar({ orbit_session: cySession })
-        await connect('ada')
-        const pilot = await startOrbit('node', { ...env, NUXT_ASSISTANT_PILOT_ACCOUNTS: users.ben })
-        extra.push(pilot)
-        const settings = async (jar: Jar, base: string) => (await hop(jar, `${base}/settings`)).text()
-        const section = /<section[^>]*data-assistants[\s=>]/
-
-        // In the pilot (Ben): the section and the list.
-        expect((await hop(as('ben'), `${pilot.base}/api/assistant-connections`)).status).toBe(200)
-        expect(await settings(as('ben'), pilot.base)).toMatch(section)
-
-        // Outside it, with connections (Ada): sees them, and can disconnect, but can't connect anew.
-        const listed = await hop(as('ada'), `${pilot.base}/api/assistant-connections`)
-        expect(listed.status).toBe(200)
-        const active = (await listed.json() as { id: string; status: string }[]).find((c) => c.status === 'connected')!
-        expect(await settings(as('ada'), pilot.base)).toMatch(section)
-        const ended = await hop(as('ada'), `${pilot.base}/api/assistant-connections/${active.id}/disconnect`, { method: 'POST' })
-        expect(ended.status).toBe(200)
-        expect(await ended.json()).toMatchObject({ status: 'disconnected', endedBy: 'you' })
-
-        // Outside it, with none (Cy): no section at all, from the first HTML.
-        expect((await hop(asCy(), `${pilot.base}/api/assistant-connections`)).status).toBe(404)
-        const html = await settings(asCy(), pilot.base)
-        expect(html).toContain('Personal settings')
-        expect(html).not.toContain('data-assistants')
-
-        // With no pilot list, everyone is in it: Cy sees the section, empty.
-        expect(await (await hop(asCy(), `${a.base}/api/assistant-connections`)).json()).toEqual([])
-        expect(await settings(asCy(), a.base)).toContain('data-assistants-empty')
       })
 
       it('leaves ordinary Orbit untouched, and answers 404 on every assistant path while off or misconfigured', async () => {
