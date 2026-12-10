@@ -312,6 +312,41 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await details(jar, uid, pilot.base)).body).toEqual({ state: 'unavailable' })
       })
 
+      it('shows Connected assistants to the pilot, and outside it only to accounts that already have connections, which they can still disconnect', async () => {
+        const [cy] = await db.sql<{ id: string }[]>`INSERT INTO orbit.users (auth_subject, email, display_name) VALUES ('cy', 'cy@x.test', 'Cy') RETURNING id`
+        const cySession = await createSession(db.sql, cy!.id)
+        secrets.push(cySession)
+        const asCy = () => new Jar({ orbit_session: cySession })
+        await connect('ada')
+        const pilot = await startOrbit('node', { ...env, NUXT_ASSISTANT_PILOT_ACCOUNTS: users.ben })
+        extra.push(pilot)
+        const settings = async (jar: Jar, base: string) => (await hop(jar, `${base}/settings`)).text()
+        const section = /<section[^>]*data-assistants[\s=>]/
+
+        // In the pilot (Ben): the section and the list.
+        expect((await hop(as('ben'), `${pilot.base}/api/assistant-connections`)).status).toBe(200)
+        expect(await settings(as('ben'), pilot.base)).toMatch(section)
+
+        // Outside it, with connections (Ada): sees them, and can disconnect, but can't connect anew.
+        const listed = await hop(as('ada'), `${pilot.base}/api/assistant-connections`)
+        expect(listed.status).toBe(200)
+        const active = (await listed.json() as { id: string; status: string }[]).find((c) => c.status === 'connected')!
+        expect(await settings(as('ada'), pilot.base)).toMatch(section)
+        const ended = await hop(as('ada'), `${pilot.base}/api/assistant-connections/${active.id}/disconnect`, { method: 'POST' })
+        expect(ended.status).toBe(200)
+        expect(await ended.json()).toMatchObject({ status: 'disconnected', endedBy: 'you' })
+
+        // Outside it, with none (Cy): no section at all, from the first HTML.
+        expect((await hop(asCy(), `${pilot.base}/api/assistant-connections`)).status).toBe(404)
+        const html = await settings(asCy(), pilot.base)
+        expect(html).toContain('Personal settings')
+        expect(html).not.toContain('data-assistants')
+
+        // With no pilot list, everyone is in it: Cy sees the section, empty.
+        expect(await (await hop(asCy(), `${a.base}/api/assistant-connections`)).json()).toEqual([])
+        expect(await settings(asCy(), a.base)).toContain('data-assistants-empty')
+      })
+
       it('leaves ordinary Orbit untouched, and answers 404 on every assistant path while off or misconfigured', async () => {
         const { NUXT_ASSISTANT_CONNECTIONS: _, ...offEnv } = env
         const [off, broken] = await Promise.all([startOrbit('node', offEnv), startOrbit('node', { ...env, NUXT_ASSISTANT_JWKS: '' })])
