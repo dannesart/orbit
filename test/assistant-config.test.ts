@@ -1,0 +1,102 @@
+// Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
+// described to people. Pure functions: no server, no database.
+import { describe, expect, it } from 'vitest'
+import { connectionAccess, connectionHistory, connectionStatus, sortConnections } from '../app/utils/assistantConnections'
+import { LIFETIMES, assistantIdentity, parseIssuer, pilotAllows, readAssistantSettings } from '../server/assistant/config'
+import { isAssistantPath } from '../server/assistant/paths'
+import { consentLeft } from '../server/assistant/provider'
+
+const KEY = 'k'.repeat(32)
+const JWKS = JSON.stringify({ keys: [{ kty: 'RSA', d: 'private', n: 'x', e: 'AQAB' }] })
+const ON = { assistantConnections: 'on', assistantIssuer: 'https://orbi-t.netlify.app', assistantJwks: JWKS, assistantCookieKeys: KEY, assistantClientHosts: 'claude.ai', assistantPilotAccounts: '' }
+
+describe('assistant settings', () => {
+  it('is off unless explicitly on', () => {
+    for (const value of [undefined, '', 'true', 'ON', 'yes']) expect(readAssistantSettings({ ...ON, assistantConnections: value })).toEqual({ ok: false, reason: 'not enabled' })
+    expect(readAssistantSettings(ON)).toMatchObject({ ok: true, settings: { issuer: 'https://orbi-t.netlify.app', mcpUrl: 'https://orbi-t.netlify.app/mcp' } })
+  })
+
+  it('accepts only an explicit https origin as issuer (http only on loopback)', () => {
+    for (const ok of ['https://orbi-t.netlify.app', 'https://deploy-preview-70--orbi-t.netlify.app', 'http://127.0.0.1:3000', 'http://localhost:4000']) expect(parseIssuer(ok)).toBe(ok)
+    for (const bad of ['', 'http://orbi-t.netlify.app', 'https://orbi-t.netlify.app/', 'https://orbi-t.netlify.app/mcp', 'https://a@orbi-t.netlify.app', 'https://orbi-t.netlify.app?x=1', 'ftp://x.example', 'orbi-t.netlify.app', undefined, 42]) expect(parseIssuer(bad), String(bad)).toBeUndefined()
+  })
+
+  it('fails closed, naming the reason, when something it needs is missing or malformed', () => {
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ assistantIssuer: '' }, /issuer/],
+      [{ assistantIssuer: 'http://orbi-t.netlify.app' }, /issuer/],
+      [{ assistantJwks: '' }, /signing keys/],
+      [{ assistantJwks: JSON.stringify({ keys: [{ kty: 'RSA', n: 'x', e: 'AQAB' }] }) }, /signing keys/], // public key only
+      [{ assistantCookieKeys: 'short' }, /cookie keys/],
+      [{ assistantClientHosts: 'claude.ai,not a host' }, /hosts/],
+      [{ assistantPilotAccounts: 'not-an-id' }, /pilot/],
+    ]
+    for (const [change, reason] of cases) {
+      const read = readAssistantSettings({ ...ON, ...change })
+      expect(read.ok, JSON.stringify(change)).toBe(false)
+      expect(!read.ok && read.reason).toMatch(reason)
+    }
+  })
+
+  it('restricts the pilot to the listed accounts only while a list is set', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const open = readAssistantSettings(ON)
+    const pilot = readAssistantSettings({ ...ON, assistantPilotAccounts: ` ${id} ` })
+    if (!open.ok || !pilot.ok) throw new Error('settings')
+    expect(pilotAllows(open.settings, 'anyone')).toBe(true)
+    expect(pilotAllows(pilot.settings, id)).toBe(true)
+    expect(pilotAllows(pilot.settings, '7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBe(false)
+  })
+})
+
+describe('assistant identity', () => {
+  const settings = { clientHosts: ['claude.ai'] }
+  it('is Orbit\'s name for an allowed https host, never the name a client gives itself', () => {
+    expect(assistantIdentity(settings, 'https://claude.ai/oauth/mcp-oauth-client-metadata')).toEqual({ name: 'Claude', host: 'claude.ai' })
+    expect(assistantIdentity({ clientHosts: ['assistant.example'] }, 'https://assistant.example/client.json')).toEqual({ name: 'assistant.example', host: 'assistant.example' })
+  })
+  it('refuses anything else', () => {
+    for (const id of ['http://claude.ai/x', 'https://claude.ai:8443/x', 'https://user@claude.ai/x', 'https://claude.ai.evil.example/x', 'https://evil.example/claude.ai', 'Claude', '', null, 'client-123']) expect(assistantIdentity(settings, id), String(id)).toBeUndefined()
+  })
+})
+
+describe('absolute consent', () => {
+  const at = 1_000_000_000
+  it('never extends past 90 days from consent, however often tokens are refreshed', () => {
+    expect(consentLeft(at, LIFETIMES.refreshToken, at)).toBe(LIFETIMES.refreshToken) // fresh: capped at 30 days
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 80 * 86_400)).toBe(10 * 86_400) // 80 days in: 10 days left
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 90 * 86_400)).toBe(0)
+    expect(consentLeft(at, LIFETIMES.refreshToken, at + 400 * 86_400)).toBe(0)
+    expect(consentLeft(at, LIFETIMES.consent, at + 1)).toBe(LIFETIMES.consent - 1)
+  })
+})
+
+describe('the assistant guard\'s reach', () => {
+  it('covers only the assistant\'s own paths', () => {
+    for (const p of ['/mcp', '/oauth/authorize', '/oauth/token', '/connect/abc', '/connect/abc/approve', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration', '/api/assistant-connections', '/api/assistant-connections/x/disconnect']) expect(isAssistantPath(p), p).toBe(true)
+    for (const p of ['/', '/settings', '/sign-in', '/welcome', '/new', '/w/abc', '/w/abc/people', '/api/me', '/api/auth/code', '/api/workspaces', '/api/invitations', '/invitations/abc', '/favicon.svg', '/_nuxt/x.js', '/fonts/inter/InterVariable.woff2', '/connections', '/connect', '/mcpx', '/oauthx', '/.well-known/security.txt', '/api/assistant-connectionsx']) expect(isAssistantPath(p), p).toBe(false)
+  })
+})
+
+describe('how a connection is described', () => {
+  const base = { id: '1', name: 'Claude', website: 'claude.ai', connectedAt: '2026-12-10T10:00:00Z', endedAt: null, endedBy: null }
+  it('in plain words, with no protocol terms', () => {
+    const connected = { ...base, status: 'connected' as const }
+    const byYou = { ...base, status: 'disconnected' as const, endedAt: '2026-12-12T10:00:00Z', endedBy: 'you' as const }
+    const byAssistant = { ...byYou, endedBy: 'assistant' as const }
+    const byOrbit = { ...byYou, endedBy: 'orbit' as const }
+    const expired = { ...base, status: 'expired' as const, endedAt: '2027-03-10T10:00:00Z' }
+    expect([connected, byYou, expired].map(connectionStatus)).toEqual(['Connected', 'Disconnected', 'Expired'])
+    expect(connectionHistory(connected, 'en-GB')).toBe('Connected 10 Dec 2026')
+    expect(connectionHistory(byYou, 'en-GB')).toBe('Connected 10 Dec 2026 · Disconnected 12 Dec 2026')
+    expect(connectionHistory(byAssistant, 'en-GB')).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
+    expect(connectionHistory(byOrbit, 'en-GB')).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
+    expect(connectionHistory(expired, 'en-GB')).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
+    expect(connectionAccess(connected)).toMatch(/can’t see or change anything in your workspaces/)
+    expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
+    for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
+      expect(`${connectionStatus(c)} ${connectionHistory(c)} ${connectionAccess(c)}`).not.toMatch(/oauth|token|scope|grant|client|issuer|mcp/i)
+    }
+    expect(sortConnections([byYou, connected]).map((c) => c.status)).toEqual(['connected', 'disconnected'])
+  })
+})

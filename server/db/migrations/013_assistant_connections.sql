@@ -52,8 +52,10 @@ CREATE INDEX oauth_records_uid_idx ON orbit.oauth_records (issuer, model, uid_ha
 CREATE INDEX oauth_records_expiry_idx ON orbit.oauth_records (expires_at);
 
 REVOKE ALL ON orbit.assistant_connections, orbit.oauth_records FROM PUBLIC;
--- Connections are ended, never deleted by the app (they go with the account).
-GRANT SELECT, INSERT, UPDATE ON orbit.assistant_connections TO orbit_app;
+-- Connections are ended, never deleted by the app (they go with the account), and the app can't
+-- rewrite who, what or when: only record use and end them. Consent can't be extended in the database.
+GRANT SELECT, INSERT ON orbit.assistant_connections TO orbit_app;
+GRANT UPDATE (last_used_at, ended_at, ended_reason) ON orbit.assistant_connections TO orbit_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON orbit.oauth_records TO orbit_app;
 
 -- As in 001: Supabase's API roles get nothing here, even if the schema were ever exposed.
