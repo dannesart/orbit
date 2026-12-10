@@ -3,15 +3,14 @@ useHead({ title: 'Orbit' })
 
 const route = useRoute()
 const account = useAccount()
-// Same question, also used to change an existing name (from the account menu).
-const changing = Boolean(account.value?.name)
-// Where to continue afterwards: where they were going when Orbit asked, or where they changed it from.
+// The first-time question only (changing a name later is Personal settings). Where to continue
+// afterwards: where they were going when Orbit asked.
 const back = safeDestination(route.query.back) ?? '/'
-const name = ref(account.value?.name ?? '')
+const name = ref('')
 const error = ref('')
 const saving = ref(false)
 const input = useTemplateRef<HTMLInputElement>('input')
-onMounted(() => (changing ? input.value?.select() : input.value?.focus()))
+onMounted(() => input.value?.focus())
 
 async function save() {
   error.value = ''
@@ -41,7 +40,7 @@ async function save() {
         <label for="name">What should we call you?</label>
       </h1>
       <p id="name-hint" class="mt-2 text-center text-slate-500">
-        {{ changing ? 'Change it whenever you like.' : 'That’s all we need for now.' }}
+        That’s all we need for now.
       </p>
 
       <input
@@ -63,11 +62,8 @@ async function save() {
 
       <button type="submit" :disabled="saving" class="btn-primary btn-block mt-4" :aria-busy="saving">
         <Spinner v-if="saving" />
-        {{ saving ? 'Saving…' : changing ? 'Save' : 'Continue' }}
+        {{ saving ? 'Saving…' : 'Continue' }}
       </button>
-      <p v-if="changing" class="mt-4 text-center text-sm">
-        <NuxtLink :to="back" class="link">Never mind</NuxtLink>
-      </p>
     </form>
   </OrbitStage>
 </template>

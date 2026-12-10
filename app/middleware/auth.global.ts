@@ -20,5 +20,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   // One question before anything else, asked once: new people and existing people without a
   // name answer it on their next visit; their workspaces are untouched either way.
   if (!account.value.name && to.path !== '/welcome') return navigateTo(welcomePath(to.fullPath))
-  if (account.value.name && to.path === '/welcome' && !to.query.change) return navigateTo(safeDestination(to.query.back) ?? '/')
+  // Changing a name lives in Personal settings now; an old "change" link still arrives there, keeping its way back.
+  if (account.value.name && to.path === '/welcome') {
+    const back = safeDestination(to.query.back)
+    return navigateTo(to.query.change ? { path: '/settings', query: back ? { back } : {} } : (back ?? '/'))
+  }
 })

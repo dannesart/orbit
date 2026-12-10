@@ -7,9 +7,12 @@ const ids = useId()
 
 const name = computed(() => account.value?.name ?? account.value?.email ?? '')
 
-function changeName() {
+// Personal settings belongs to the account, not to the workspace it's opened from; it only
+// remembers that place as the way back (validated there by safeDestination).
+function openPersonalSettings() {
   open.value = false
-  navigateTo({ path: '/welcome', query: { change: '1', back: route.fullPath } })
+  if (route.path === '/settings') return
+  navigateTo({ path: '/settings', query: { back: route.fullPath } })
 }
 
 // Closed first: if the page asks (unsaved work) and the answer is to stay, the menu isn't left open.
@@ -52,14 +55,14 @@ function chooseSignOut() {
           <p :id="`${ids}-email`" class="truncate text-sm text-slate-500">{{ account?.email }}</p>
         </div>
         <div class="mx-1.5 my-1.5 border-t border-slate-100" role="separator" />
-        <MenuItem @click="changeName">
+        <MenuItem @click="openPersonalSettings">
           <template #icon>
-            <!-- The same pencil that edits a workspace's purpose. -->
+            <!-- A person: settings that belong to you, not to a workspace. -->
             <svg viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 2.5 13.5 5 6 12.5 3 13l.5-3L11 2.5Z" />
+              <circle cx="8" cy="5.5" r="2.5" /><path d="M3 13.5c.6-2.4 2.6-3.8 5-3.8s4.4 1.4 5 3.8" />
             </svg>
           </template>
-          Change name
+          Personal settings
         </MenuItem>
         <MenuItem @click="chooseSignOut">
           <template #icon>
