@@ -23,6 +23,7 @@ import { type Draft, draftFrom } from '~/definitions/draft'
 import { askedVersion, catalogueKey, libraryKey, libraryPath, propertyCount, statusOf, versionPath } from '~/definitions/library'
 import LivePreview from '~/definitions/LivePreview.vue'
 import NextVersion from '~/definitions/NextVersion.vue'
+import VersionMenu from '~/definitions/VersionMenu.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
 const route = useRoute()
@@ -198,51 +199,31 @@ const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-full px
           <NuxtLink :to="versionTo(latest.version)" class="link mt-3 inline-block text-sm">Show version {{ latest.version }}, the latest</NuxtLink>
         </section>
 
-        <div v-else class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_15rem]">
-          <section class="min-w-0 card p-4 sm:p-8" aria-labelledby="version-title" data-definition-detail>
-            <p v-if="justSaved === shown.version" class="mb-5 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200" role="status" data-version-saved>
-              Version {{ shown.version }} is saved.<template v-if="shown.version > 1"> Version {{ shown.version - 1 }} is exactly as it was.</template>
-            </p>
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
-              <h2 id="version-title" class="text-lg font-semibold tracking-tight text-slate-900" data-definition-version>Version {{ shown.version }}</h2>
-              <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600" data-published-badge>
-                <DefinitionsIcon name="lock" class="mr-0.5 inline size-3 -translate-y-px" />Published{{ isLatest ? ' · latest' : '' }}
-              </span>
-              <span class="text-sm text-slate-500">{{ propertyCount(shown.fields.length) }}</span>
-              <span v-if="shown.name !== definition.name" class="text-sm text-slate-500" data-published-as>· published as {{ shown.name }}</span>
-              <button v-if="definition.mayCreateVersions" type="button" class="btn-secondary ml-auto" :title="`A draft from version ${latest.version}, the latest`" data-new-version @click="newVersion">
-                New version
-              </button>
-            </div>
-            <p v-if="!isLatest" class="mt-3 text-sm text-slate-500" data-earlier-version>
-              An earlier version, exactly as published. <NuxtLink :to="versionTo(latest.version)" class="link">Show the latest</NuxtLink>
-            </p>
-            <!-- The whole contract: local objects open, references naming exactly the version they use, unfolding to it -->
-            <div class="mt-5 rounded-2xl px-3 py-2 ring-1 ring-slate-200/80" data-definition-properties>
-              <ContractTree :key="shown.version" :fields="shown.fields" :catalogue="catalogue" :version-href="versionHref" />
-            </div>
-          </section>
+        <section v-else class="min-w-0 card p-4 sm:p-8" aria-labelledby="version-title" data-definition-detail>
+          <p v-if="justSaved === shown.version" class="mb-5 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200" role="status" data-version-saved>
+            Version {{ shown.version }} is saved.<template v-if="shown.version > 1"> Version {{ shown.version - 1 }} is exactly as it was.</template>
+          </p>
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <!-- The version shown, and every other one: newest first, the latest marked -->
+            <VersionMenu heading-id="version-title" :versions="versions" :shown="shown.version" :latest="latest.version" :to="versionTo" />
+            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600" data-published-badge>
+              <DefinitionsIcon name="lock" class="mr-0.5 inline size-3 -translate-y-px" />Published
+            </span>
+            <span class="text-sm text-slate-500">{{ propertyCount(shown.fields.length) }}</span>
+            <span v-if="shown.name !== definition.name" class="text-sm text-slate-500" data-published-as>· published as {{ shown.name }}</span>
+            <button v-if="definition.mayCreateVersions" type="button" class="btn-secondary ml-auto" :title="`A draft from version ${latest.version}, the latest`" data-new-version @click="newVersion">
+              New version
+            </button>
+          </div>
+          <p v-if="!isLatest" class="mt-3 text-sm text-slate-500" data-earlier-version>
+            An earlier version, exactly as published. <NuxtLink :to="versionTo(latest.version)" class="link">Show the latest</NuxtLink>
+          </p>
+          <!-- The whole contract: local objects open, references naming exactly the version they use, unfolding to it -->
+          <div class="mt-5 rounded-2xl px-3 py-2 ring-1 ring-slate-200/80" data-definition-properties>
+            <ContractTree :key="shown.version" :fields="shown.fields" :catalogue="catalogue" :version-href="versionHref" />
+          </div>
+        </section>
 
-          <!-- Every version: always in view on wide screens -->
-          <nav class="self-start" aria-label="Versions" data-version-history>
-            <h2 class="px-1 text-xs font-medium text-slate-500">Versions <span class="text-slate-400">{{ versions.length }}</span></h2>
-            <ul class="mt-2 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
-              <li v-for="v in [...versions].reverse()" :key="v.version" class="shrink-0">
-                <NuxtLink
-                  :to="versionTo(v.version)"
-                  replace
-                  :aria-current="v.version === shown.version ? 'page' : undefined"
-                  class="flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-                  :class="v.version === shown.version ? 'bg-accent-50 font-medium text-accent-800' : 'text-slate-700 hover:bg-white'"
-                  :data-version-link="v.version"
-                >
-                  <span>Version {{ v.version }}<template v-if="v.version === latest.version"> · latest</template></span>
-                  <span class="hidden text-xs text-slate-500 lg:inline">{{ propertyCount(v.fields.length) }}</span>
-                </NuxtLink>
-              </li>
-            </ul>
-          </nav>
-        </div>
       </section>
 
       <!-- Preview -->
