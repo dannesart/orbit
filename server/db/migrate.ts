@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import postgres, { type Sql } from 'postgres'
+import { databaseSsl } from './tls.ts'
 
 const dir = fileURLToPath(new URL('./migrations/', import.meta.url))
 
@@ -33,7 +34,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error('Set MIGRATION_DATABASE_URL (see .env.example).')
     process.exit(1)
   }
-  const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, ssl: 'require' })
+  const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, ssl: databaseSsl(url) }) // verified TLS unless local: tls.ts
   try {
     const applied = await migrate(sql)
     console.log(applied.length ? `Applied: ${applied.join(', ')}` : 'Database is up to date.')
