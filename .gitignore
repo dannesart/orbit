@@ -6,3 +6,6 @@ dist
 .env
 *.log
 .netlify
+
+# Generated deployment artifacts from the concluded A1.2b spike: never committed
+.spike-artifact/
