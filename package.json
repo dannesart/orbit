@@ -25,7 +25,8 @@
     "oidc-provider": "9.16.1",
     "postgres": "^3.4.9",
     "vue": "^3.5.45",
-    "vue-router": "^5.5.1"
+    "vue-router": "^5.5.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",

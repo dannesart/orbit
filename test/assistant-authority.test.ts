@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection, disconnect } from '../server/assistant/connections'
 import { mayChangeAssistantPolicy, mayUseAssistantCapability } from '../server/utils/authority'
 import {
-  assistantWorkspaceAuthority, authorizeAssistant, getWorkspaceAssistants, revokeAssistant, setAssistantPolicy,
+  assistantAuthorizedWorkspaces, assistantWorkspaceAuthority, authorizeAssistant, getWorkspaceAssistants, revokeAssistant, setAssistantPolicy,
 } from '../server/utils/assistant-authority'
 import { transferOwnership } from '../server/utils/ownership'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -276,5 +276,29 @@ describe('ownership and deletion', () => {
     expect(await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).toHaveLength(0)
     expect(await sql()`SELECT 1 FROM orbit.assistant_workspace_authorizations WHERE workspace_id = ${w.ws}`).toHaveLength(0)
     expect(await access(w.member, w.conn.member.grantId, other)).not.toBeNull()
+  })
+})
+
+describe('the workspaces an assistant may read', () => {
+  it('are exactly those where the authority check holds, by name then identity, with nothing but identity and name', async () => {
+    const w = await world()
+    const named = async (name: string) => {
+      const id = (await createWorkspace(sql(), w.owner, name)).id
+      await join(w.member, id)
+      await setAssistantPolicy(sql(), w.owner, id, READ, true)
+      return id
+    }
+    const [zed, alpha, beta, unauthorized] = [await named('zed'), await named('Alpha'), await named('beta'), await named('Unauthorized')]
+    for (const ws of [zed, alpha, beta]) await authorizeAssistant(sql(), w.member, ws, w.conn.member.id, READ, ISSUER)
+    const listed = await assistantAuthorizedWorkspaces(sql(), { issuer: ISSUER, grantId: w.conn.member.grantId, userId: w.member, capability: READ })
+    expect(listed).toEqual([{ id: alpha, name: 'Alpha' }, { id: beta, name: 'beta' }, { id: zed, name: 'zed' }])
+    for (const ws of [zed, alpha, beta, unauthorized, w.ws]) {
+      expect(!!(await access(w.member, w.conn.member.grantId, ws)), ws).toBe(listed.some((l) => l.id === ws))
+    }
+    // Another connection of the same person, another deployment, another person: nothing.
+    const other = await connect(w.member)
+    expect(await assistantAuthorizedWorkspaces(sql(), { issuer: ISSUER, grantId: other.grantId, userId: w.member, capability: READ })).toEqual([])
+    expect(await assistantAuthorizedWorkspaces(sql(), { issuer: OTHER_ISSUER, grantId: w.conn.member.grantId, userId: w.member, capability: READ })).toEqual([])
+    expect(await assistantAuthorizedWorkspaces(sql(), { issuer: ISSUER, grantId: w.conn.member.grantId, userId: w.owner, capability: READ })).toEqual([])
   })
 })

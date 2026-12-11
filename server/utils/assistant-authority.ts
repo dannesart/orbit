@@ -226,7 +226,8 @@ export async function revokeAssistant(
 /**
  * Whether the assistant behind `grantId` (its person `userId`, in deployment `issuer`) may use
  * `capability` in `workspaceId` right now: all five conditions, in one statement. The one check every
- * assistant access to workspace data must pass (A1.3b's Definition tools will call it per request).
+ * assistant access to workspace data must pass (the Definition tools call it on every request, in the same
+ * read-only snapshot as their read: server/assistant/definition-tools.ts).
  * Returns the authorization that permits it, or null.
  */
 export async function assistantWorkspaceAuthority(
@@ -247,4 +248,31 @@ export async function assistantWorkspaceAuthority(
        AND p.workspace_id = a.workspace_id AND p.capability = a.capability AND p.disabled_at IS NULL
        AND ${db.unsafe(SQL_MAY_USE_ASSISTANT_CAPABILITY[capability])}`
   return row ? { authorizationId: row.id } : null
+}
+
+/**
+ * The workspaces where the assistant behind `grantId` may use `capability` right now: exactly those for
+ * which assistantWorkspaceAuthority holds (the same five conditions, the same joins), and only what's
+ * needed to choose one: its identity and name. Ordered by name, then identity. Never anything about
+ * workspaces it can't use, their members or their purpose.
+ */
+export async function assistantAuthorizedWorkspaces(
+  db: Queryable,
+  { issuer, grantId, userId, capability }: { issuer: string; grantId: string; userId: string; capability: AssistantCapability },
+): Promise<{ id: string; name: string }[]> {
+  if (!isOrbitId(userId)) return []
+  return db<{ id: string; name: string }[]>`
+    SELECT w.id, w.name
+      FROM orbit.assistant_workspace_authorizations a
+      JOIN orbit.assistant_connections c ON c.id = a.connection_id
+      JOIN orbit.memberships m ON m.id = a.membership_id
+      JOIN orbit.workspaces w ON w.id = m.workspace_id
+      JOIN orbit.workspace_assistant_policies p ON p.id = a.policy_id
+     WHERE a.user_id = ${userId} AND a.capability = ${capability} AND a.ended_at IS NULL
+       AND c.issuer = ${issuer} AND c.grant_id = ${grantId} AND c.user_id = a.user_id AND ${db.unsafe(LIVE_CONNECTION)}
+       AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
+       AND p.workspace_id = a.workspace_id AND p.capability = a.capability AND p.disabled_at IS NULL
+       AND ${db.unsafe(SQL_MAY_USE_ASSISTANT_CAPABILITY[capability])}
+     ORDER BY lower(w.name), w.id
+     LIMIT 500`
 }

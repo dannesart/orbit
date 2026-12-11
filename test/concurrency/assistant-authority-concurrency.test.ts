@@ -179,3 +179,21 @@ describe('revoking while the capability is disabled', () => {
     expect(await access(w)).toBeNull()
   })
 })
+
+describe('a read in progress while authority is revoked (when a read is authorized)', () => {
+  it('a read keeps the snapshot it was authorized in; the next one, begun after the revocation, is refused', async () => {
+    const w = await world()
+    expect(await authorize(w, { sql: pg.admin })).toMatchObject({ ok: true })
+    // As every assistant tool call does: authority and the read in one read-only snapshot.
+    await A.sql`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`
+    try {
+      expect(await assistantWorkspaceAuthority(A.sql, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: READ })).not.toBeNull()
+      expect(await revokeAssistant(C.sql, w.member, w.ws, w.connection, READ)).toMatchObject({ ok: true }) // commits meanwhile, without waiting
+      // Still the snapshot it was authorized in: consistent, as if it had finished before the revocation.
+      expect(await assistantWorkspaceAuthority(A.sql, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: READ })).not.toBeNull()
+    } finally {
+      await A.sql`COMMIT`
+    }
+    expect(await access(w)).toBeNull() // every read that begins after the revocation is refused
+  })
+})

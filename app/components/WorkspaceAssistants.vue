@@ -84,7 +84,8 @@ function explanation(state: CapabilityState, action: string) {
   <section v-if="available" class="animate-rise card mt-6 p-6 sm:p-8" aria-labelledby="ws-assistants" data-workspace-assistants>
     <h2 id="ws-assistants" class="text-lg font-semibold tracking-tight text-slate-900">Assistants</h2>
     <p class="mt-1 text-sm text-pretty text-slate-500">
-      An assistant can only work with this workspace when the workspace allows it and its person authorizes it.
+      A connected assistant can read this workspace’s Definitions only when the workspace allows it and its person authorizes
+      it here. Assistants can’t change anything.
     </p>
 
     <div v-if="error || !data" class="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-slate-200/70" role="alert" data-workspace-assistants-error>

@@ -454,7 +454,7 @@ export async function listDefinitions(db: Db, userId: string, workspaceId: strin
 }
 
 /** One Definition with all its versions, for a member of its workspace; null for anyone else, or a Definition that isn't here. */
-export async function getDefinition(db: Db, userId: string, workspaceId: string, definitionId: string): Promise<DefinitionDetail | null> {
+export async function getDefinition(db: Queryable, userId: string, workspaceId: string, definitionId: string): Promise<DefinitionDetail | null> {
   if (!isOrbitId(definitionId)) return null
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null
@@ -497,7 +497,7 @@ export interface DefinitionCatalogue {
  * and what references are resolved against on the page: exactly this workspace's versions, never
  * another's. Null for anyone else.
  */
-export async function listCatalogue(db: Db, userId: string, workspaceId: string): Promise<DefinitionCatalogue | null> {
+export async function listCatalogue(db: Queryable, userId: string, workspaceId: string): Promise<DefinitionCatalogue | null> {
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null
   const rows = await db<{ id: string; name: string; description: string; icon: string; color: string; version: number; versionName: string; fields: Field[] }[]>`

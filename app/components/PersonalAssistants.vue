@@ -48,7 +48,7 @@ function stateOf(row: CatalogueRow) {
 function information(row: CatalogueRow) {
   if (row.connection) return `${connectionHistory(row.connection)}. ${connectionAccess(row.connection)} You can disconnect it at any time.`
   if (!row.available) return `${row.name} can’t be connected to Orbit yet. For now, Claude is the assistant you can connect.`
-  return `You connect ${row.name} from ${row.name} itself, as a custom connector; it shows here as Connected once it has finished connecting. ${row.name} can then see that it’s connected to your account. It can’t see or change anything in your workspaces. A connection lasts up to 90 days, and you can disconnect it here at any time.`
+  return `You connect ${row.name} from ${row.name} itself, as a custom connector; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: it can read Definitions only in workspaces that allow it and where you’ve authorized it, and it can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
 }
 function subline(row: CatalogueRow) {
   if (row.connection) return `${row.connection.website} · ${connectionHistory(row.connection)}`
