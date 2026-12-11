@@ -13,17 +13,16 @@ import type { Role } from './workspaces'
  * an answer before writing, and as SQL, checked again inside the very statement that writes, so
  * a decision and its write can never drift apart. Tests check that both always agree.
  *
- * Assistants (A1.3a; server/utils/assistant-authority.ts, migration 014). A person's assistant
+ * Assistants (server/utils/assistant-authority.ts, migrations 014 and 015). A person's assistant
  * connection is identity, not authority: an assistant acts in a workspace only within its person's
  * own authority, never beyond it. It may use a capability there only while, at the moment of access,
- * its connection is live, its person is a member (under the same membership it was authorized under)
+ * its connection is live, its person is a member (under the same membership it was allowed in under)
  * whose own permissions cover the capability (mayUseAssistantCapability), the workspace's policy
- * permits it (mayChangeAssistantPolicy: the owner decides; disabled by default; permitting it
- * authorizes nobody), and the person has explicitly authorized that connection for that capability
- * there (owners too). Capabilities are named one by one (AssistantCapability): a new one is covered
- * by nothing given before it. Authority never silently returns: revoking ends one authorization and
- * leaves the connection; disabling the capability, losing membership or disconnecting ends every
- * authorization depending on it, and enabling again, rejoining or connecting again restores none.
+ * permits it now (mayChangeAssistantPolicy: the owner decides; disabled by default; permitting it
+ * lets no assistant in), and the person has allowed that connection to take part there (owners too).
+ * Participation covers ordinary read capabilities only, never other classes. The policy changes
+ * effective authority at once, both ways, and never ends a participation; ending it, losing
+ * membership or disconnecting ends it, and rejoining or connecting again restores nothing.
  */
 
 /** Someone's standing in one workspace. */
@@ -107,23 +106,24 @@ export function mayEditWorkflowDraft(actor: Standing, createdBy: string): boolea
 }
 
 /**
- * What an assistant may be authorized to do in a workspace, each named explicitly. A new capability
- * is a new value here (and in migration 014's CHECK): no policy or authorization made before it
- * covers it. There is no "all".
+ * What a workspace may permit assistants to do, each named explicitly, with its class
+ * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in
+ * migration 014's policy CHECK): no policy made before it covers it, so the owner decides whether to
+ * permit it. There is no "all".
  */
 export type AssistantCapability = 'read_definitions'
 
 /**
  * Whether `actor` may change which capabilities the workspace permits to assistants: the owner only.
- * Permitting a capability authorizes nobody: each person authorizes their own assistant.
+ * Permitting a capability lets no assistant in: each person decides where their own may take part.
  */
 export function mayChangeAssistantPolicy(actor: Standing): boolean {
   return actor.owner
 }
 
 /**
- * Whether `actor`'s own permissions here cover `capability`, so their assistant may be authorized
- * for it: an assistant never exceeds its person. Read Definitions: every member, as every member may
+ * Whether `actor`'s own permissions here cover `capability`, so their assistant may use it: an
+ * assistant never exceeds its person. Read Definitions: every member, as every member may
  * discover and view the workspace's Definitions.
  */
 export function mayUseAssistantCapability(actor: Standing, capability: AssistantCapability): boolean {

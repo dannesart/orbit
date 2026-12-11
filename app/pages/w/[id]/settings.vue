@@ -2,9 +2,9 @@
   Workspace Settings (About, for members): one section at a time, chosen by tabs.
 
     General     the workspace's name and purpose: edited by its owner and stewards, read by everyone.
-    Assistants  what assistants may do here (WorkspaceAssistants): the workspace's own policy, and
-                the person's own assistants' authorizations. Offered only where assistant
-                connections are available in this deployment.
+    Assistants  what assistants may do here (WorkspaceAssistants): the workspace's own policy only.
+                Where each person's assistants take part is theirs to choose, in Personal settings.
+                Offered only where assistant connections are available in this deployment.
 
   The section is in the address (workspaceSettings.ts), so a refresh or a link opens the same one.
   Both are rendered and only the selected one shown, so moving between them keeps what was typed.

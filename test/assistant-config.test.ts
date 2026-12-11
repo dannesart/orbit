@@ -1,7 +1,7 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections } from '../app/utils/assistantConnections'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -100,13 +100,40 @@ describe('how a connection is described', () => {
     expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
     expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
     expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
-    expect(connectionAccess(connected)).toMatch(/can read Definitions only in workspaces that allow it and where you’ve authorized it/)
+    expect(connectionAccess(connected)).toMatch(/only take part in the workspaces you choose below, and only in what each of them allows assistants to read/)
     expect(connectionAccess(connected)).toMatch(/can’t change anything/)
     expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
     for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
       expect(`${connectionStatus(c)} ${connectionHistory(c)} ${connectionAccess(c)}`).not.toMatch(/oauth|token|scope|grant|client|issuer|mcp/i)
     }
     expect(sortConnections([byYou, connected]).map((c) => c.status)).toEqual(['connected', 'disconnected'])
+  })
+})
+
+describe('Workspace access, under a connected assistant', () => {
+  const access = {
+    workspaces: [
+      { id: 'w1', name: 'Alpha', allows: [{ capability: 'read_definitions' as const, label: 'Read Definitions' }] },
+      { id: 'w2', name: 'Beta', allows: [] },
+    ],
+    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z' }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z' }],
+  }
+
+  it('lists every workspace, on only where this connection takes part, with what each allows as words, never as controls', () => {
+    expect(workspaceAccessRows(access, 'c1')).toEqual([
+      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions' },
+      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet' }, // taking part where nothing is allowed yet is fine
+    ])
+    expect(workspaceAccessRows(access, 'c2').map((r) => r.on)).toEqual([true, false]) // another connection's choices are its own
+    expect(workspaceAccessRows({ workspaces: [], participations: [] }, 'c1')).toEqual([])
+  })
+
+  it('says what turning a workspace on means: current and future read-only access, as the workspace allows, within the person’s own', () => {
+    const words = workspaceConsentWords('Claude')
+    expect(words).toMatch(/Choose the workspaces Claude may take part in/)
+    expect(words).toMatch(/read-only access that workspace allows assistants, now and as it allows more later, within your own access/)
+    expect(words).toMatch(/can’t change anything/)
+    expect(words).toMatch(/Turning a workspace off ends all of its access there/)
   })
 })
 

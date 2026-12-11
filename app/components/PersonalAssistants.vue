@@ -3,7 +3,10 @@
   assistants this person can connect to their own Orbit account (in this deployment), always listed,
   each in a compact row:
     available, not connected   Connect (how to connect it from the assistant) and an information toggle
-    connected                  Connected, Disconnect (one confirmation) and an information toggle
+    connected                  Connected, Disconnect (one confirmation) and an information toggle, and
+                               beneath it Workspace access: one switch per workspace the person belongs
+                               to, for whether it may take part there, with what that workspace allows
+                               assistants now as quiet secondary words (never a control)
     not available yet          a disabled Connect and an information toggle saying so
   A row is Connected only when the server holds a live connection for it: one the assistant completed
   (it redeemed its authorization code), never consent alone, never inferred. Ended connections
@@ -15,12 +18,17 @@
   personal area's frame) and carried into hydration, so nothing appears and then vanishes.
   Any other failure keeps the section and says the assistants couldn't be loaded, with a retry: it
   never shows "not connected" for something it couldn't read.
+
+  Workspace access is where (Personal settings), never what: what assistants may do in a workspace is
+  its owner's choice (Workspace Settings → Assistants). Turning a workspace on is the person's consent
+  to every ordinary read that workspace allows assistants, now and later, within their own access;
+  turning it off ends all of that assistant's access there. The server decides every change.
 -->
 <script setup lang="ts">
 import { statusOf } from '~/definitions/library'
 import {
-  type AssistantConnection, type CatalogueRow,
-  catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections,
+  type AssistantConnection, type AssistantConnections, type CatalogueRow, type WorkspaceAccessRow,
+  catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, workspaceAccessRows, workspaceConsentWords,
 } from '~/utils/assistantConnections'
 
 const { data, error, pending, refresh } = await useAssistantConnections()
@@ -33,6 +41,7 @@ const informing = ref<string | null>(null) // the row whose information is open
 const instructing = ref<CatalogueRow | null>(null) // Connect: how to connect it
 const choosing = ref<AssistantConnection | null>(null) // Disconnect: the one confirmation
 const busy = ref(false)
+const changing = ref<string | null>(null) // the workspace switch whose change is with the server: connection:workspace
 const notice = ref('')
 const problem = ref('')
 
@@ -48,7 +57,7 @@ function stateOf(row: CatalogueRow) {
 function information(row: CatalogueRow) {
   if (row.connection) return `${connectionHistory(row.connection)}. ${connectionAccess(row.connection)} You can disconnect it at any time.`
   if (!row.available) return `${row.name} can’t be connected to Orbit yet. For now, Claude is the assistant you can connect.`
-  return `You connect ${row.name} from ${row.name} itself, as a custom connector; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: it can read Definitions only in workspaces that allow it and where you’ve authorized it, and it can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
+  return `You connect ${row.name} from ${row.name} itself, as a custom connector; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants to read. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
 }
 function subline(row: CatalogueRow) {
   if (row.connection) return `${row.connection.website} · ${connectionHistory(row.connection)}`
@@ -62,7 +71,12 @@ async function disconnect() {
   problem.value = ''
   try {
     const ended = await $fetch<AssistantConnection>(`/api/assistant-connections/${target.id}/disconnect`, { method: 'POST' })
-    data.value = { ...data.value, connections: sortConnections(data.value.connections.map((c) => (c.id === ended.id ? ended : c))) }
+    data.value = {
+      ...data.value,
+      connections: sortConnections(data.value.connections.map((c) => (c.id === ended.id ? ended : c))),
+      // Its participations ended with it (the server records that): no workspace shows it as taking part.
+      access: { ...data.value.access, participations: data.value.access.participations.filter((p) => p.connectionId !== ended.id) },
+    }
     notice.value = `${ended.name} is disconnected.`
     choosing.value = null
   } catch (e: unknown) {
@@ -72,6 +86,25 @@ async function disconnect() {
     await load() // show how things are now
   } finally {
     busy.value = false
+  }
+}
+
+/** Lets the assistant take part in a workspace, or ends that: the server's answer is how it now stands. */
+async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessRow) {
+  if (changing.value || !data.value) return
+  changing.value = `${connection.id}:${w.id}`
+  notice.value = ''
+  problem.value = ''
+  try {
+    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}`, { method: w.on ? 'DELETE' : 'PUT' })
+    data.value = { ...data.value, access }
+    notice.value = w.on ? `${connection.name} no longer has any access in ${w.name}.` : `${connection.name} may now take part in ${w.name}.`
+  } catch (e: unknown) {
+    if (statusOf(e) === 401) return navigateTo('/sign-in')
+    problem.value = `That didn’t work for ${w.name}. Please try again.`
+    await load() // show how things are now
+  } finally {
+    changing.value = null
   }
 }
 </script>
@@ -134,6 +167,34 @@ async function disconnect() {
             class="mt-2 ml-13 rounded-xl bg-slate-50 px-3 py-2 text-xs text-pretty text-slate-600 ring-1 ring-slate-200/70"
             data-assistant-information
           >{{ information(row) }}</p>
+          <!-- Workspace access: where this assistant may take part, one switch per workspace -->
+          <section v-if="row.connection" class="mt-3 ml-13" :aria-labelledby="`workspace-access-${row.key}`" data-workspace-access>
+            <h3 :id="`workspace-access-${row.key}`" class="text-sm font-medium text-slate-900">Workspace access</h3>
+            <p class="mt-0.5 text-xs text-pretty text-slate-500" data-workspace-consent>{{ workspaceConsentWords(row.name) }}</p>
+            <p v-if="!data.access.workspaces.length" class="mt-2 text-xs text-slate-500" data-workspace-access-empty>You don’t belong to any workspace yet.</p>
+            <ul v-else class="mt-2 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70">
+              <li
+                v-for="w in workspaceAccessRows(data.access, row.connection.id)"
+                :key="w.id"
+                class="flex items-center gap-3 px-3 py-2.5"
+                :data-workspace-access-row="w.id"
+                :data-workspace-access-on="w.on"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
+                  <p class="truncate text-xs text-slate-500" data-workspace-allows>{{ w.allows }}</p>
+                </div>
+                <ToggleSwitch
+                  :checked="w.on"
+                  :label="`Let ${row.name} take part in ${w.name}`"
+                  :disabled="!!changing"
+                  :busy="changing === `${row.connection.id}:${w.id}`"
+                  data-workspace-access-toggle
+                  @toggle="setWorkspace(row.connection, w)"
+                />
+              </li>
+            </ul>
+          </section>
         </li>
       </ul>
       <p class="mt-1 min-h-5 text-sm" :class="problem ? 'text-red-700' : 'text-slate-500'" role="status" aria-live="polite" data-assistants-notice>{{ problem || notice }}</p>
