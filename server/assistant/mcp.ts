@@ -3,13 +3,19 @@
 //
 // Every request needs a valid access token for this deployment's resource AND a live Orbit connection
 // (connections.activeConnection): an ended or expired connection is refused at once, whatever the
-// token's own lifetime. A connection is identity only: the tools (definition-tools.ts, read-only
-// Definition discovery) check the assistant's workspace authority again on every call.
+// token's own lifetime. A connection is identity only: the tools (tools.ts: list_workspaces;
+// definition-tools.ts: Definition discovery; feature-tools.ts: Feature discovery; all read-only) check
+// the assistant's workspace authority again on every call.
 import { McpServer, OAuthError, OAuthErrorCode, createMcpHandler, requireBearerAuth } from '@modelcontextprotocol/server'
 import type { Db } from '../utils/db'
 import { ASSISTANT_SCOPE, type AssistantSettings } from './config'
 import { activeConnection } from './connections'
-import { type AssistantPrincipal, DEFINITION_INSTRUCTIONS, registerDefinitionTools } from './definition-tools'
+import { DEFINITION_INSTRUCTIONS, registerDefinitionTools } from './definition-tools'
+import { FEATURE_INSTRUCTIONS, registerFeatureTools } from './feature-tools'
+import { type AssistantPrincipal, WORKSPACE_INSTRUCTIONS, registerWorkspaceTools } from './tools'
+
+/** What every assistant connected to Orbit is told, once, up front. */
+export const ASSISTANT_INSTRUCTIONS = [WORKSPACE_INSTRUCTIONS, DEFINITION_INSTRUCTIONS, FEATURE_INSTRUCTIONS].join('\n\n')
 
 type AccessToken = { aud?: string | string[]; scope?: string; exp?: number; clientId?: string; accountId?: string; grantId?: string }
 type Lookup = { AccessToken: { find: (t: string) => Promise<AccessToken | undefined> } }
@@ -55,11 +61,13 @@ export function createAssistantMcp(settings: AssistantSettings, db: Db, provider
   // A fresh server per request, for the assistant verified by the gate.
   const handler = createMcpHandler(
     ({ authInfo }) => {
-      const server = new McpServer({ name: 'orbit', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: DEFINITION_INSTRUCTIONS })
+      const server = new McpServer({ name: 'orbit', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: ASSISTANT_INSTRUCTIONS })
       const extra = authInfo?.extra as { grantId?: string; userId?: string; connectionId?: string } | undefined
       if (extra?.grantId && extra.userId && extra.connectionId) {
         const who: AssistantPrincipal = { issuer: settings.issuer, grantId: extra.grantId, userId: extra.userId, connectionId: extra.connectionId }
+        registerWorkspaceTools(server, db, who)
         registerDefinitionTools(server, db, who)
+        registerFeatureTools(server, db, who)
       }
       return server
     },

@@ -91,7 +91,8 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
 - **The catalogue's consumers:**
   - the server's draft parser, which accepts any resolvable version and refuses anything else, using the catalogue's own words;
   - the Designer (what can be added, what a step is called, what it would receive, what it needs);
-  - the Feature Library.
+  - the Feature Library;
+  - assistants, through the Read Features capability ([assistant-authority.md](assistant-authority.md)). Its two tools map the registration as it is, by exact identity, and keep no description of their own ([`server/assistant/feature-tools.ts`](../../server/assistant/feature-tools.ts)).
 - **Pinned specifications.** Regression tests pin each published version's specification ([`test/feature-catalogue.test.ts`](../../test/feature-catalogue.test.ts)). That catches an edit, though source code can't make one impossible. A failing pin means publishing a new version, never updating the pin.
 - **The one Feature-specific thing outside the catalogue** is each Feature's glyph drawing (`StepIcon.vue`). The catalogue names the glyph. The drawing is presentation, not a rule.
 
@@ -100,9 +101,9 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
 Nothing below exists yet. Each part arrives with the version that needs it, never as an empty module ahead of it.
 - **Configuration.** A version's configuration requirements gain their validation alongside its specification, in shared code. The Designer and the server use that one validation; neither keeps rules of its own.
 - **Execution.** A version's run arrives as a server-only implementation under its exact identity, with the completeness check above. Its implementation availability becomes `available` only when that implementation exists and is tested.
-- **Assistants.** Assistant capabilities that discover or recommend Features read the same registration. Recommendations are based on actual availability, contracts, behaviour and compatibility, never simply the latest version, and assistants keep no list of their own.
+- **Assistants.** Assistants already discover Features from this registration (Read Features). Anything that later recommends Features reads the same registration. Recommendations are based on actual availability, contracts, behaviour and compatibility, never simply the latest version, and assistants keep no list of their own.
 - **New origins.** Providers and published reusable Workflows register their Features through this same model, with their origin stated. Persistence arrives only when such an origin needs it.
 
 ## Not covered here
 
-Provider installation, reusable Workflows, Mappings as stored objects, the execution boundary's implementation and assistant Feature tools don't exist yet. Each arrives as its own change, following these rules.
+Provider installation, reusable Workflows, Mappings as stored objects, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.

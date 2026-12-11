@@ -6,7 +6,7 @@ import type { Db, Queryable } from './db'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
- * Workspace assistant authority (migrations 014 and 015). The domain, and why:
+ * Workspace assistant authority (migrations 014–016). The domain, and why:
  * docs/domain/assistant-authority.md. Personal settings decides WHERE an assistant may take part; the
  * workspace decides WHAT assistants may do there; Orbit enforces both. A personal assistant connection
  * (013) establishes who the assistant acts for, nothing more. It may use a capability in a workspace
@@ -61,6 +61,13 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     label: 'Read Definitions',
     action: 'read Definitions', // as in "assistants may now read Definitions here"
     description: 'Discover and read Definitions.',
+  },
+  {
+    capability: 'read_features',
+    class: 'read',
+    label: 'Read Features',
+    action: 'read Feature specifications',
+    description: 'Discover and read Feature specifications.',
   },
 ]
 
@@ -247,8 +254,8 @@ export async function endWorkspace(
  * Whether the assistant behind `grantId` (its person `userId`, in deployment `issuer`) may use
  * `capability` in `workspaceId` right now: every condition, in one statement, for a capability
  * participation covers. The one check every assistant access to workspace data must pass (the
- * Definition tools call it on every request, in the same read-only snapshot as their read:
- * server/assistant/definition-tools.ts). Returns the participation that permits it, or null.
+ * Definition and Feature tools call it on every request, in the same read-only snapshot as their
+ * read: server/assistant/tools.ts). Returns the participation that permits it, or null.
  */
 export async function assistantWorkspaceAuthority(
   db: Queryable,
@@ -270,27 +277,50 @@ export async function assistantWorkspaceAuthority(
 }
 
 /**
- * The workspaces where the assistant behind `grantId` may use `capability` right now: exactly those for
- * which assistantWorkspaceAuthority holds (the same conditions, the same joins), and only what's
- * needed to choose one: its identity and name. Ordered by name, then identity. Never anything about
- * workspaces it can't use, their members or their purpose.
+ * The workspaces where the assistant behind `grantId` may use any capability right now, each with exactly
+ * the capabilities it may use there: for each, assistantWorkspaceAuthority holds (the same conditions,
+ * the same joins, the person's permission per capability), in one statement. Only what's needed to
+ * choose one: its identity, name and those capabilities (in ASSISTANT_CAPABILITIES order). Ordered by
+ * name, then identity. Never anything about workspaces it can't use, their members or their purpose.
  */
-export async function assistantAuthorizedWorkspaces(
+export async function assistantWorkspaceCapabilities(
   db: Queryable,
-  { issuer, grantId, userId, capability }: { issuer: string; grantId: string; userId: string; capability: AssistantCapability },
-): Promise<{ id: string; name: string }[]> {
-  if (!participationCovers(capability) || !isOrbitId(userId)) return []
-  return db<{ id: string; name: string }[]>`
-    SELECT w.id, w.name
+  { issuer, grantId, userId }: { issuer: string; grantId: string; userId: string },
+): Promise<{ id: string; name: string; capabilities: AssistantCapability[] }[]> {
+  const covered = ASSISTANT_CAPABILITIES.filter((c) => participationCovers(c.capability))
+  if (!covered.length || !isOrbitId(userId)) return []
+  // Per policy row: the person's own permission for that row's capability. Capabilities participation
+  // doesn't cover match nothing. (Identifiers and expressions here are Orbit's own constants, never input.)
+  const mayUse = `CASE p.capability ${covered.map((c) => `WHEN '${c.capability}' THEN ${SQL_MAY_USE_ASSISTANT_CAPABILITY[c.capability]}`).join(' ')} ELSE false END`
+  const rows = await db<{ id: string; name: string; capability: AssistantCapability }[]>`
+    SELECT w.id, w.name, p.capability
       FROM orbit.assistant_workspace_participations a
       JOIN orbit.assistant_connections c ON c.id = a.connection_id
       JOIN orbit.memberships m ON m.id = a.membership_id
       JOIN orbit.workspaces w ON w.id = m.workspace_id
-      JOIN orbit.workspace_assistant_policies p ON p.workspace_id = a.workspace_id AND p.capability = ${capability} AND p.disabled_at IS NULL
+      JOIN orbit.workspace_assistant_policies p ON p.workspace_id = a.workspace_id AND p.disabled_at IS NULL
      WHERE a.user_id = ${userId} AND a.ended_at IS NULL
        AND c.issuer = ${issuer} AND c.grant_id = ${grantId} AND c.user_id = a.user_id AND ${db.unsafe(LIVE_CONNECTION)}
        AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
-       AND ${db.unsafe(SQL_MAY_USE_ASSISTANT_CAPABILITY[capability])}
+       AND ${db.unsafe(mayUse)}
      ORDER BY lower(w.name), w.id
-     LIMIT 500`
+     LIMIT ${500 * covered.length}`
+  const byWorkspace = new Map<string, { id: string; name: string; capabilities: AssistantCapability[] }>()
+  for (const r of rows) {
+    const w = byWorkspace.get(r.id) ?? byWorkspace.set(r.id, { id: r.id, name: r.name, capabilities: [] }).get(r.id)!
+    w.capabilities.push(r.capability)
+  }
+  const order = (c: AssistantCapability) => covered.findIndex((x) => x.capability === c)
+  return [...byWorkspace.values()].map((w) => ({ ...w, capabilities: w.capabilities.sort((x, y) => order(x) - order(y)) }))
+}
+
+/** The workspaces where the assistant behind `grantId` may use `capability` right now (assistantWorkspaceCapabilities, for one). */
+export async function assistantAuthorizedWorkspaces(
+  db: Queryable,
+  { issuer, grantId, userId, capability }: { issuer: string; grantId: string; userId: string; capability: AssistantCapability },
+): Promise<{ id: string; name: string }[]> {
+  if (!participationCovers(capability)) return []
+  return (await assistantWorkspaceCapabilities(db, { issuer, grantId, userId }))
+    .filter((w) => w.capabilities.includes(capability))
+    .map(({ id, name }) => ({ id, name }))
 }

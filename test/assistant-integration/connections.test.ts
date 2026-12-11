@@ -8,6 +8,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSession } from '../../server/utils/accounts'
 import { allowWorkspace, setAssistantPolicy } from '../../server/utils/assistant-authority'
+import { FEATURES } from '../../shared/features/featureCatalogue'
 import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
 import { createWorkspace } from '../../server/utils/workspaces'
 import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
@@ -167,7 +168,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           const client = new Client({ name: 't', version: '0' }, { versionNegotiation: { mode } })
           await client.connect(new StreamableHTTPClientTransport(new URL(`${on(target)}/mcp`), { requestInit: { headers: { authorization: `Bearer ${body.access_token}` } } }))
           // The tools are listed to any connected assistant; using one needs workspace authority (each call).
-          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'list_definitions', 'list_workspaces'])
+          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'get_feature_version', 'list_definitions', 'list_features', 'list_workspaces'])
           await client.close()
         }
       }
@@ -374,7 +375,10 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await api(outsider)).status).toBe(404)
       expect((await api(member)).body).toEqual({
         canChangePolicy: false,
-        policy: [{ capability: 'read_definitions', label: 'Read Definitions', action: 'read Definitions', description: expect.any(String), enabled: false }],
+        policy: [
+          { capability: 'read_definitions', label: 'Read Definitions', action: 'read Definitions', description: 'Discover and read Definitions.', enabled: false },
+          { capability: 'read_features', label: 'Read Features', action: 'read Feature specifications', description: 'Discover and read Feature specifications.', enabled: false },
+        ],
       })
       expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
       // The per-capability authorization routes are gone.
@@ -419,8 +423,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await personal(member)).body.access.workspaces).toEqual([{ id: ws, name: 'Shared', allows: [{ capability: 'read_definitions', label: 'Read Definitions' }] }])
       page = await personalPage(member)
       expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions</)
-      // Disabling it ends nobody's participation.
-      expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: false }) })).status).toBe(200)
+      // Read Features too: Workspace Settings offers it to the owner; Personal settings just says so, with no control of its own.
+      expect(await settings(owner, '?section=assistants')).toMatch(/data-policy="read_features"[\s\S]*Discover and read Feature specifications\./)
+      expect((await api(owner, '/policy/read_features', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
+      expect((await personal(member)).body.access.workspaces[0].allows.map((a: any) => a.label)).toEqual(['Read Definitions', 'Read Features'])
+      page = await personalPage(member)
+      expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions, Read Features</)
+      expect(page.match(/data-workspace-access-toggle/g)).toHaveLength(1) // still one switch for Shared
+      // Disabling them ends nobody's participation.
+      for (const capability of ['read_definitions', 'read_features']) {
+        expect((await api(owner, `/policy/${capability}`, { method: 'PUT', ...json({ enabled: false }) })).status).toBe(200)
+      }
       expect((await personal(member)).body.access.participations).toHaveLength(1)
 
       // The member turns Shared off: all its access there ends; it stays connected.
@@ -498,7 +511,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_definitions', true)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] }) // policy alone authorizes nobody
         await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
-        expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [{ workspaceId: A, name: 'Alpha' }] })
+        expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [{ workspaceId: A, name: 'Alpha', capabilities: ['read_definitions'] }] })
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: B }))).toBe(missing)
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: C }))).toBe(missing)
 
@@ -587,6 +600,120 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(logs).toMatch(/\[assistant\] access tool=list_definitions .* outcome=not_available/)
         expect(logs).not.toContain(SECRET)
         expect(logs).not.toMatch(/Contact|mailing|Zeta 0/)
+      })
+
+      it('discovers Features under Read Features alone, exactly as Orbit’s catalogue has them: exact versions only, and nothing presented as executable', async () => {
+        const owner = await person('f-owner')
+        const member = await person('f-member')
+        const A = (await createWorkspace(db.sql, owner.id, 'Alpha')).id
+        const B = (await createWorkspace(db.sql, owner.id, 'Beta')).id
+        const C = (await createWorkspace(db.sql, owner.id, 'Gamma')).id // foreign: the member doesn't belong
+        await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${A}, 'member'), (${member.id}, ${B}, 'member')`
+        const done = await approveOnce(member.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+        const tokens = (await exchange(done.code!, done.verifier)).body
+        const [connection] = await member.connections()
+        const client = await mcpClient(tokens.access_token)
+        const instructions = client.getInstructions() ?? ''
+        expect(instructions).toMatch(/identity is its featureId and version together, never a name/)
+        expect(instructions).toMatch(/selectable: whether a version is offered for new steps\. A version that isn't selectable is historical/)
+        expect(instructions).toMatch(/A specification says what a version does\. implementation says what Orbit can do with it today/)
+        expect(instructions).toMatch(/pass-through hands on exactly what it received[\s\S]*configured takes the exact Definition versions/)
+        expect(instructions).toMatch(/Choosing a Feature version for a step doesn't make the step ready to run/)
+        expect(instructions).toMatch(/A recommendation you make is not evidence that Definitions are compatible or that anything will run/)
+        expect(instructions).toMatch(/Example data is not a Feature: it is a source step/)
+        expect(instructions).toMatch(/identity is its definitionId, never its name/) // the Definition instructions too
+
+        const workspaces = async () => (await call(client, 'list_workspaces')).structuredContent.workspaces
+        const missingFeatures = refusedText(await call(client, 'list_features', { workspaceId: '00000000-0000-4000-8000-000000000000' }))
+        expect(missingFeatures).toMatch(/not authorized to read Feature specifications there/)
+        // Each is refused (never thrown), or rejected by its schema before it runs.
+        const refusedOrRejected = async (name: string, args: Record<string, unknown>) => {
+          try { return (await call(client, name, args)).isError === true } catch { return true }
+        }
+
+        // 1. Connected, taking part nowhere: nothing.
+        expect(await workspaces()).toEqual([])
+        for (const ws of [A, B, C]) expect(refusedText(await call(client, 'list_features', { workspaceId: ws })), ws).toBe(missingFeatures)
+
+        // 2. Read Features permitted in A and B; the member lets their assistant take part in A only.
+        for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_features', true)
+        expect(await workspaces()).toEqual([]) // the policy alone lets no assistant in
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_features'] }]) // found with only Read Features
+        expect(refusedText(await call(client, 'list_definitions', { workspaceId: A }))).toMatch(/not authorized to read Definitions there/) // independent
+        expect(refusedText(await call(client, 'list_features', { workspaceId: B }))).toBe(missingFeatures)
+        expect(refusedText(await call(client, 'get_feature_version', { workspaceId: C, featureId: 'orbit.console', version: 1 }))).toBe(missingFeatures)
+
+        // 3. list_features: the catalogue, mapped, nothing added or left out.
+        const listed = (await call(client, 'list_features', { workspaceId: A })).structuredContent
+        expect(listed).toEqual(JSON.parse(JSON.stringify({
+          workspaceId: A,
+          features: FEATURES.map((f) => ({
+            featureId: f.id, name: f.name, summary: f.summary, origin: f.origin,
+            versions: f.versions.map((v) => ({ version: v.version, name: v.name, purpose: v.purpose, selectable: v.offered, implementation: v.implementation })),
+          })),
+        })))
+        expect(listed.features.map((f: any) => f.featureId)).toEqual(['orbit.console', 'orbit.transform'])
+
+        // 4. get_feature_version: each version's whole specification, as the catalogue holds it.
+        for (const f of FEATURES) {
+          for (const v of f.versions) {
+            const got = (await call(client, 'get_feature_version', { workspaceId: A, featureId: f.id, version: v.version })).structuredContent
+            expect(got).toEqual(JSON.parse(JSON.stringify({
+              workspaceId: A, featureId: f.id, version: v.version, name: v.name, featureName: f.name, origin: f.origin, purpose: v.purpose,
+              selectable: v.offered, contract: v.contract, accepts: v.accepts, configuration: v.configuration, behaviour: v.behaviour,
+              operations: v.operations, failures: v.failures, effects: v.effects, examples: v.examples, implementation: v.implementation,
+            })))
+          }
+        }
+        const consoleV1 = (await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.console', version: 1 })).structuredContent
+        const transformV1 = (await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.transform', version: 1 })).structuredContent
+        expect([consoleV1.contract.kind, consoleV1.configuration, consoleV1.implementation]).toEqual(['pass-through', null, { configuration: 'none-needed', execution: 'not-built' }])
+        expect([transformV1.contract.kind, transformV1.configuration.name, transformV1.implementation]).toEqual(['configured', 'A Mapping', { configuration: 'not-built', execution: 'not-built' }])
+        // Neither is presented as executable, anywhere in what was returned.
+        expect(JSON.stringify([listed, consoleV1, transformV1])).not.toMatch(/"execution":"available"/)
+
+        // 5. Exact identity only: unknown ids and versions are refused, never answered with another version.
+        const unknown = [
+          { featureId: 'orbit.unknown', version: 1 }, { featureId: 'orbit.console', version: 2 }, { featureId: 'orbit.transform', version: 99 },
+          { featureId: 'Console', version: 1 }, { featureId: 'ORBIT.CONSOLE', version: 1 }, { featureId: 'orbit.console@1', version: 1 },
+        ]
+        for (const u of unknown) {
+          const r = await call(client, 'get_feature_version', { workspaceId: A, ...u })
+          expect(refusedText(r), JSON.stringify(u)).toMatch(/no Feature version with exactly that featureId and version/)
+          expect(r.structuredContent, JSON.stringify(u)).toBeUndefined()
+        }
+        for (const bad of [{ featureId: 'orbit.console', version: 0 }, { featureId: 'orbit.console', version: 1.5 }, { featureId: 'orbit.console', version: '1' }, { featureId: 'orbit.console' }]) {
+          expect(await refusedOrRejected('get_feature_version', { workspaceId: A, ...bad }), JSON.stringify(bad)).toBe(true)
+        }
+
+        // 6. Read Definitions as well: both listed; then each changes on its own, and re-enabling restores it.
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_definitions', true)
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_definitions', 'read_features'] }])
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_features', false)
+        expect(refusedText(await call(client, 'list_features', { workspaceId: A }))).toBe(missingFeatures)
+        expect((await call(client, 'list_definitions', { workspaceId: A })).isError).toBeFalsy()
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_definitions'] }])
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_features', true) // the participation still stands
+        expect((await call(client, 'list_features', { workspaceId: A })).isError).toBeFalsy()
+
+        // 7. The person turns A off: both end there. Then disconnecting: nothing at all.
+        expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}`, { method: 'DELETE' })).status).toBe(200)
+        expect(refusedText(await call(client, 'list_features', { workspaceId: A }))).toBe(missingFeatures)
+        expect(refusedText(await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.console', version: 1 }))).toBe(missingFeatures)
+        expect(await workspaces()).toEqual([])
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        expect((await call(client, 'list_features', { workspaceId: A })).isError).toBeFalsy()
+        expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+        await expect(call(client, 'list_features', { workspaceId: A })).rejects.toThrow()
+        await client.close().catch(() => {})
+
+        // Access evidence: content-free, with the capability each call needed.
+        const logs = [a, b].flatMap((p) => p.logs).join('')
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=list_features capability=read_features connection=${connection!.id} account=${member.id} workspace=${A} outcome=allowed at=`))
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=get_feature_version capability=read_features connection=${connection!.id} account=${member.id} workspace=${A} outcome=not_available at=`))
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=list_workspaces capability=any connection=${connection!.id} `))
+        expect(logs).not.toMatch(/orbit\.unknown|Mapping|Lovelace/)
       })
     })
 
