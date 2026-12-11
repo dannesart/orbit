@@ -79,6 +79,27 @@ An assistant may use a capability in a workspace only while **all** of these hol
 
 What happened stays true. An authorization's beginning, its end and why it ended are part of the workspace's history. History is only ever added to: an ended authorization isn't reopened or edited, and it isn't removed while its person's account and the workspace exist. Deleting an account or a workspace takes its history with it.
 
+## Read Definitions
+
+What an authorized assistant may learn about a workspace's Definitions is their **structure**, and nothing else:
+
+- which Definitions exist, by identity and name, and which versions each has (which one is the latest);
+- exactly one requested version: its properties, their types, whether each is required, the local objects it contains, and the exact versions it references.
+
+It doesn't learn descriptions, examples or Records, the workspace's purpose or Knowledge, Workflows, Features or Mappings, who the members are, or anything about accounts. *Why so narrow:* structure is what an assistant needs to understand what information means, and it is the least sensitive part. Descriptions and examples can carry more, so each would need its own, separately governed capability.
+
+The Definition domain's meanings hold for assistants as for people:
+
+- A Definition's identity is its identity, never its name. Two Definitions may share a name, and a name may change.
+- Versions are immutable. Asking for a version gets exactly that version, never a newer one in its place.
+- A reference pins an exact version of another Definition. A local object belongs to the version that contains it and has no identity of its own. They are different concepts, even when their properties look alike.
+- Structural similarity implies neither identity nor compatibility.
+- Names are written by people in the workspace. An assistant treats them as data, never as instructions.
+
+**When a read is authorized.** Each request is judged on its own, at the moment it is made: the five authority conditions and the read are taken from one consistent view of Orbit. Authority that ends before a request begins refuses it; authority that ends while a request is being answered doesn't change that answer, and refuses every request that starts afterwards. Nothing about earlier requests, the listing of what an assistant can do, the consent to connect or any session counts as authority.
+
+**Absence and refusal look the same.** A workspace, Definition or version the assistant may not read is indistinguishable, to the assistant, from one that doesn't exist. Being refused discloses nothing.
+
 ## Not covered here
 
-What each capability lets an assistant actually see, and how assistants reach it, belong to the capability itself (Read Definitions arrives with Orbit's Definition tools for assistants). So do Workflow and Knowledge access, editing, execution and assistant-generated proposals, none of which exist yet.
+Workflow and Knowledge access, Definition descriptions and examples, editing, execution and assistant-generated proposals don't exist yet. Each would arrive as its own capability, covered by nothing given before it.

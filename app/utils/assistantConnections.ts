@@ -29,10 +29,10 @@ export function connectionHistory(c: AssistantConnection): string {
   return `${connected} · Disconnected ${ended}`
 }
 
-/** What the assistant can do with the connection, in this release: nothing in any workspace. */
+/** What the assistant can do with the connection: read Definitions, only where a workspace allows it and the person authorized it; change nothing. */
 export function connectionAccess(c: AssistantConnection): string {
   return c.status === 'connected'
-    ? `${c.name} can see that it’s connected to your account. It can’t see or change anything in your workspaces.`
+    ? `${c.name} can read Definitions only in workspaces that allow it and where you’ve authorized it (in each workspace’s Settings → Assistants). It can’t change anything.`
     : `${c.name} no longer has any access to your account.`
 }
 

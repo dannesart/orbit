@@ -100,7 +100,8 @@ describe('how a connection is described', () => {
     expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
     expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
     expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
-    expect(connectionAccess(connected)).toMatch(/can’t see or change anything in your workspaces/)
+    expect(connectionAccess(connected)).toMatch(/can read Definitions only in workspaces that allow it and where you’ve authorized it/)
+    expect(connectionAccess(connected)).toMatch(/can’t change anything/)
     expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
     for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
       expect(`${connectionStatus(c)} ${connectionHistory(c)} ${connectionAccess(c)}`).not.toMatch(/oauth|token|scope|grant|client|issuer|mcp/i)

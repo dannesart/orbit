@@ -66,8 +66,9 @@ function onCancel(event: Event) {
       </ol>
 
       <p class="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-xs text-pretty text-slate-500 ring-1 ring-slate-200/70">
-        It shows here as Connected once {{ assistant?.name }} has finished connecting. {{ assistant?.name }} can see that it’s
-        connected to your account; it can’t see or change anything in your workspaces.
+        It shows here as Connected once {{ assistant?.name }} has finished connecting. Connecting gives it no access to your
+        workspaces: to let it read a workspace’s Definitions, authorize it in that workspace’s Settings → Assistants (where the
+        workspace must allow it too). It can’t change anything.
       </p>
 
       <div class="mt-6 flex justify-end">
