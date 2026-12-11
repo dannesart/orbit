@@ -411,7 +411,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       let page = await personalPage(member)
       expect(page).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="true"`))
       expect(page).toContain('Allows nothing yet')
-      expect(page).toMatch(/data-workspace-consent[^>]*>Choose the workspaces Claude may take part in\. In each, it may use the read-only access that workspace allows assistants, now and as it allows more later/)
+      expect(page).toMatch(/data-workspace-consent[^>]*>Allow Claude to use current and future read-only capabilities permitted by each workspace, within your own permissions\./)
       expect(page).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Let Claude take part in Shared"/)
 
       // The owner allows Read Definitions: shown to the member as what Shared allows, never as a control of theirs.

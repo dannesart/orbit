@@ -180,6 +180,7 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
                 :data-workspace-access-row="w.id"
                 :data-workspace-access-on="w.on"
               >
+                <WorkspaceAvatar :name="w.name" class="size-7 shrink-0 rounded-full text-xs" />
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
                   <p class="truncate text-xs text-slate-500" data-workspace-allows>{{ w.allows }}</p>

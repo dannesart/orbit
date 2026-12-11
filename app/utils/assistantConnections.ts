@@ -68,9 +68,9 @@ export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionI
   }))
 }
 
-/** What letting an assistant take part means, said once above the workspaces: current and future ordinary reads, as each workspace allows. */
+/** What turning a workspace on means, said once above the workspaces: current and future read-only capabilities, as each workspace permits, within the person's own. */
 export const workspaceConsentWords = (name: string) =>
-  `Choose the workspaces ${name} may take part in. In each, it may use the read-only access that workspace allows assistants, now and as it allows more later, within your own access there. It can’t change anything. Turning a workspace off ends all of its access there.`
+  `Allow ${name} to use current and future read-only capabilities permitted by each workspace, within your own permissions.`
 
 /** An assistant Personal assistants always lists, connected or not. */
 export interface CatalogueAssistant {

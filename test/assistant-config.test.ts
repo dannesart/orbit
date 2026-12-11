@@ -128,12 +128,9 @@ describe('Workspace access, under a connected assistant', () => {
     expect(workspaceAccessRows({ workspaces: [], participations: [] }, 'c1')).toEqual([])
   })
 
-  it('says what turning a workspace on means: current and future read-only access, as the workspace allows, within the person’s own', () => {
-    const words = workspaceConsentWords('Claude')
-    expect(words).toMatch(/Choose the workspaces Claude may take part in/)
-    expect(words).toMatch(/read-only access that workspace allows assistants, now and as it allows more later, within your own access/)
-    expect(words).toMatch(/can’t change anything/)
-    expect(words).toMatch(/Turning a workspace off ends all of its access there/)
+  it('says what turning a workspace on means: current and future read-only capabilities, as each workspace permits, within the person’s own', () => {
+    expect(workspaceConsentWords('Claude')).toBe('Allow Claude to use current and future read-only capabilities permitted by each workspace, within your own permissions.')
+    expect(workspaceConsentWords('ChatGPT')).toMatch(/^Allow ChatGPT to use/) // the assistant's own name
   })
 })
 

@@ -67,9 +67,9 @@ function confirmDisable() {
         <h2 id="ws-assistant-policy" class="text-lg font-semibold tracking-tight text-slate-900">Allowed in this workspace</h2>
         <p class="mt-1 text-sm text-pretty text-slate-500">
           {{ data.canChangePolicy
-            ? 'What assistants may do here. It applies only to assistants their own person has let take part in this workspace, yours too.'
-            : 'What assistants may do here. Only the workspace’s owner can change this.' }}
-          Choose where your assistants take part in <NuxtLink :to="personalAssistants" class="link" data-personal-assistants-link>Personal settings</NuxtLink>.
+            ? 'Choose what assistants may do in this workspace.'
+            : 'What assistants may do in this workspace. Only the workspace’s owner can change this.' }}
+          Manage your own assistants in <NuxtLink :to="personalAssistants" class="link" data-personal-assistants-link>Personal settings</NuxtLink>.
         </p>
         <ul class="mt-4 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70" data-assistant-policy>
           <li v-for="p in data.policy" :key="p.capability" class="flex items-center gap-4 px-4 py-3" :data-policy="p.capability" :data-policy-enabled="p.enabled">

@@ -17,10 +17,7 @@ if (statusOf(error.value) === 404) throw createError({ statusCode: 404, statusMe
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
     <BackLink v-bind="back" class="mb-4 lg:hidden" />
     <h1 id="assistants" class="page-title flex min-h-12 items-center">Assistants</h1>
-    <p class="mt-1 text-sm text-pretty text-slate-500">
-      Assistants you can connect to your Orbit account. Connecting one gives it no access to your workspaces: you choose
-      below the workspaces each may take part in, and each workspace decides what assistants may read there. They can’t change anything.
-    </p>
+    <p class="mt-1 text-sm text-pretty text-slate-500">Connect and manage your assistants.</p>
     <PersonalAssistants />
   </main>
 </template>

@@ -60,7 +60,7 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     class: 'read',
     label: 'Read Definitions',
     action: 'read Definitions', // as in "assistants may now read Definitions here"
-    description: 'Find and read this workspace’s Definitions. Nothing can be changed.',
+    description: 'Discover and read Definitions.',
   },
 ]
 
