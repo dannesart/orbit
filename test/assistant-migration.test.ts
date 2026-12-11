@@ -439,14 +439,14 @@ describe('migration 016 (Read Features) on a database at 015, with policies and 
     // Before 016, Read Features can't be permitted at all.
     await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_features', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
     before = await snapshot(sql)
-    applied = await migrate(sql)
+    applied = await migrate(sql, { upTo: '016_read_features_capability.sql' })
     after = await snapshot(sql)
   }, 60_000)
   afterAll(() => db?.close())
 
   it('applies 016 alone, once', async () => {
     expect(applied).toEqual(['016_read_features_capability.sql'])
-    expect(await migrate(sql)).toEqual([])
+    expect(await migrate(sql, { upTo: '016_read_features_capability.sql' })).toEqual([])
   })
 
   it('changes nothing but the policy’s capability CHECK, which now allows Read Features too', async () => {

@@ -8,7 +8,8 @@
           in its area's layout, so it stays mounted between pages and the moon glides rather than
           jumps. Pages are kept clear of it by .workspace-stage.
     pill  Below lg: the same places, labelled (touch has no hover), in a bottom pill, above the
-          safe area (a little tighter below sm, so six places fit a 360px screen). .workspace-stage
+          safe area (a little tighter below sm, so six places fit a 360px screen; with seven, the workspace's,
+          labels are 10px, unpadded and a little tighter below sm, so each still fits its slot there). .workspace-stage
           reserves its height so it never covers the end of a page;
           it steps aside while you type, so it can't cover a focused field or the keyboard's edge.
 
@@ -103,8 +104,8 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
         <NuxtLink
           :to="p.to"
           :aria-current="p.key === current ? 'page' : undefined"
-          class="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-2 text-[11px] font-medium tracking-tight transition-colors duration-500 sm:min-w-16 sm:px-1.5 sm:text-xs sm:tracking-normal"
-          :class="[ring, p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800']"
+          class="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full py-2 font-medium transition-colors duration-500 sm:min-w-16 sm:px-1.5 sm:text-xs sm:tracking-normal"
+          :class="[ring, places.length > 6 ? 'px-0 text-[10px] tracking-tighter' : 'px-0.5 text-[11px] tracking-tight', p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800']"
         >
           <WorkspaceNavIcon :name="p.icon" class="size-[18px]" />
           {{ p.label }}

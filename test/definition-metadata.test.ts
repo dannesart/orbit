@@ -60,7 +60,7 @@ describe('Existing Definitions', () => {
         return d!.id
       })
       const before = await versionFacts(ws, db)
-      expect(await migrate(db)).toEqual(['011_definition_metadata.sql', '012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql'])
+      expect(await migrate(db)).toEqual(['011_definition_metadata.sql', '012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql'])
       const [row] = await db`SELECT name, description, icon, color FROM orbit.definitions WHERE id = ${id}`
       expect(row).toEqual({ name: 'Person', description: '', icon: 'definition', color: 'slate' })
       expect(await versionFacts(ws, db)).toEqual(before)

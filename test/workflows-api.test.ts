@@ -1,5 +1,5 @@
-// The Workflows endpoints over real HTTP against a built Orbit server, as orbit_app. The domain and
-// its database rules are tested in workflows.test.ts and test/concurrency; this tests the boundary:
+// The Workflows and Knowledge endpoints over real HTTP against a built Orbit server, as orbit_app. The domain and
+// its database rules are tested in workflows.test.ts, knowledge.test.ts and test/concurrency; this tests the boundary:
 // who may do what, the request contract, how each outcome is answered and what it reveals, caching,
 // and that what's saved is what anyone sees later (another session, after a reload).
 import { fileURLToPath } from 'node:url'
@@ -211,5 +211,117 @@ describe('saving a draft', () => {
     expect(await failure(await save(w.ws, workflow.id, w.outsider, draft({ basedOn: 2, name: 'X' })))).toEqual({ http: 404, reason: 'not_found' })
     expect(await failure(await save(elsewhere.ws, workflow.id, elsewhere.owner, draft({ basedOn: 2, name: 'X' })))).toEqual({ http: 404, reason: 'not_found' })
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft).toMatchObject({ revision: 2, name: 'Owner’s change' })
+  })
+})
+
+// ---- Knowledge (K1) ----
+// In this suite's build rather than one of its own: every HTTP suite builds and starts Orbit, and one
+// more build in parallel pushes them all past their setup time.
+describe('Knowledge over HTTP', () => {
+  const base = (ws: string) => `/api/workspaces/${ws}/knowledge`
+  const create = (ws: string, who: Person | undefined, value: unknown) => api(base(ws), who, { method: 'POST', body: body(value) })
+  const save = (ws: string, id: string, who: Person | undefined, value: unknown) => api(`${base(ws)}/${id}/revisions`, who, { method: 'POST', body: body(value) })
+  const failure = async (res: Response) => ({ http: res.status, ...(await res.json()).data })
+  const DOC = { title: 'How we decide', description: 'Our principles', content: '# Principles\n\nBe **kind**.' }
+
+  describe('Writing and reading over HTTP', () => {
+    it('makes a document (201, revision 1), then a revision from it; members read every revision; nothing is ever cached', async () => {
+      const w = await world()
+      const made = await create(w.ws, w.steward, DOC)
+      expect(made.status).toBe(201)
+      expect(made.headers.get('cache-control')).toBe('private, no-store')
+      const doc = await made.json()
+      expect(doc).toMatchObject({ current: { revision: 1, title: 'How we decide', author: { you: true, name: 'Sam' } }, mayEdit: true })
+
+      const saved = await save(w.ws, doc.id, w.owner, { basedOn: 1, title: 'How we decide', description: 'Our principles', content: '# Principles\n\nBe **kind** and clear.' })
+      expect(saved.status).toBe(200)
+      expect(await saved.json()).toMatchObject({ changed: true, document: { current: { revision: 2, author: { name: 'Olive' } } } })
+      const unchanged = await save(w.ws, doc.id, w.owner, { basedOn: 2, title: 'How we decide', description: 'Our principles', content: '# Principles\n\nBe **kind** and clear.' })
+      expect(await unchanged.json()).toMatchObject({ changed: false, document: { current: { revision: 2 } } })
+
+      const read = await api(`${base(w.ws)}/${doc.id}`, w.member)
+      expect(read.status).toBe(200)
+      expect(read.headers.get('cache-control')).toBe('private, no-store')
+      expect(await read.json()).toMatchObject({ current: { revision: 2 }, shown: { revision: 2 }, mayEdit: false, revisions: [{ revision: 2 }, { revision: 1 }] })
+      expect(await (await api(`${base(w.ws)}/${doc.id}?revision=1`, w.member)).json()).toMatchObject({ shown: { revision: 1, content: '# Principles\n\nBe **kind**.' } })
+      expect((await (await api(`${base(w.ws)}/${doc.id}?revision=7`, w.member)).json()).shown).toBeNull()
+
+      const library = await (await api(`${base(w.ws)}?q=CLEAR`, w.member)).json()
+      expect(library).toMatchObject({ total: 1, mayEdit: false, documents: [{ id: doc.id, revision: 2, excerpt: expect.stringContaining('clear') }] })
+    })
+
+    it('refuses a stale save with 409 and the current revision, saving nothing', async () => {
+      const w = await world()
+      const doc = await (await create(w.ws, w.steward, DOC)).json()
+      await save(w.ws, doc.id, w.owner, { ...DOC, basedOn: 1, content: 'Olive’s' })
+      const stale = await save(w.ws, doc.id, w.steward, { ...DOC, basedOn: 1, content: 'Sam’s' })
+      expect(await failure(stale)).toMatchObject({ http: 409, reason: 'stale', latest: 2 })
+      expect((await (await api(`${base(w.ws)}/${doc.id}`, w.member)).json()).current.content).toBe('Olive’s')
+    })
+
+    it('answers who may not with 403 for members and 404 for outsiders and other workspaces, alike for unknown ids', async () => {
+      const w = await world()
+      const other = await world()
+      const doc = await (await create(w.ws, w.owner, DOC)).json()
+      expect(await failure(await create(w.ws, w.member, DOC))).toMatchObject({ http: 403, reason: 'forbidden' })
+      expect(await failure(await save(w.ws, doc.id, w.member, { ...DOC, basedOn: 1, content: 'x' }))).toMatchObject({ http: 403, reason: 'forbidden' })
+      expect(await failure(await create(w.ws, w.outsider, DOC))).toMatchObject({ http: 404, reason: 'not_found' })
+      for (const [ws, who] of [[w.ws, w.outsider], [other.ws, other.owner]] as const) {
+        expect((await api(`${base(ws)}/${doc.id}`, who)).status).toBe(404)
+        expect((await save(ws, doc.id, who, { ...DOC, basedOn: 1, content: 'x' })).status).toBe(404)
+      }
+      expect((await api(base(w.ws), w.outsider)).status).toBe(404)
+      expect((await api(`${base(w.ws)}/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01`, w.member)).status).toBe(404)
+      expect((await api(base(w.ws))).status).toBe(401)
+    })
+
+    it('takes exactly what each request says, refusing anything else before deciding anything', async () => {
+      const w = await world()
+      const doc = await (await create(w.ws, w.owner, DOC)).json()
+      expect(await failure(await create(w.ws, w.owner, { ...DOC, revision: 5 }))).toMatchObject({ http: 422, reason: 'unexpected_property', field: 'revision' })
+      expect(await failure(await create(w.ws, w.owner, { ...DOC, createdBy: w.member.id }))).toMatchObject({ http: 422, reason: 'unexpected_property' })
+      expect(await failure(await create(w.ws, w.owner, 'not json'))).toMatchObject({ http: 422, reason: 'invalid_body' })
+      expect(await failure(await create(w.ws, w.owner, { title: '' }))).toMatchObject({ http: 422, reason: 'invalid_document', problems: ['Give the document a title.'] })
+      expect(await failure(await save(w.ws, doc.id, w.owner, { ...DOC }))).toMatchObject({ http: 422, reason: 'invalid_base' })
+      expect(await failure(await save(w.ws, doc.id, w.owner, { ...DOC, basedOn: 1, author: 'x' }))).toMatchObject({ http: 422, reason: 'unexpected_property' })
+    })
+  })
+
+  describe('Reading a document page', () => {
+    it('sends the rendered, safe document in the first HTML, says when it’s an earlier revision, and offers Edit only to those who may', async () => {
+      const w = await world()
+      const content = '# Principles\n\nBe **kind**.\n\n<script>alert("x")</script>\n\n[bad](javascript:alert(1)) [good](https://example.com)\n\n![chart](https://example.com/c.png)'
+      const doc = await (await create(w.ws, w.owner, { ...DOC, content })).json()
+      await save(w.ws, doc.id, w.owner, { ...DOC, basedOn: 1, content: `${content}\n\nMore.` })
+      const page = async (who: Person, query = '') => (await api(`/w/${w.ws}/knowledge/${doc.id}${query}`, who, { headers: { accept: 'text/html' } })).text()
+
+      const html = await page(w.member)
+      const body = html.slice(html.indexOf('data-document-content'), html.indexOf('data-revision-history'))
+      expect(body).toContain('<h1>Principles</h1>')
+      expect(body).toContain('<strong>kind</strong>')
+      expect(body).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;')
+      expect(body).not.toMatch(/<script|<img\b|href="javascript/i)
+      expect(body).toContain('href="https://example.com" target="_blank" rel="noopener noreferrer nofollow"')
+      expect(body).toContain('Image: chart')
+      expect(html).not.toContain('data-edit-document') // members read only
+      expect(html).not.toContain('data-historical')
+      expect(await page(w.steward)).toContain('data-edit-document')
+
+      const earlier = await page(w.steward, '?revision=1')
+      expect(earlier).toContain('data-historical')
+      expect(earlier).toContain('data-read-current')
+      expect(earlier).not.toContain('data-edit-document') // earlier revisions are read-only
+      expect(earlier).toMatch(/data-revision-link="2"[\s\S]*data-revision-current/)
+    })
+
+    it('opens the editor only for the owner and stewards', async () => {
+      const w = await world()
+      const doc = await (await create(w.ws, w.owner, DOC)).json()
+      const edit = async (who: Person) => (await api(`/w/${w.ws}/knowledge/${doc.id}/edit`, who, { headers: { accept: 'text/html' } })).text()
+      expect(await edit(w.steward)).toContain('data-knowledge-editor')
+      const asMember = await edit(w.member)
+      expect(asMember).toContain('data-may-not-edit')
+      expect(asMember).not.toContain('data-knowledge-editor')
+    })
   })
 })
