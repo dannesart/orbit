@@ -80,7 +80,8 @@ async function submit() {
 <template>
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
     <header class="flex flex-wrap items-center justify-between gap-4">
-      <h1 class="page-title">{{ heading }}</h1>
+      <!-- As tall as the tabs, so the heading sits in the same place with or without them. -->
+      <h1 class="page-title flex min-h-12 items-center">{{ heading }}</h1>
       <div v-if="sections.length > 1" ref="tabs" class="flex w-full rounded-full bg-slate-100 p-1 sm:w-auto" role="tablist" :aria-label="heading" @keydown="onTabKey">
         <button
           v-for="s in sections"
@@ -107,7 +108,7 @@ async function submit() {
       class="animate-rise card mt-6 p-6 sm:p-8"
       data-settings-panel="general"
     >
-      <form v-if="canManage" class="flex max-w-xl flex-col" novalidate @submit.prevent="submit">
+      <form v-if="canManage" class="flex flex-col" novalidate @submit.prevent="submit">
         <label for="ws-name" class="text-sm font-medium text-slate-700">Name</label>
         <input
           id="ws-name"
@@ -141,16 +142,16 @@ async function submit() {
           {{ errors.description || (remaining <= 40 ? `${remaining} characters left` : (ws.description ? 'Leave it empty to remove it.' : '')) }}
         </p>
 
-        <div class="mt-6 flex items-center gap-4">
+        <div class="mt-6 flex flex-wrap items-center justify-end gap-4">
+          <p class="text-sm text-slate-500" aria-live="polite">{{ status }}</p>
           <button type="submit" :disabled="saving || !dirty" class="btn-primary" :class="{ 'disabled:cursor-default': !saving }" :aria-busy="saving">
             <Spinner v-if="saving" />
             {{ saving ? 'Saving…' : 'Save' }}
           </button>
-          <p class="text-sm text-slate-500" aria-live="polite">{{ status }}</p>
         </div>
       </form>
 
-      <div v-else class="max-w-xl">
+      <div v-else>
         <p class="text-slate-500">Only the owner and stewards can change these.</p>
         <dl class="mt-6 flex flex-col gap-5">
           <div>
