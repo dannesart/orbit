@@ -6,14 +6,15 @@ import {
   type StepPosition, type WorkflowGraph, type WorkflowStep, WORKFLOW_STEPS_MAX,
   connectionsOf, featureKey, isStartStep, pathFrom, stepLabel,
 } from '#shared/features/workflowGraph'
-import { type FeatureRef, type FeatureVersion, offeredVersions, resolveFeature } from '#shared/features/featureCatalogue'
+import { type Feature, type FeatureRef, type FeatureVersion, offeredVersions, resolveFeature } from '#shared/features/featureCatalogue'
 import type { DefinitionRef, Resolve } from '#shared/features/definitions'
 import { exampleReadiness } from '#shared/features/exampleData'
 import type { Appearance } from '../definitions/appearance'
 import { standingWords } from './exampleEditor'
 import { featurePath } from '../features/library'
 
-export type StepIconName = 'example' | 'console' | 'transform'
+/** Example data's icon, or a Feature's glyph as its catalogue entry names it. */
+export type StepIconName = 'example' | Feature['glyph']
 
 /**
  * What can be added: Example data, then every Feature version offered for new steps, as Orbit's
