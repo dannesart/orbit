@@ -22,6 +22,25 @@ export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceL
   ]
 }
 
+/** The way back from a page: where it leads, and its accessible name (also its tooltip and visible text). */
+export interface WayBack {
+  to: string
+  label: string
+}
+
+/**
+ * The way back from a page below one of the workspace's places (a new or opened Definition, a new
+ * Workflow, a Workflow's Designer): to that place's Library. The places themselves have none: the
+ * navigation already leads between them. Derived from the address alone, so the server renders it.
+ */
+export function workspaceBack(path: string, workspaceId: string): WayBack | null {
+  const base = `/w/${workspaceId}`
+  const rest = path.replace(/[?#].*$/, '').replace(/\/+$/, '').slice(base.length)
+  if (rest.startsWith('/workflows/')) return { to: `${base}/workflows`, label: 'Back to Workflows' }
+  if (rest.startsWith('/definitions/')) return { to: `${base}/definitions`, label: 'Back to Definitions' }
+  return null
+}
+
 /** Which place a path inside the workspace is; anything else in it counts as Home. */
 export function placeOf(path: string, workspaceId: string): Place {
   const rest = path.replace(/[?#].*$/, '').replace(/\/+$/, '').slice(`/w/${workspaceId}`.length)

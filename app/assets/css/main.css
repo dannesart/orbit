@@ -293,8 +293,8 @@ body {
   }
 
   /*
-   * The way back to where a page was opened from: a left-facing chevron and the destination's name
-   * (<NuxtLink class="back-link"><DefinitionsIcon name="chevron" class="size-4 rotate-180" />…</NuxtLink>).
+   * The way back to where a page was opened from, at its top left: the accent arrow and the
+   * destination's name (BackLink.vue). Where a navigation rail is shown, the rail carries it instead.
    * It nudges toward where it leads on hover, only without reduced motion; keyboard focus is ringed.
    */
   .back-link {

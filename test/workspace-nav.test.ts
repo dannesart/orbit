@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { personalPlaceOf, personalPlaces, personalReturn, personalSettingsLink } from '../app/utils/personalNav'
-import { placeOf, workspacePlaces } from '../app/utils/workspaceNav'
+import { placeOf, workspaceBack, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
   it('lists Home, Workflows, Definitions, People and Settings for the workspace, in that order', () => {
@@ -42,6 +42,16 @@ describe('placeOf', () => {
     expect(placeOf('/w/abc/workflows/new', 'abc')).toBe('workflows')
     expect(placeOf('/w/abc/workflows/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', 'abc')).toBe('workflows')
     expect(placeOf('/w/abc/workflowsx', 'abc')).toBe('home')
+  })
+
+  it('leads back from a page below a place to that place’s Library, and from the places themselves nowhere', () => {
+    expect(workspaceBack('/w/abc/definitions/new', 'abc')).toEqual({ to: '/w/abc/definitions', label: 'Back to Definitions' })
+    expect(workspaceBack('/w/abc/definitions/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01?version=2', 'abc')).toEqual({ to: '/w/abc/definitions', label: 'Back to Definitions' })
+    expect(workspaceBack('/w/abc/workflows/new', 'abc')).toEqual({ to: '/w/abc/workflows', label: 'Back to Workflows' })
+    expect(workspaceBack('/w/abc/workflows/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', 'abc')).toEqual({ to: '/w/abc/workflows', label: 'Back to Workflows' })
+    for (const path of ['/w/abc', '/w/abc/workflows', '/w/abc/workflows/', '/w/abc/definitions?created=x', '/w/abc/people', '/w/abc/settings?section=assistants', '/w/abc/workflowsx/new']) {
+      expect(workspaceBack(path, 'abc'), path).toBeNull()
+    }
   })
 
   it('treats anything else in the workspace as Home', () => {

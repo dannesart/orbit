@@ -2,6 +2,10 @@
   The workspace navigation: Home, Workflows, Definitions, People and Settings (About for members),
   as Orbit's place navigation (PlaceNav: the rail from lg up, the bottom pill below). It lives in the
   workspace layout (pages/w/[id].vue), so it stays mounted between pages.
+
+  The way back from a page below a place (workspaceBack) is the rail's first item. Below lg, where
+  the rail becomes the bottom pill, five places leave no room beside it, so those pages show the same
+  way back at their top left instead (BackLink, hidden from lg up).
 -->
 <script setup lang="ts">
 const props = defineProps<{ variant: 'rail' | 'pill'; workspaceId: string; canManage: boolean }>()
@@ -12,8 +16,9 @@ const places = computed(() => workspacePlaces(props.workspaceId, props.canManage
   icon: p.key === 'settings' && !props.canManage ? 'about' as const : p.key,
 })))
 const current = computed(() => placeOf(route.path, props.workspaceId))
+const back = computed(() => (props.variant === 'rail' ? workspaceBack(route.path, props.workspaceId) ?? undefined : undefined))
 </script>
 
 <template>
-  <PlaceNav :variant="variant" label="Workspace" :places="places" :current="current" />
+  <PlaceNav :variant="variant" label="Workspace" :places="places" :current="current" :back="back" />
 </template>

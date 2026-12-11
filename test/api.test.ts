@@ -669,6 +669,8 @@ describe('moving between workspaces', () => {
     expect(markup).toContain('Workspace name')
     expect(markup).toContain('A new place for you and your people.')
     expect(markup).not.toContain('administrator') // no promise of a role Orbit hasn't modelled yet
+    expect(markup).toMatch(/<a[^>]*href="\/"[^>]*data-page-back[^>]*>[\s\S]*?Back\s*<\/a>/) // the way back, at the top left
+    expect(markup).not.toContain('Never mind')
 
     const created = await browser.request('/api/workspaces', { method: 'POST', body: JSON.stringify({ name: 'Second Place' }) })
     expect(created.status).toBe(201)
@@ -821,11 +823,19 @@ describe('people', () => {
     expect(await page(`/w/${ws.id}/people`)).toMatchObject({ status: 302, location: `/sign-in?next=%2Fw%2F${ws.id}%2Fpeople` })
   })
 
-  it('is reached from “Who’s here” on the arrival page', async () => {
+  it('is reached from the navigation; the arrival page keeps its identity and calm, without “Who’s here”', async () => {
     const host = await person('supabase-people-host', 'Host')
+    const guest = await person('supabase-people-guest', 'Guest')
     const ws = await createWorkspaceFor(db, host.id, 'Front Door')
-    const arrival = await page(`/w/${ws.id}`, await cookieFor(host.id))
-    expect(arrival.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))
+    await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${guest.id}, ${ws.id}, 'member')`
+    await db`UPDATE orbit.workspaces SET description = 'Welcoming people' WHERE id = ${ws.id}`
+    const arrival = (await page(`/w/${ws.id}`, await cookieFor(host.id))).text
+    const main = arrival.slice(arrival.indexOf('<main'), arrival.indexOf('</main>'))
+    expect(main).toMatch(/<h1[^>]*>\s*Front Door\s*<\/h1>/)
+    expect(main).toContain('Welcoming people')
+    expect(main).toContain('It’s calm in here — and that’s fine.')
+    for (const gone of ['Who’s here', 'whos-here', 'See everyone', 'You and Guest', `href="/w/${ws.id}/people"`]) expect(main).not.toContain(gone)
+    expect(arrival).toMatch(new RegExp(`<a[^>]*href="/w/${ws.id}/people"[^>]*data-nav-place="people"`)) // People: in the navigation
   })
 })
 
@@ -859,21 +869,34 @@ describe('workspace navigation', () => {
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
       expect(found, path).toHaveLength(2) // the rail and the pill
-      for (const links of found) {
-        expect(links, path).toEqual([
-          { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
-          { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
-          { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
-          { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
-          { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
-        ])
-      }
+      const places = [
+        { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
+        { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
+        { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
+        { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
+        { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
+      ]
+      // Below a place (a new Workflow or Definition), the rail's first item leads back to its Library;
+      // the pill has no room for it, so the page shows it at its top left, below lg only.
+      const below = path.endsWith('/new')
+      const back = below ? { href: `/w/${ws.id}/${here.toLowerCase()}`, label: `Back to ${here}`, current: false } : null
+      expect(found[0], path).toEqual(back ? [back, ...places] : places)
+      expect(found[1], path).toEqual(places)
       expect(res.text, path).not.toContain('Back to Wayfinding') // the navigation replaces the Back links
       // The rail is icon only: each place's name is its tooltip too, the same words, in the same order.
-      expect(railTooltips(res.text), path).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'Settings'])
+      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'People', 'Settings'])
+      const pageBack = res.text.replace(/<nav[\s\S]*?<\/nav>/g, '').match(/<a[^>]*data-page-back[^>]*>/g) ?? []
+      expect(pageBack, path).toHaveLength(back ? 1 : 0)
+      if (back) {
+        expect(pageBack[0], path).toContain(`href="${back.href}"`)
+        expect(pageBack[0], path).toContain('lg:hidden')
+      }
+      expect(res.text, path).not.toContain('class="back-link"') // no other way back in the page
     }
-    // Arrival keeps its own way to People, in context.
-    expect((await page(`/w/${ws.id}`, cookie)).text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))
+    // Arrival no longer lists who's here (#79): People is in the navigation.
+    const arrival = (await page(`/w/${ws.id}`, cookie)).text
+    expect(arrival).not.toContain('See everyone')
+    expect(arrival).not.toContain('Who’s here')
   })
 
   it('gives a Workflow’s Designer the whole screen: no workspace header or navigation, and its own way back', async () => {

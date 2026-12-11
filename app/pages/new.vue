@@ -5,14 +5,11 @@ useHead({ title: 'New workspace · Orbit' })
 </script>
 
 <template>
-  <OrbitStage>
+  <OrbitStage :back="{ to: '/', label: 'Back' }">
     <CreateWorkspaceForm another />
 
     <template #footer>
       <p>A new place for you and your people. Your other workspaces stay just as they are.</p>
-      <p class="mt-2">
-        <NuxtLink to="/" class="link text-sm">Never mind, take me back</NuxtLink>
-      </p>
     </template>
   </OrbitStage>
 </template>
