@@ -1,5 +1,5 @@
 <!--
-  The workspace navigation: Home, Workflows, Definitions, People and Settings (About for members),
+  The workspace navigation: Home, Workflows, Definitions, Features, People and Settings (About for members),
   as Orbit's place navigation (PlaceNav: the rail from lg up, the bottom pill below). It lives in the
   workspace layout (pages/w/[id].vue), so it stays mounted between pages.
 

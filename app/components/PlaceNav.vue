@@ -8,7 +8,8 @@
           in its area's layout, so it stays mounted between pages and the moon glides rather than
           jumps. Pages are kept clear of it by .workspace-stage.
     pill  Below lg: the same places, labelled (touch has no hover), in a bottom pill, above the
-          safe area. .workspace-stage reserves its height so it never covers the end of a page;
+          safe area (a little tighter below sm, so six places fit a 360px screen). .workspace-stage
+          reserves its height so it never covers the end of a page;
           it steps aside while you type, so it can't cover a focused field or the keyboard's edge.
 
   The way back (`back`, rail only): Orbit's convention is the rail where one is shown, and the page's
@@ -89,7 +90,7 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
   <nav
     v-else
     :aria-label="label"
-    class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in justify-center px-4 lg:hidden"
+    class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in justify-center px-2 sm:px-4 lg:hidden"
   >
     <ul class="relative grid rounded-full surface-glass p-1" :style="{ gridTemplateColumns: `repeat(${places.length}, minmax(0, 1fr))` }">
       <li
@@ -102,7 +103,7 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
         <NuxtLink
           :to="p.to"
           :aria-current="p.key === current ? 'page' : undefined"
-          class="flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 rounded-full px-1.5 py-2 text-xs font-medium transition-colors duration-500"
+          class="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-2 text-[11px] font-medium tracking-tight transition-colors duration-500 sm:min-w-16 sm:px-1.5 sm:text-xs sm:tracking-normal"
           :class="[ring, p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800']"
         >
           <WorkspaceNavIcon :name="p.icon" class="size-[18px]" />

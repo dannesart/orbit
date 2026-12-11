@@ -282,7 +282,7 @@ describe('Editing the graph in the Designer', () => {
     const g = built()
     expect(g.steps.map((s) => stepCard(g, s))).toEqual([
       { badge: 'Start', icon: 'example', title: 'Example data', kind: 'Start step', identity: null, note: 'Choose a Definition', tone: 'quiet', contract: null },
-      { badge: '1', icon: 'console', title: 'Console', kind: 'Feature v1', identity: 'orbit.console@1', note: 'Not set up yet', tone: 'quiet', contract: null },
+      { badge: '1', icon: 'console', title: 'Console', kind: 'Feature v1', identity: 'orbit.console@1', note: 'Nothing to set up', tone: 'quiet', contract: null },
       { badge: '–', icon: 'transform', title: 'Transform', kind: 'Feature v1', identity: 'orbit.transform@1', note: 'Not set up yet', tone: 'quiet', contract: null },
     ])
     expect(stepLinks(g, ID(2))).toEqual({ from: { key: `${ID(1)}->${ID(2)}`, label: 'Example data' }, to: null, count: 1 })
