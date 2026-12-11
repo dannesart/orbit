@@ -4,8 +4,8 @@
   workspace layout (pages/w/[id].vue), so it stays mounted between pages.
 
   The way back from a page below a place (workspaceBack) is the rail's first item. Below lg, where
-  the rail becomes the bottom pill, five places leave no room beside it, so those pages show the same
-  way back at their top left instead (BackLink, hidden from lg up).
+  the rail becomes the bottom pill, those pages show it at their top left instead (BackLink, hidden
+  from lg up), as every page does on a phone.
 -->
 <script setup lang="ts">
 const props = defineProps<{ variant: 'rail' | 'pill'; workspaceId: string; canManage: boolean }>()

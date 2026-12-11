@@ -372,13 +372,18 @@ describe('returning after sign-in', () => {
     // The personal area: Orbit's place navigation, without a workspace; Profile is where you are.
     expect(text).toMatch(/<nav[^>]*aria-label="Personal settings"/)
     expect(text).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav-place="profile"/)
-    // The way back is the navigation's own first item (rail and pill), not a link in the page.
+    // The way back: the rail's first item from lg up; below lg, the page's top left (as on every page).
     const personalNav = [...text.matchAll(/<nav[^>]*aria-label="Personal settings"[^>]*>([\s\S]*?)<\/nav>/g)].map(([, inner]) => inner!)
-    expect(personalNav).toHaveLength(2)
-    for (const inner of personalNav) expect(inner.indexOf('data-nav-back')).toBeLessThan(inner.indexOf('aria-current="page"'))
+    expect(personalNav).toHaveLength(2) // the rail and the pill
+    expect(personalNav[0]!.indexOf('data-nav-back')).toBeLessThan(personalNav[0]!.indexOf('aria-current="page"'))
     expect(personalNav[0]).toMatch(/<a[^>]*href="\/"[^>]*data-nav-back[^>]*>[\s\S]*?<span class="sr-only">Back<\/span>/) // nowhere to return to: Orbit's arrival
-    expect(personalNav[1]).toMatch(/<a(?=[^>]*href="\/")(?=[^>]*aria-label="Back")(?=[^>]*title="Back")[^>]*data-nav-back/)
-    expect(text.replace(/<nav[\s\S]*?<\/nav>/g, '')).not.toContain('data-nav-back')
+    expect(personalNav[1]).not.toContain('data-nav-back') // never beside the pill
+    const outside = text.replace(/<nav[\s\S]*?<\/nav>/g, '')
+    expect(outside).not.toContain('data-nav-back')
+    const pageBack = outside.match(/<a[^>]*data-page-back[^>]*>/g) ?? []
+    expect(pageBack).toHaveLength(1)
+    expect(pageBack[0]).toContain('href="/"')
+    expect(pageBack[0]).toContain('lg:hidden')
     // Assistant connections are off here: no Assistants anywhere in the first HTML, so none to flash
     // away, and its address is not found.
     expect(text).not.toContain('data-assistants')
@@ -391,6 +396,7 @@ describe('returning after sign-in', () => {
     // where Personal settings was first opened from: the back link and the places never nest it.
     const nested = await (await loner.request(`/settings?back=${encodeURIComponent('/settings/assistants?back=/w/somewhere')}`, html)).text()
     expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-nav-back/)
+    expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-page-back/)
     expect(nested).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
     expect(nested).not.toMatch(/href="[^"]*back=(?:%2F|\/)settings/i) // no link leads back into the personal area
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access

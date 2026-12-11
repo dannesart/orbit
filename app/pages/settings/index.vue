@@ -12,6 +12,7 @@ import { createLeaveGuard } from '~/definitions/leaving'
 useHead({ title: 'Profile · Personal settings · Orbit' })
 
 const account = useAccount()
+const back = usePersonalBack() // shown here below lg; the rail carries it from lg up
 
 const NAME_MAX = 80 // as the server's parseName
 const saved = computed(() => account.value?.name ?? '')
@@ -77,6 +78,7 @@ watch(dirty, (now) => {
 
 <template>
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
+    <BackLink v-bind="back" class="mb-4 lg:hidden" />
     <h1 id="profile" class="page-title flex min-h-12 items-center">Profile</h1>
     <p class="mt-1 text-sm text-slate-500">Yours, in every workspace you belong to.</p>
 
