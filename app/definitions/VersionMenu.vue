@@ -2,7 +2,8 @@
   Which published version the Model card shows: its heading, as a compact menu of every version,
   newest first, with property counts; the latest is marked. Choosing one goes to its exact address
   (`?version=n`, none for the latest), replacing the history entry as the version list did, so
-  Back still leaves the Definition. Orbit's small-menu behaviour (useMenu): focus moves to the
+  Back still leaves the Definition. Shared with the Feature Library, where `detail` says what each
+  version shows beside it instead of its property count. Orbit's small-menu behaviour (useMenu): focus moves to the
   version shown, arrow keys move, Escape closes and returns focus; a long history scrolls inside.
 -->
 <script setup lang="ts">
@@ -11,10 +12,12 @@ import { propertyCount } from './library'
 import DefinitionsIcon from './DefinitionsIcon.vue'
 
 const props = defineProps<{
-  versions: readonly { version: number; fields: readonly unknown[] }[]
+  versions: readonly { version: number; fields?: readonly unknown[] }[]
   shown: number
   latest: number
   to: (version: number) => RouteLocationRaw
+  /** What shows beside each version; its property count when not given. */
+  detail?: (version: number) => string
   /** The heading's id, for the card's aria-labelledby. */
   headingId: string
 }>()
@@ -78,7 +81,7 @@ async function toggle() {
             Version {{ v.version }}
             <span v-if="v.version === latest" class="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-semibold text-accent-700">Latest</span>
           </span>
-          <span class="shrink-0 text-xs font-normal text-slate-500">{{ propertyCount(v.fields.length) }}</span>
+          <span class="shrink-0 text-xs font-normal text-slate-500">{{ detail ? detail(v.version) : propertyCount(v.fields?.length ?? 0) }}</span>
         </NuxtLink>
       </div>
     </Transition>

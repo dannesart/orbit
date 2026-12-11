@@ -181,7 +181,7 @@ describe('Example data in the graph', () => {
     expect(incomingContract(g, ID(2))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // even with nothing authored yet
     expect(incomingContract(g, ID(3))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // through a Console, unchanged
     expect(incomingContract(g, ID(4))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) })
-    expect(incomingContract(g, ID(5))).toEqual({ kind: 'unknown', reason: 'transform' }) // a Transform's output isn't known
+    expect(incomingContract(g, ID(5))).toEqual({ kind: 'unknown', reason: 'configured', from: ID(4) }) // a Transform's output isn't known
     const loose = addStep(addStep(emptyGraph(), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(7), { x: 0, y: 0 }), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(8), { x: 300, y: 0 })
     const linked = connect(loose, { source: ID(7), target: ID(8) })
     if (!linked.ok) throw new Error('not linked')
@@ -194,7 +194,7 @@ describe('Example data in the graph', () => {
     expect(stepCard(graph(config({})), graph(config({})).steps[0]!, look)).toMatchObject({ note: '2 still needed', tone: 'quiet', contract: { label: 'Person · v1' } })
     expect(stepCard(graph(config({ age: '1e3' })), graph(config({ age: '1e3' })).steps[0]!, look)).toMatchObject({ note: '1 thing to fix', tone: 'problem' })
     expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[0]!, look)).toMatchObject({ note: 'Example ready', tone: 'ready' })
-    expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[1]!, look)).toMatchObject({ note: 'Not set up yet', tone: 'quiet', contract: null })
+    expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[1]!, look)).toMatchObject({ note: 'Nothing to set up', tone: 'quiet', contract: null }) // a Console: pass-through, nothing to configure
   })
 })
 

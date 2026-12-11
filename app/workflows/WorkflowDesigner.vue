@@ -281,6 +281,7 @@ async function loadLatest() {
       :graph="graph"
       :id="selected"
       :editable="mayEdit"
+      :workspace-id="workspace.id"
       :catalogue="catalogue"
       :catalogue-failed="!!catalogueError"
       :look="look"

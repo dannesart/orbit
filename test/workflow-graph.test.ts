@@ -143,8 +143,13 @@ describe('Reading a graph from a request', () => {
 
   it('refuses steps Orbit doesn’t have, exactly: unknown kinds, Features or versions, extra or missing parts', () => {
     expect(problems({ steps: [step({ kind: 'record' })], connections: [] })).toEqual(['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'])
-    expect(problems({ steps: [step({ feature: { id: 'orbit.email', version: 1 } })], connections: [] })).toEqual(['Step 1 must invoke a Feature Orbit has, exactly: Console or Transform, version 1.'])
-    expect(problems({ steps: [step({ feature: { id: 'orbit.transform', version: 4 } })], connections: [] })).toEqual(['Step 1 must invoke a Feature Orbit has, exactly: Console or Transform, version 1.'])
+    const unknown = ['Step 1 must invoke a Feature Orbit has, exactly: Console v1 or Transform v1.']
+    expect(problems({ steps: [step({ feature: { id: 'orbit.email', version: 1 } })], connections: [] })).toEqual(unknown)
+    expect(problems({ steps: [step({ feature: { id: 'orbit.transform', version: 4 } })], connections: [] })).toEqual(unknown)
+    // Versions are numbers now, not only 1, but still exactly ones Orbit has: never text, a fraction, or a name's case changed.
+    for (const feature of [{ id: 'orbit.console', version: '1' }, { id: 'orbit.console', version: 1.5 }, { id: 'orbit.console', version: 0 }, { id: 'Orbit.Console', version: 1 }, { id: 'orbit.console', version: Number.MAX_SAFE_INTEGER + 1 }]) {
+      expect(problems({ steps: [step({ feature })], connections: [] }), JSON.stringify(feature)).toEqual(unknown)
+    }
     expect(problems({ steps: [step({ feature: { id: 'orbit.console', version: 1, latest: true } })], connections: [] })).toHaveLength(1)
     expect(problems({ steps: [step({ feature: undefined })], connections: [] })).toHaveLength(1)
     expect(problems({ steps: [step({ config: {} })], connections: [] })).toEqual(['Step 1 has something steps don’t have: config.'])

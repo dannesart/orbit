@@ -7,6 +7,7 @@ import {
 } from '#shared/features/definitions'
 import { type AuthoredObject, type AuthoredValue, type ExampleReadiness } from '#shared/features/exampleData'
 import type { WorkflowGraph } from '#shared/features/workflowGraph'
+import { resolveFeature } from '#shared/features/featureCatalogue'
 import { issueWords, pathKey } from '../definitions/example'
 
 /** One property of the contract, laid out for editing: a value, a local object, or a reference. */
@@ -168,13 +169,16 @@ export const placeWords = (path: PropertyPath) => propertyPathWords(path)
 
 /**
  * What a step would receive, by intention, from what connects to it: the exact Definition version an
- * Example data step is configured with, passed on unchanged through Consoles. Nothing here says that
- * anything has run or been received; a Transform's output isn't known until it's configured.
+ * Example data step is configured with, passed on unchanged through pass-through Features (Console).
+ * Nothing here says that anything has run or been received; what a configured Feature (Transform)
+ * makes isn't known until it's configured.
  */
 export type Incoming =
   | { kind: 'none' }
   | { kind: 'known'; definition: DefinitionRef; from: string }
-  | { kind: 'unknown'; reason: 'unconfigured_example' | 'transform' | 'nothing_before' }
+  | { kind: 'unknown'; reason: 'unconfigured_example' | 'nothing_before' }
+  /** `from`: the configured Feature's step, whose output isn't known yet. */
+  | { kind: 'unknown'; reason: 'configured'; from: string }
 export function incomingContract(graph: WorkflowGraph, stepId: string, seen = new Set<string>()): Incoming {
   const into = graph.connections.find((c) => c.target === stepId)
   if (!into || seen.has(stepId)) return { kind: 'none' }
@@ -182,7 +186,8 @@ export function incomingContract(graph: WorkflowGraph, stepId: string, seen = ne
   const from = graph.steps.find((s) => s.id === into.source)
   if (!from) return { kind: 'none' }
   if (from.kind === 'example') return from.example ? { kind: 'known', definition: from.example.definition, from: from.id } : { kind: 'unknown', reason: 'unconfigured_example' }
-  if (from.feature.id === 'orbit.transform') return { kind: 'unknown', reason: 'transform' }
-  const before = incomingContract(graph, from.id, seen) // a Console hands on what reaches it, unchanged
+  // Its contract kind decides, never its name: only a pass-through Feature hands on what reaches it, unchanged.
+  if (resolveFeature(from.feature)?.version.contract.kind !== 'pass-through') return { kind: 'unknown', reason: 'configured', from: from.id }
+  const before = incomingContract(graph, from.id, seen)
   return before.kind === 'none' ? { kind: 'unknown', reason: 'nothing_before' } : before
 }

@@ -39,7 +39,7 @@ function onKey(event: KeyboardEvent) {
       :data-add-step="choice.key"
       @click="unavailable(graph, choice) || emit('choose', choice)"
     >
-      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600" aria-hidden="true"><StepIcon :name="choice.key" class="size-4" /></span>
+      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600" aria-hidden="true"><StepIcon :name="choice.icon" class="size-4" /></span>
       <span class="min-w-0">
         <span class="block text-sm font-medium text-slate-900">{{ choice.title }}</span>
         <span class="block text-xs text-slate-500">{{ unavailable(graph, choice) ?? choice.text }}</span>

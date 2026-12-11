@@ -3,28 +3,41 @@
 // Orbit's model (shared/features/workflowGraph.ts); this only says them for people and decides where
 // a new step is first drawn.
 import {
-  type StepPosition, type WorkflowFeatureRef, type WorkflowGraph, type WorkflowStep, WORKFLOW_FEATURES, WORKFLOW_STEPS_MAX,
+  type StepPosition, type WorkflowGraph, type WorkflowStep, WORKFLOW_STEPS_MAX,
   connectionsOf, featureKey, isStartStep, pathFrom, stepLabel,
 } from '#shared/features/workflowGraph'
+import { type FeatureRef, type FeatureVersion, offeredVersions, resolveFeature } from '#shared/features/featureCatalogue'
 import type { DefinitionRef, Resolve } from '#shared/features/definitions'
 import { exampleReadiness } from '#shared/features/exampleData'
 import type { Appearance } from '../definitions/appearance'
 import { standingWords } from './exampleEditor'
+import { featurePath } from '../features/library'
 
 export type StepIconName = 'example' | 'console' | 'transform'
 
-/** What can be added: a small capability selector, not a Feature Library. */
+/**
+ * What can be added: Example data, then every Feature version offered for new steps, as Orbit's
+ * Feature catalogue has them (featureCatalogue.ts). A version no longer offered isn't here, but a step
+ * that already uses it stays valid.
+ */
 export interface StepChoice {
-  key: StepIconName
+  /** Example data, or the Feature version's exact identity ("orbit.console@1"). */
+  key: string
+  icon: StepIconName
   title: string
   /** What it is, in a few words. */
   text: string
-  step: { kind: 'example' } | { kind: 'feature'; feature: WorkflowFeatureRef }
+  step: { kind: 'example' } | { kind: 'feature'; feature: FeatureRef }
 }
 export const STEP_CHOICES: readonly StepChoice[] = [
-  { key: 'example', title: 'Example data', text: 'Where the flow starts', step: { kind: 'example' } },
-  { key: 'console', title: 'Console', text: 'Shows what reaches it', step: { kind: 'feature', feature: WORKFLOW_FEATURES[0] } },
-  { key: 'transform', title: 'Transform', text: 'Makes new information from what reaches it', step: { kind: 'feature', feature: WORKFLOW_FEATURES[1] } },
+  { key: 'example', icon: 'example', title: 'Example data', text: 'Where the flow starts', step: { kind: 'example' } },
+  ...offeredVersions().map(({ feature, version }): StepChoice => ({
+    key: featureKey(version),
+    icon: feature.glyph,
+    title: version.name,
+    text: feature.summary,
+    step: { kind: 'feature', feature: { id: version.id, version: version.version } },
+  })),
 ]
 
 /** Why a choice can't be added to this graph now; null when it can. */
@@ -34,7 +47,13 @@ export function unavailable(graph: WorkflowGraph, choice: StepChoice): string | 
   return null
 }
 
-export const iconOf = (step: WorkflowStep): StepIconName => (step.kind === 'example' ? 'example' : step.feature.id === 'orbit.console' ? 'console' : 'transform')
+export const iconOf = (step: WorkflowStep): StepIconName => (step.kind === 'example' ? 'example' : resolveFeature(step.feature)?.feature.glyph ?? 'transform')
+
+/** A Feature step's version, as Orbit's catalogue specifies it (null for Example data, or one that doesn't resolve). */
+export const specOf = (step: WorkflowStep): FeatureVersion | null => (step.kind === 'feature' ? resolveFeature(step.feature)?.version ?? null : null)
+
+/** Where a Feature version's specification is, in the workspace's Feature Library: exactly that version. */
+export const featureSpecPath = (workspaceId: string, ref: FeatureRef) => featurePath(workspaceId, ref.id, ref.version)
 
 /** One step on the canvas, compactly: what it is, never its configuration (there's none yet) or anything invented. */
 export interface StepCardView {
@@ -72,7 +91,7 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
     kind: step.kind === 'example' ? 'Start step' : `Feature v${step.feature.version}`,
     identity: step.kind === 'feature' ? featureKey(step.feature) : null,
   }
-  if (step.kind !== 'example') return { ...base, note: 'Not set up yet', tone: 'quiet', contract: null }
+  if (step.kind !== 'example') return { ...base, note: specOf(step)?.configuration === null ? 'Nothing to set up' : 'Not set up yet', tone: 'quiet', contract: null }
   if (!step.example) return { ...base, note: 'Choose a Definition', tone: 'quiet', contract: null }
   const definition = step.example.definition
   const standing = look ? standingWords(exampleReadiness(step.example, look.resolve)) : { label: 'Loading its Definition…', tone: 'quiet' as const }

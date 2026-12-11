@@ -4,8 +4,10 @@
 
   Example data: the Definition version it's pinned to (as the Library shows it) and how its example
   stands, with the way to its information (ExamplePanel) and, for those who may edit, to choose or
-  change its Definition (DefinitionPicker). A Console or Transform: what it would receive, by
-  intention, from what connects to it (never that anything has run or arrived).
+  change its Definition (DefinitionPicker). A Feature step: what its exact version needs set up, as
+  Orbit's Feature catalogue specifies it, and a link to that version's specification in the Feature
+  Library (in a new tab, so nothing here, unsaved work included, is left); and what it would receive,
+  by intention, from what connects to it (never that anything has run or arrived).
  Those who may edit can connect it onward (the
   keyboard's way to connect, besides dragging), disconnect, and remove it. Removing a connected step
   says first which connections go with it. Floating beside the canvas; a sheet on phones.
@@ -18,12 +20,13 @@ import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DefinitionPicker from './DefinitionPicker.vue'
 import { incomingContract } from './exampleEditor'
 import StepIcon from './StepIcon.vue'
-import { type StepLook, iconOf, stepCard, stepLinks } from './steps'
+import { type StepLook, featureSpecPath, iconOf, specOf, stepCard, stepLinks } from './steps'
 
 const props = defineProps<{
   graph: WorkflowGraph
   id: string
   editable: boolean
+  workspaceId: string
   /** The workspace's Definitions; null while loading, or when they couldn't be loaded (`catalogueFailed`). */
   catalogue: Catalogue | null
   catalogueFailed?: boolean
@@ -37,6 +40,8 @@ const example = computed(() => (step.value.kind === 'example' ? step.value.examp
 const picking = ref(false)
 watch(() => props.id, () => { picking.value = false })
 const incoming = computed(() => (step.value.kind === 'feature' ? incomingContract(props.graph, props.id) : null))
+const spec = computed(() => specOf(step.value))
+const specHref = computed(() => (step.value.kind === 'feature' ? featureSpecPath(props.workspaceId, step.value.feature) : null))
 const label = (ref: DefinitionRef) => props.catalogue?.label(ref) ?? `v${ref.version}`
 const appearanceOf = (ref: DefinitionRef) => props.catalogue?.find(ref.id)?.appearance ?? null
 function choose(ref: DefinitionRef) {
@@ -106,7 +111,17 @@ function connectChosen() {
         </template>
         <p v-else class="text-slate-600">No Definition has been chosen yet.</p>
       </section>
-      <p v-else class="text-slate-600" data-inspector-note>Not set up yet. What it works with is chosen in a later step of the Designer.</p>
+      <template v-else>
+        <p class="text-slate-600" data-inspector-note>
+          <template v-if="spec?.configuration === null">Nothing to set up.</template>
+          <template v-else-if="spec?.configuration">Not set up yet. It needs {{ spec.configuration.name.replace(/^A /, 'a ') }}<template v-if="spec.implementation.configuration === 'not-built'">, which can’t be made in Orbit yet</template>.</template>
+          <template v-else>Not set up yet.</template>
+        </p>
+        <p v-if="spec && specHref" class="mt-2">
+          <a :href="specHref" target="_blank" rel="noopener" class="link text-sm" data-feature-spec>How {{ spec.name }} v{{ spec.version }} works</a>
+          <span class="text-xs text-slate-500"> (opens in a new tab)</span>
+        </p>
+      </template>
 
       <div v-if="incoming && incoming.kind !== 'none'" class="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs ring-1 ring-slate-200/70" data-inspector-incoming>
         <p class="font-medium text-slate-500">Would receive</p>
@@ -115,7 +130,7 @@ function connectChosen() {
           <span class="truncate">{{ label(incoming.definition) }}</span>
         </p>
         <p v-else class="mt-1 text-slate-600">
-          {{ incoming.reason === 'transform' ? 'What the Transform before it makes isn’t known until it’s set up.' : incoming.reason === 'unconfigured_example' ? 'Its Example data has no Definition yet.' : 'Nothing reaches it yet.' }}
+          {{ incoming.reason === 'configured' ? `What ${stepLabel(graph, incoming.from)} makes isn’t known until it’s set up.` : incoming.reason === 'unconfigured_example' ? 'Its Example data has no Definition yet.' : 'Nothing reaches it yet.' }}
         </p>
         <p class="mt-1 text-slate-500">What it’s meant to get, from how the steps are connected. Nothing has run.</p>
       </div>

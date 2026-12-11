@@ -866,11 +866,11 @@ describe('workspace navigation', () => {
   const railTooltips = (text: string) =>
     [...(text.match(/<nav[^>]*aria-label="Workspace"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '').matchAll(/<span[^>]*data-nav-tooltip[^>]*>([\s\S]*?)<\/span>/g)].map(([, t]) => t!.trim())
 
-  it('offers Home, Workflows, Definitions, People and Settings on every page, marking where you are', async () => {
+  it('offers Home, Workflows, Definitions, Features, People and Settings on every page, marking where you are', async () => {
     const steward = await setName(db, (await upsertAccount(db, 'supabase-nav-steward', 'nav-steward@example.com')).id, 'Nia')
     const ws = await createWorkspaceFor(db, steward.id, 'Wayfinding')
     const cookie = await cookieFor(steward.id)
-    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/workflows`, 'Workflows'], [`/w/${ws.id}/workflows/new`, 'Workflows'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
+    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/workflows`, 'Workflows'], [`/w/${ws.id}/workflows/new`, 'Workflows'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/features`, 'Features'], [`/w/${ws.id}/features/orbit.console`, 'Features'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
       const res = await page(path, cookie)
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
@@ -879,18 +879,19 @@ describe('workspace navigation', () => {
         { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
         { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
         { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
+        { href: `/w/${ws.id}/features`, label: 'Features', current: here === 'Features' },
         { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
         { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
       ]
-      // Below a place (a new Workflow or Definition), the rail's first item leads back to its Library;
-      // the pill has no room for it, so the page shows it at its top left, below lg only.
-      const below = path.endsWith('/new')
+      // Below a place (a new Workflow or Definition, a Feature), the rail's first item leads back to its
+      // Library; the pill has no room for it, so the page shows it at its top left, below lg only.
+      const below = path.endsWith('/new') || path.includes('/features/')
       const back = below ? { href: `/w/${ws.id}/${here.toLowerCase()}`, label: `Back to ${here}`, current: false } : null
       expect(found[0], path).toEqual(back ? [back, ...places] : places)
       expect(found[1], path).toEqual(places)
       expect(res.text, path).not.toContain('Back to Wayfinding') // the navigation replaces the Back links
       // The rail is icon only: each place's name is its tooltip too, the same words, in the same order.
-      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'People', 'Settings'])
+      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'Features', 'People', 'Settings'])
       const pageBack = res.text.replace(/<nav[\s\S]*?<\/nav>/g, '').match(/<a[^>]*data-page-back[^>]*>/g) ?? []
       expect(pageBack, path).toHaveLength(back ? 1 : 0)
       if (back) {
@@ -927,10 +928,44 @@ describe('workspace navigation', () => {
     await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws.id}, 'member')`
     const res = await page(`/w/${ws.id}/settings`, await cookieFor(member.id))
     for (const links of navs(res.text)) {
-      expect(links.map((l) => l.label)).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'About'])
-      expect(links[4]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
+      expect(links.map((l) => l.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'People', 'About'])
+      expect(links[5]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
     }
     expect(res.text).toMatch(/<h1[^>]*>About this workspace<\/h1>/)
+  })
+
+  it('shows every member Orbit’s Features, read-only, and each version’s specification apart from what Orbit can do with it today', async () => {
+    const owner = await upsertAccount(db, 'supabase-features-owner', 'features-owner@example.com')
+    const member = await setName(db, (await upsertAccount(db, 'supabase-features-member', 'features-member@example.com')).id, 'Fen')
+    const ws = await createWorkspaceFor(db, owner.id, 'Capabilities')
+    await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws.id}, 'member')`
+    const cookie = await cookieFor(member.id)
+    const library = await page(`/w/${ws.id}/features`, cookie)
+    expect(library.status).toBe(200)
+    const cards = [...library.text.matchAll(/<a[^>]*href="([^"]+)"[^>]*data-feature="([^"]+)"/g)].map(([, href, id]) => [href, id])
+    expect(cards).toEqual([[`/w/${ws.id}/features/orbit.console`, 'orbit.console'], [`/w/${ws.id}/features/orbit.transform`, 'orbit.transform']])
+    const grid = library.text.match(/data-library-grid[\s\S]*?<\/ul>/)![0]
+    expect(grid).not.toMatch(/>\s*orbit\./) // identities are the specification's, not the cards'
+    expect(library.text).toContain('data-library-search')
+    expect(library.text).not.toMatch(/New Feature|data-new-feature/) // nothing to make
+
+    const spec = (await page(`/w/${ws.id}/features/orbit.transform?version=1`, cookie)).text
+    expect(spec).toContain('data-feature-key>orbit.transform@1<')
+    expect(spec.match(/role="tab"/g)).toHaveLength(4)
+    for (const part of ['Overview', 'Contracts', 'Behaviour', 'Examples']) expect(spec).toMatch(new RegExp(`data-part="${part.toLowerCase()}"[^>]*>\\s*${part}`))
+    // Every part is there from the first render, whichever tab is open: nothing authoritative is left out.
+    for (const code of ['not_configured', 'contract_mismatch', 'invalid_mapping', 'invalid_output']) expect(spec).toContain(`>${code}<`)
+    for (const op of ['trim', 'join', 'firstCharacter', 'uppercase', 'lowercase']) expect(spec).toContain(`>${op}<`)
+    const today = spec.match(/data-feature-availability[\s\S]*?<\/section>/)![0]
+    expect([...today.matchAll(/data-availability="(\w+)" data-state="(\w+)"/g)].map(([, k, v]) => `${k}:${v}`))
+      .toEqual(['specified:yes', 'offered:yes', 'configuration:no', 'execution:no'])
+    expect(today).toContain('Nothing here is the result of a run.')
+    expect((await page(`/w/${ws.id}/features/orbit.console`, cookie)).text).toMatch(/data-availability="configuration" data-state="none"/)
+    expect((await page(`/w/${ws.id}/features/orbit.console?version=2`, cookie)).text).toContain('There’s no version 2')
+    expect((await page(`/w/${ws.id}/features/orbit.email`, cookie)).text).toContain('This Feature isn’t here')
+    // Still only for members: the workspace decides first.
+    const stranger = await setName(db, (await upsertAccount(db, 'supabase-features-stranger', 'features-stranger@example.com')).id, 'Sol')
+    expect((await page(`/w/${ws.id}/features`, await cookieFor(stranger.id))).status).toBe(404)
   })
 
   it('appears only inside a workspace you belong to', async () => {

@@ -8,9 +8,10 @@
 //   'example'  Example data: where a flow starts. Unconfigured, or configured with an exact
 //              Definition version and example information for it (exampleData.ts). Not a Record:
 //              nothing persistent outside the draft. At most one per Workflow.
-//   'feature'  A Feature, by its exact identity and version: Orbit.Console v1 (observes what reaches
-//              it) or Orbit.Transform v1 (makes new information from it). These are the approved
-//              experiment's Console v2 and Transform v4 behaviours, as the first production versions.
+//   'feature'  A Feature, by its exact identity and version, as Orbit's Feature catalogue has it
+//              (featureCatalogue.ts): any version it resolves, offered for new steps or not. Today
+//              Orbit.Console v1 (observes what reaches it) or Orbit.Transform v1 (makes new
+//              information from it).
 // A step may be unconfigured. Only Example data can be configured so far; Features can't yet.
 //
 // Connections. A connection says that a step hands on to another, by their identities. For now,
@@ -27,25 +28,23 @@
 // Anything that isn't exactly this model is refused, never tidied or dropped.
 
 import { type ExampleConfig, parseExampleConfig } from './exampleData'
+import { type FeatureRef, featureKey, resolvableWords, resolveFeature } from './featureCatalogue'
+
+export { featureKey }
 
 export const WORKFLOW_STEPS_MAX = 100
 /** How far from the origin a step may be drawn, in canvas units, either way. */
 export const POSITION_LIMIT = 100_000
 
-/** The Features a step may invoke: exact identities and versions. */
-export const WORKFLOW_FEATURES = [
-  { id: 'orbit.console', version: 1 },
-  { id: 'orbit.transform', version: 1 },
-] as const
-export type WorkflowFeatureRef = (typeof WORKFLOW_FEATURES)[number]
-export type WorkflowFeatureId = WorkflowFeatureRef['id']
+/** A Feature version a step invokes: its exact identity. */
+export interface StepFeature { id: string; version: number }
 
 export interface StepPosition { x: number; y: number }
 
 export type WorkflowStep =
   /** `example` absent: unconfigured. */
   | { id: string; kind: 'example'; position: StepPosition; example?: ExampleConfig }
-  | { id: string; kind: 'feature'; feature: { id: WorkflowFeatureId; version: 1 }; position: StepPosition }
+  | { id: string; kind: 'feature'; feature: StepFeature; position: StepPosition }
 
 export interface WorkflowConnection {
   /** The step that hands on. */
@@ -67,7 +66,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isStepId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 export const connectionKey = (c: WorkflowConnection) => `${c.source}->${c.target}`
 export const isStartStep = (step: WorkflowStep) => step.kind === 'example'
-export const featureKey = (ref: { id: string; version: number }) => `${ref.id}@${ref.version}`
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -76,8 +74,8 @@ const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
 
 // --- What a step is called, for people ---
 
-const FEATURE_TITLES: Record<WorkflowFeatureId, string> = { 'orbit.console': 'Console', 'orbit.transform': 'Transform' }
-export const stepTitle = (step: WorkflowStep) => (step.kind === 'example' ? 'Example data' : FEATURE_TITLES[step.feature.id])
+/** What a step is called: Example data, or the name its Feature version was published with (its identity, should it not resolve). */
+export const stepTitle = (step: WorkflowStep) => (step.kind === 'example' ? 'Example data' : resolveFeature(step.feature)?.version.name ?? featureKey(step.feature))
 /** A step's title, told apart from others of its kind by its place in the list when it has to be: "Console 2". */
 export function stepLabel(graph: WorkflowGraph, id: string): string {
   const step = graph.steps.find((s) => s.id === id)
@@ -131,7 +129,7 @@ export function pathFrom(graph: WorkflowGraph): string[] {
 // --- Edits: each returns a new graph, never changing the one given ---
 
 /** A new step, with its own new identity, drawn at `position`. */
-export function addStep(graph: WorkflowGraph, step: { kind: 'example' } | { kind: 'feature'; feature: WorkflowFeatureRef }, id: string, position: StepPosition): WorkflowGraph {
+export function addStep(graph: WorkflowGraph, step: { kind: 'example' } | { kind: 'feature'; feature: FeatureRef }, id: string, position: StepPosition): WorkflowGraph {
   const made: WorkflowStep = step.kind === 'example'
     ? { id, kind: 'example', position: { ...position } }
     : { id, kind: 'feature', feature: { id: step.feature.id, version: step.feature.version }, position: { ...position } }
@@ -222,10 +220,11 @@ export function parseGraph(input: unknown): { graph: WorkflowGraph } | { problem
       return steps.push({ id: raw.id, kind: 'example', position, example: parsed.config })
     }
     const feature = raw.feature
-    const known = isPlainObject(feature) && exactKeys(feature, ['id', 'version'])
-      && WORKFLOW_FEATURES.find((f) => f.id === feature.id && f.version === feature.version)
-    if (!known) return problems.push(`${where} must invoke a Feature Orbit has, exactly: Console or Transform, version 1.`)
-    steps.push({ id: raw.id, kind: 'feature', feature: { id: known.id, version: known.version }, position })
+    // Any version Orbit's catalogue resolves, offered for new steps or not: withdrawing one never invalidates a draft.
+    const known = isPlainObject(feature) && exactKeys(feature, ['id', 'version']) && typeof feature.id === 'string'
+      && Number.isSafeInteger(feature.version) && resolveFeature({ id: feature.id, version: feature.version })
+    if (!known) return problems.push(`${where} must invoke a Feature Orbit has, exactly: ${resolvableWords()}.`)
+    steps.push({ id: raw.id, kind: 'feature', feature: { id: known.version.id, version: known.version.version }, position })
   })
   const ids = steps.map((s) => s.id)
   if (new Set(ids).size !== ids.length) problems.push('Each step needs its own identity: two steps share one.')
