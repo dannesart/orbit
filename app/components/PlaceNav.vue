@@ -11,11 +11,11 @@
           safe area. .workspace-stage reserves its height so it never covers the end of a page;
           it steps aside while you type, so it can't cover a focused field or the keyboard's edge.
 
-  The way back (`back`): an area you step into from somewhere else (Personal settings) returns there
-  from its navigation, never from its pages: the convention for areas with this navigation. An accent
-  arrow first in the rail, divided from the places (it leaves the area, they move within it), and
-  first beside the pill on a phone; its accessible name and tooltip say where it leads. It's a plain
-  link, so a page's own unsaved-change protection asks before it's followed.
+  The way back (`back`, rail only): Orbit's convention is the rail where one is shown, and the page's
+  top left everywhere else (BackLink): pages without a rail, and every page below lg, where the rail
+  is the pill. In the rail it's an accent arrow first, divided from the places (it leaves, they move
+  within); its accessible name and tooltip say where it leads. It's a plain link, so a page's own
+  unsaved-change protection asks before it's followed.
 
   Only one of the two is ever displayed, so only one navigation landmark exists at a time.
   With reduced motion, neither the entrance nor the moon moves.
@@ -89,19 +89,8 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
   <nav
     v-else
     :aria-label="label"
-    class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in items-center justify-center gap-2 px-4 lg:hidden"
+    class="workspace-pill fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-10 flex animate-pill-in justify-center px-4 lg:hidden"
   >
-    <NuxtLink
-      v-if="back"
-      :to="back.to"
-      :aria-label="back.label"
-      :title="back.label"
-      class="grid size-14 shrink-0 place-items-center rounded-full surface-glass text-accent-600 transition-colors hover:text-accent-700"
-      :class="ring"
-      data-nav-back
-    >
-      <WorkspaceNavIcon name="back" class="size-5" />
-    </NuxtLink>
     <ul class="relative grid rounded-full surface-glass p-1" :style="{ gridTemplateColumns: `repeat(${places.length}, minmax(0, 1fr))` }">
       <li
         aria-hidden="true"

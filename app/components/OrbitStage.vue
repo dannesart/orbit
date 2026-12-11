@@ -1,6 +1,15 @@
-<!-- Centered card on the ambient orbit backdrop, shared by sign-in and workspace creation. -->
+<!--
+  Centered card on the ambient orbit backdrop, shared by sign-in and workspace creation. A page that
+  was stepped into from somewhere (`back`) has its way back at the top left (BackLink): there's no
+  navigation rail here to carry it.
+-->
+<script setup lang="ts">
+defineProps<{ back?: { to: string; label: string } }>()
+</script>
+
 <template>
   <main class="relative grid min-h-dvh place-items-center overflow-hidden px-4 py-12">
+    <BackLink v-if="back" v-bind="back" class="absolute top-5 left-4 z-10 sm:top-6 sm:left-6" />
     <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
       <div class="absolute size-120 rounded-full bg-accent-200/40 blur-3xl" />
       <div class="absolute size-152 rounded-full border border-accent-100" />

@@ -27,6 +27,7 @@ import VersionMenu from '~/definitions/VersionMenu.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
 const route = useRoute()
+const back = computed(() => workspaceBack(route.path, ws.value.id))
 const account = useAccount()
 const id = computed(() => String(route.params.definitionId))
 
@@ -121,10 +122,7 @@ const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-full px
 
 <template>
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12">
-    <NuxtLink :to="libraryPath(ws.id)" class="back-link">
-      <DefinitionsIcon name="chevron" class="size-4 shrink-0 rotate-180" />
-      Definitions
-    </NuxtLink>
+    <BackLink v-if="back" v-bind="back" class="mb-4 lg:hidden" />
 
     <div v-if="(!definition && pending) || (!notFound && !catalogueAnswer && cataloguePending)" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status">
       <Spinner />
@@ -144,7 +142,7 @@ const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-full px
 
     <template v-else>
       <!-- Its identity, always in view -->
-      <header class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-4" data-studio-header>
+      <header class="flex flex-wrap items-center gap-x-4 gap-y-4" data-studio-header>
         <div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
           <DefinitionTile :appearance="definition" size="lg" />
           <div class="min-w-0">

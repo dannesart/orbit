@@ -297,13 +297,14 @@ async function loadLatest() {
       <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5">
         <NuxtLink
           :to="workflowsPath(workspace.id)"
-          class="flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          class="grid size-9 shrink-0 place-items-center rounded-full text-accent-600 transition hover:bg-accent-50 hover:text-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
           :aria-label="`Back to ${workspace.name}’s Workflows`"
+          :title="`Back to ${workspace.name}’s Workflows`"
           data-back-to-workflows
         >
-          <span aria-hidden="true" class="text-base leading-none text-slate-500">‹</span>
-          <OrbitSymbol class="size-5" />
+          <WorkspaceNavIcon name="back" class="size-5" />
         </NuxtLink>
+        <span class="mx-1 h-6 w-px shrink-0 bg-slate-900/10" aria-hidden="true" />
         <div class="min-w-0 px-2">
           <h1 class="truncate text-sm font-semibold text-slate-900" data-workflow-name>{{ title }}</h1>
           <p class="truncate text-xs text-slate-500" aria-live="polite" data-draft-status="status">

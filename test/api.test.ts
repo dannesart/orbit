@@ -372,13 +372,18 @@ describe('returning after sign-in', () => {
     // The personal area: Orbit's place navigation, without a workspace; Profile is where you are.
     expect(text).toMatch(/<nav[^>]*aria-label="Personal settings"/)
     expect(text).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav-place="profile"/)
-    // The way back is the navigation's own first item (rail and pill), not a link in the page.
+    // The way back: the rail's first item from lg up; below lg, the page's top left (as on every page).
     const personalNav = [...text.matchAll(/<nav[^>]*aria-label="Personal settings"[^>]*>([\s\S]*?)<\/nav>/g)].map(([, inner]) => inner!)
-    expect(personalNav).toHaveLength(2)
-    for (const inner of personalNav) expect(inner.indexOf('data-nav-back')).toBeLessThan(inner.indexOf('aria-current="page"'))
+    expect(personalNav).toHaveLength(2) // the rail and the pill
+    expect(personalNav[0]!.indexOf('data-nav-back')).toBeLessThan(personalNav[0]!.indexOf('aria-current="page"'))
     expect(personalNav[0]).toMatch(/<a[^>]*href="\/"[^>]*data-nav-back[^>]*>[\s\S]*?<span class="sr-only">Back<\/span>/) // nowhere to return to: Orbit's arrival
-    expect(personalNav[1]).toMatch(/<a(?=[^>]*href="\/")(?=[^>]*aria-label="Back")(?=[^>]*title="Back")[^>]*data-nav-back/)
-    expect(text.replace(/<nav[\s\S]*?<\/nav>/g, '')).not.toContain('data-nav-back')
+    expect(personalNav[1]).not.toContain('data-nav-back') // never beside the pill
+    const outside = text.replace(/<nav[\s\S]*?<\/nav>/g, '')
+    expect(outside).not.toContain('data-nav-back')
+    const pageBack = outside.match(/<a[^>]*data-page-back[^>]*>/g) ?? []
+    expect(pageBack).toHaveLength(1)
+    expect(pageBack[0]).toContain('href="/"')
+    expect(pageBack[0]).toContain('lg:hidden')
     // Assistant connections are off here: no Assistants anywhere in the first HTML, so none to flash
     // away, and its address is not found.
     expect(text).not.toContain('data-assistants')
@@ -391,6 +396,7 @@ describe('returning after sign-in', () => {
     // where Personal settings was first opened from: the back link and the places never nest it.
     const nested = await (await loner.request(`/settings?back=${encodeURIComponent('/settings/assistants?back=/w/somewhere')}`, html)).text()
     expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-nav-back/)
+    expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-page-back/)
     expect(nested).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
     expect(nested).not.toMatch(/href="[^"]*back=(?:%2F|\/)settings/i) // no link leads back into the personal area
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
@@ -669,6 +675,8 @@ describe('moving between workspaces', () => {
     expect(markup).toContain('Workspace name')
     expect(markup).toContain('A new place for you and your people.')
     expect(markup).not.toContain('administrator') // no promise of a role Orbit hasn't modelled yet
+    expect(markup).toMatch(/<a[^>]*href="\/"[^>]*data-page-back[^>]*>[\s\S]*?Back\s*<\/a>/) // the way back, at the top left
+    expect(markup).not.toContain('Never mind')
 
     const created = await browser.request('/api/workspaces', { method: 'POST', body: JSON.stringify({ name: 'Second Place' }) })
     expect(created.status).toBe(201)
@@ -821,11 +829,19 @@ describe('people', () => {
     expect(await page(`/w/${ws.id}/people`)).toMatchObject({ status: 302, location: `/sign-in?next=%2Fw%2F${ws.id}%2Fpeople` })
   })
 
-  it('is reached from “Who’s here” on the arrival page', async () => {
+  it('is reached from the navigation; the arrival page keeps its identity and calm, without “Who’s here”', async () => {
     const host = await person('supabase-people-host', 'Host')
+    const guest = await person('supabase-people-guest', 'Guest')
     const ws = await createWorkspaceFor(db, host.id, 'Front Door')
-    const arrival = await page(`/w/${ws.id}`, await cookieFor(host.id))
-    expect(arrival.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))
+    await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${guest.id}, ${ws.id}, 'member')`
+    await db`UPDATE orbit.workspaces SET description = 'Welcoming people' WHERE id = ${ws.id}`
+    const arrival = (await page(`/w/${ws.id}`, await cookieFor(host.id))).text
+    const main = arrival.slice(arrival.indexOf('<main'), arrival.indexOf('</main>'))
+    expect(main).toMatch(/<h1[^>]*>\s*Front Door\s*<\/h1>/)
+    expect(main).toContain('Welcoming people')
+    expect(main).toContain('It’s calm in here — and that’s fine.')
+    for (const gone of ['Who’s here', 'whos-here', 'See everyone', 'You and Guest', `href="/w/${ws.id}/people"`]) expect(main).not.toContain(gone)
+    expect(arrival).toMatch(new RegExp(`<a[^>]*href="/w/${ws.id}/people"[^>]*data-nav-place="people"`)) // People: in the navigation
   })
 })
 
@@ -859,21 +875,34 @@ describe('workspace navigation', () => {
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
       expect(found, path).toHaveLength(2) // the rail and the pill
-      for (const links of found) {
-        expect(links, path).toEqual([
-          { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
-          { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
-          { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
-          { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
-          { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
-        ])
-      }
+      const places = [
+        { href: `/w/${ws.id}`, label: 'Home', current: here === 'Home' },
+        { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
+        { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
+        { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
+        { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
+      ]
+      // Below a place (a new Workflow or Definition), the rail's first item leads back to its Library;
+      // the pill has no room for it, so the page shows it at its top left, below lg only.
+      const below = path.endsWith('/new')
+      const back = below ? { href: `/w/${ws.id}/${here.toLowerCase()}`, label: `Back to ${here}`, current: false } : null
+      expect(found[0], path).toEqual(back ? [back, ...places] : places)
+      expect(found[1], path).toEqual(places)
       expect(res.text, path).not.toContain('Back to Wayfinding') // the navigation replaces the Back links
       // The rail is icon only: each place's name is its tooltip too, the same words, in the same order.
-      expect(railTooltips(res.text), path).toEqual(['Home', 'Workflows', 'Definitions', 'People', 'Settings'])
+      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'People', 'Settings'])
+      const pageBack = res.text.replace(/<nav[\s\S]*?<\/nav>/g, '').match(/<a[^>]*data-page-back[^>]*>/g) ?? []
+      expect(pageBack, path).toHaveLength(back ? 1 : 0)
+      if (back) {
+        expect(pageBack[0], path).toContain(`href="${back.href}"`)
+        expect(pageBack[0], path).toContain('lg:hidden')
+      }
+      expect(res.text, path).not.toContain('class="back-link"') // no other way back in the page
     }
-    // Arrival keeps its own way to People, in context.
-    expect((await page(`/w/${ws.id}`, cookie)).text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/people"[^>]*>See everyone</a>`))
+    // Arrival no longer lists who's here (#79): People is in the navigation.
+    const arrival = (await page(`/w/${ws.id}`, cookie)).text
+    expect(arrival).not.toContain('See everyone')
+    expect(arrival).not.toContain('Who’s here')
   })
 
   it('gives a Workflow’s Designer the whole screen: no workspace header or navigation, and its own way back', async () => {
