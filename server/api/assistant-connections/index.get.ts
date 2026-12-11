@@ -1,5 +1,7 @@
 // Personal settings → Personal assistants: the signed-in person's own connections in this deployment,
-// and the address an assistant connects to (this deployment's MCP endpoint, from its configured issuer).
+// the address an assistant connects to (this deployment's MCP endpoint, from its configured issuer),
+// and where their connected assistants may take part (their workspaces, what each allows, and the
+// participations in force: server/utils/assistant-authority.ts).
 // 404 while assistant connections are off (also refused earlier by plugins/assistant-connections.ts).
 import { listConnections } from '../../assistant/connections'
 import { assistantRuntime } from '../../assistant/runtime'
@@ -11,5 +13,6 @@ export default defineEventHandler(async (event) => {
   return {
     mcpUrl: runtime.settings.mcpUrl,
     connections: await listConnections(useDb(), account.id, runtime.settings.issuer),
+    access: await getPersonalWorkspaceAccess(useDb(), account.id, runtime.settings.issuer),
   }
 })

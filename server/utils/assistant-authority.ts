@@ -1,80 +1,101 @@
-import { identityForHost } from '../assistant/config'
 import {
   type AssistantCapability, SQL_MAY, SQL_MAY_USE_ASSISTANT_CAPABILITY,
   mayChangeAssistantPolicy, mayUseAssistantCapability,
 } from './authority'
 import type { Db, Queryable } from './db'
-import { isOrbitId, lockStanding } from './workspaces'
+import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
- * Workspace assistant authority (A1.3a; migration 014). The domain, and why: docs/domain/assistant-authority.md.
- * A personal assistant connection (013)
- * establishes who the assistant acts for, not what it may do in any workspace. It may use a
- * capability in a workspace only while ALL of these hold, at the moment of access
- * (assistantWorkspaceAuthority, one statement):
+ * Workspace assistant authority (migrations 014 and 015). The domain, and why:
+ * docs/domain/assistant-authority.md. Personal settings decides WHERE an assistant may take part; the
+ * workspace decides WHAT assistants may do there; Orbit enforces both. A personal assistant connection
+ * (013) establishes who the assistant acts for, nothing more. It may use a capability in a workspace
+ * only while ALL of these hold, at the moment of access (assistantWorkspaceAuthority, one statement):
  *
  *   1. its personal connection is live (not ended; consent not run out);
- *   2. its person is a member of the workspace, under the same membership it was authorized under;
+ *   2. its person is a member of the workspace, under the same membership it was allowed in under;
  *   3. the person's own permissions there cover the capability (mayUseAssistantCapability);
- *   4. the workspace's policy permits the capability, under the same enablement it was authorized under;
- *   5. the person has explicitly authorized that connection for that capability there, and not revoked it.
+ *   4. the workspace's policy permits the capability now (any enablement in force);
+ *   5. the person has allowed that connection to take part in that workspace, and hasn't ended it;
+ * and the capability is one participation covers: an ordinary read (participationCovers). Sensitive
+ * reads, writes and execution are other classes, which no participation ever authorizes.
  *
  * Policy: disabled by default; only the owner changes it (mayChangeAssistantPolicy); enabling grants
- * nobody anything. Authorization: a person authorizes their own connected assistant, for one
- * capability in one workspace; the owner too. An assistant never exceeds its person.
+ * nobody anything. It changes effective authority at once, both ways, and never ends a participation:
+ * enabling a capability again permits it to every assistant whose participation is still in force.
  *
- * Authority never silently returns. Revoking ends one authorization and leaves the connection alone.
- * Disabling a capability, leaving the workspace, or disconnecting ends every authorization that
- * depended on it; enabling again, rejoining or connecting again starts something new that no earlier
- * authorization refers to, so each person must authorize again. Other workspaces are untouched.
- * Migration 014 records every ending on the authorization (why, when), whatever caused it.
+ * Participation: a person allows their own live connection to take part in one workspace where
+ * they're a member; the owner too. It covers every ordinary read capability the workspace permits,
+ * now and later, within the person's own permissions: an assistant never exceeds its person. It may be
+ * given while the workspace permits nothing yet. Ending it ends all of that assistant's access there,
+ * and only there. Leaving the workspace or the connection ending ends every participation that
+ * depended on it (migration 015 records why and when); rejoining or connecting again starts something
+ * no earlier participation refers to, so it needs fresh consent. 014's per-capability authorizations
+ * are history: none authorizes anything, and none was carried over.
  *
  * Every change runs in one transaction that locks what it depends on (FOR SHARE), so a concurrent
- * change of policy, membership or connection either waits for it or is seen by it. The access check
- * itself depends on nothing written earlier being right: it re-checks all five conditions.
+ * removal or disconnect either waits for it and then ends it, or is seen by it. The access check
+ * itself depends on nothing written earlier being right: it re-checks every condition.
  */
 
-/** The capabilities, in the order they're shown, with how they're described to people. */
-export const ASSISTANT_CAPABILITIES: readonly { capability: AssistantCapability; label: string; action: string; description: string }[] = [
+/**
+ * Kinds of capability. Participation covers ordinary reads only; sensitive reads, writes and execution
+ * are outside personal workspace consent, and a capability of those classes is never authorized by it.
+ */
+export type AssistantCapabilityClass = 'read' | 'sensitive_read' | 'write' | 'execute'
+export const PARTICIPATION_COVERS: readonly AssistantCapabilityClass[] = ['read']
+
+export interface AssistantCapabilityInfo {
+  capability: AssistantCapability
+  class: AssistantCapabilityClass
+  label: string
+  action: string
+  description: string
+}
+
+/** The capabilities, in the order they're shown, with their class and how they're described to people. */
+export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
   {
     capability: 'read_definitions',
+    class: 'read',
     label: 'Read Definitions',
-    action: 'read Definitions', // as in "Claude may now read Definitions here"
-    description: 'Find and read this workspace’s Definitions. Nothing can be changed.',
+    action: 'read Definitions', // as in "assistants may now read Definitions here"
+    description: 'Discover and read Definitions.',
   },
 ]
 
 export const parseAssistantCapability = (input: unknown): AssistantCapability | null =>
   ASSISTANT_CAPABILITIES.some((c) => c.capability === input) ? (input as AssistantCapability) : null
 
-/** Why an assistant isn't authorized for a capability here, or that it is. */
-export type CapabilityState =
-  | 'authorized'
-  | 'not_authorized' // everything permits it; the person hasn't authorized it (or revoked it)
-  | 'policy_disabled' // the workspace doesn't permit it
-  | 'not_permitted' // the person's own permissions here don't cover it
+/** Whether participation in a workspace can authorize `capability` at all: a known capability of a class it covers. */
+export function participationCovers(
+  capability: unknown,
+  capabilities: readonly { capability: string; class: AssistantCapabilityClass }[] = ASSISTANT_CAPABILITIES,
+): boolean {
+  const known = capabilities.find((c) => c.capability === capability)
+  return !!known && PARTICIPATION_COVERS.includes(known.class)
+}
 
+/** Workspace Settings → Assistants: the workspace's policy, and whether this person may change it. */
 export interface WorkspaceAssistantsView {
   /** May change the policy: the owner only. */
   canChangePolicy: boolean
-  policy: { capability: AssistantCapability; label: string; action: string; description: string; enabled: boolean }[]
-  /** The person's own live connections in this deployment, and what each may do here. */
-  assistants: {
-    connectionId: string
-    name: string
-    website: string
-    connectedAt: string
-    capabilities: { capability: AssistantCapability; label: string; action: string; state: CapabilityState; authorizedAt: string | null }[]
-  }[]
+  policy: (Omit<AssistantCapabilityInfo, 'class'> & { enabled: boolean })[]
+}
+
+/** Personal settings → Assistants: where the person's assistants may take part, and what each workspace allows them. */
+export interface PersonalWorkspaceAccess {
+  /** Every workspace the person belongs to, by name, with what assistants may do there now, within the person's own permissions. */
+  workspaces: { id: string; name: string; allows: { capability: AssistantCapability; label: string }[] }[]
+  /** The participations in force: which of the person's live connections may take part where, since when. */
+  participations: { connectionId: string; workspaceId: string; since: string }[]
 }
 
 export type AssistantAuthorityFailure =
   | { ok: false; reason: 'not_found' } // not a member here (or no such workspace): nothing is confirmed
   | { ok: false; reason: 'invalid_capability' }
   | { ok: false; reason: 'forbidden' } // policy: not the owner
-  | { ok: false; reason: 'not_permitted' } // authorization: the person's own permissions don't cover it
-  | { ok: false; reason: 'connection_not_found' } // not their live connection in this deployment
-  | { ok: false; reason: 'policy_disabled' } // the workspace doesn't permit the capability
+  | { ok: false; reason: 'connection_not_found' } // not their connection in this deployment (a live one, to allow it)
 
 const UNIQUE_VIOLATION = '23505'
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === UNIQUE_VIOLATION
@@ -82,53 +103,62 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === UNI
 /** The person's own live connections in this deployment (issuer). */
 const LIVE_CONNECTION = `c.ended_at IS NULL AND c.consent_expires_at > now()`
 
-/** What the person sees in workspace Settings → Assistants. Null if they aren't a member here. */
-export async function getWorkspaceAssistants(db: Db, userId: string, workspaceId: string, issuer: string): Promise<WorkspaceAssistantsView | null> {
+/** What the person sees in Workspace Settings → Assistants. Null if they aren't a member here. */
+export async function getWorkspaceAssistants(db: Db, userId: string, workspaceId: string): Promise<WorkspaceAssistantsView | null> {
   if (!isOrbitId(workspaceId)) return null
   return db.begin(async (tx) => {
-    const actor = await lockStanding(tx, userId, workspaceId) // one consistent view of standing, policy and authorizations
+    const actor = await lockStanding(tx, userId, workspaceId) // one consistent view of standing and policy
     if (!actor) return null
     const enabled = new Set((await tx<{ capability: AssistantCapability }[]>`
       SELECT capability FROM orbit.workspace_assistant_policies WHERE workspace_id = ${workspaceId} AND disabled_at IS NULL`).map((r) => r.capability))
-    const connections = await tx<{ id: string; client_host: string; created_at: Date }[]>`
-      SELECT c.id, c.client_host, c.created_at FROM orbit.assistant_connections c
-       WHERE c.user_id = ${userId} AND c.issuer = ${issuer} AND ${tx.unsafe(LIVE_CONNECTION)}
-       ORDER BY c.created_at DESC`
-    // Authorizations in force: under the person's current membership and the enablement in force.
-    const authorized = await tx<{ connection_id: string; capability: AssistantCapability; authorized_at: Date }[]>`
-      SELECT a.connection_id, a.capability, a.authorized_at
-        FROM orbit.assistant_workspace_authorizations a
-        JOIN orbit.memberships m ON m.id = a.membership_id AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
-        JOIN orbit.workspace_assistant_policies p ON p.id = a.policy_id AND p.disabled_at IS NULL
-       WHERE a.user_id = ${userId} AND a.workspace_id = ${workspaceId} AND a.ended_at IS NULL`
     return {
       canChangePolicy: mayChangeAssistantPolicy(actor),
-      policy: ASSISTANT_CAPABILITIES.map((c) => ({ ...c, enabled: enabled.has(c.capability) })),
-      assistants: connections.map((c) => {
-        const identity = identityForHost(c.client_host)
-        return {
-          connectionId: c.id,
-          name: identity.name,
-          website: identity.host,
-          connectedAt: c.created_at.toISOString(),
-          capabilities: ASSISTANT_CAPABILITIES.map(({ capability, label, action }) => {
-            const given = authorized.find((a) => a.connection_id === c.id && a.capability === capability)
-            const state: CapabilityState = !mayUseAssistantCapability(actor, capability)
-              ? 'not_permitted'
-              : !enabled.has(capability) ? 'policy_disabled' : given ? 'authorized' : 'not_authorized'
-            return { capability, label, action, state, authorizedAt: state === 'authorized' ? given!.authorized_at.toISOString() : null }
-          }),
-        }
-      }),
+      policy: ASSISTANT_CAPABILITIES.map(({ class: _class, ...c }) => ({ ...c, enabled: enabled.has(c.capability) })),
+    }
+  })
+}
+
+/** What the person sees under each connected assistant in Personal settings → Assistants (this deployment's connections only). */
+export async function getPersonalWorkspaceAccess(db: Db, userId: string, issuer: string): Promise<PersonalWorkspaceAccess> {
+  if (!isOrbitId(userId)) return { workspaces: [], participations: [] }
+  return db.begin('isolation level repeatable read read only', async (tx) => { // one consistent view
+    const memberships = await tx<{ id: string; name: string; role: Role; owner: boolean }[]>`
+      SELECT w.id, w.name, m.role, (w.owner_id = m.user_id) AS owner
+        FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+       WHERE m.user_id = ${userId}
+       ORDER BY lower(w.name), w.id`
+    const enabled = await tx<{ workspace_id: string; capability: AssistantCapability }[]>`
+      SELECT p.workspace_id, p.capability FROM orbit.workspace_assistant_policies p
+        JOIN orbit.memberships m ON m.workspace_id = p.workspace_id AND m.user_id = ${userId}
+       WHERE p.disabled_at IS NULL`
+    // In force: under the person's current membership, for their live connections in this deployment.
+    const participating = await tx<{ connection_id: string; workspace_id: string; granted_at: Date }[]>`
+      SELECT a.connection_id, a.workspace_id, a.granted_at
+        FROM orbit.assistant_workspace_participations a
+        JOIN orbit.memberships m ON m.id = a.membership_id AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
+        JOIN orbit.assistant_connections c ON c.id = a.connection_id AND c.user_id = a.user_id
+       WHERE a.user_id = ${userId} AND a.ended_at IS NULL AND c.issuer = ${issuer} AND ${tx.unsafe(LIVE_CONNECTION)}
+       ORDER BY a.granted_at, a.connection_id`
+    return {
+      workspaces: memberships.map((m) => ({
+        id: m.id,
+        name: m.name,
+        allows: ASSISTANT_CAPABILITIES
+          .filter((c) => participationCovers(c.capability)
+            && mayUseAssistantCapability({ userId, role: m.role, owner: m.owner }, c.capability)
+            && enabled.some((e) => e.workspace_id === m.id && e.capability === c.capability))
+          .map(({ capability, label }) => ({ capability, label })),
+      })),
+      participations: participating.map((p) => ({ connectionId: p.connection_id, workspaceId: p.workspace_id, since: p.granted_at.toISOString() })),
     }
   })
 }
 
 /**
  * The owner permits (`enabled`) or stops permitting a capability to assistants here. Permitting it
- * authorizes nobody. Stopping ends every authorization for it (migration 014's trigger, in this
- * transaction); permitting it again later is a new enablement: everyone must authorize again.
- * Asking for what already holds changes nothing and succeeds.
+ * lets no assistant in by itself; stopping refuses it from the next access. Neither ends anyone's
+ * participation, so permitting it again permits it to every assistant still taking part here. Asking
+ * for what already holds changes nothing and succeeds.
  */
 export async function setAssistantPolicy(
   db: Db, actorId: string, workspaceId: string, capabilityInput: unknown, enabled: boolean,
@@ -158,101 +188,90 @@ export async function setAssistantPolicy(
 }
 
 /**
- * The person authorizes their own live connection for a capability here. Needs: their membership,
- * their own permission for it, the workspace permitting it. Locks all three (and the connection) for
- * the write, so a concurrent removal, policy change or disconnect waits and then ends it. Asking for
- * an authorization in force changes nothing and succeeds.
+ * The person allows their own live connection to take part in a workspace where they're a member,
+ * whatever it permits now. Locks the membership and the connection for the write, so a concurrent
+ * removal or disconnect waits and then ends it. Allowing what's already allowed changes nothing and
+ * succeeds.
  */
-export async function authorizeAssistant(
-  db: Db, userId: string, workspaceId: string, connectionId: string, capabilityInput: unknown, issuer: string,
-): Promise<{ ok: true; capability: AssistantCapability } | AssistantAuthorityFailure> {
-  const capability = parseAssistantCapability(capabilityInput)
-  if (!capability) return { ok: false, reason: 'invalid_capability' }
+export async function allowWorkspace(
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+): Promise<{ ok: true } | AssistantAuthorityFailure> {
   if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
   if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
   try {
     return await db.begin(async (tx) => {
-      const [m] = await tx<{ id: string; role: 'admin' | 'member'; owner: boolean }[]>`
-        SELECT m.id, m.role, (w.owner_id = m.user_id) AS owner
-          FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
-         WHERE m.user_id = ${userId} AND w.id = ${workspaceId}
-         FOR SHARE OF m`
+      const [m] = await tx<{ id: string }[]>`
+        SELECT m.id FROM orbit.memberships m
+         WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId}
+         FOR SHARE`
       if (!m) return { ok: false, reason: 'not_found' } as const
-      if (!mayUseAssistantCapability({ userId, role: m.role, owner: m.owner }, capability)) return { ok: false, reason: 'not_permitted' } as const
       const [c] = await tx`
         SELECT c.id FROM orbit.assistant_connections c
          WHERE c.id = ${connectionId} AND c.user_id = ${userId} AND c.issuer = ${issuer} AND ${tx.unsafe(LIVE_CONNECTION)}
          FOR SHARE`
       if (!c) return { ok: false, reason: 'connection_not_found' } as const
-      const [p] = await tx<{ id: string }[]>`
-        SELECT id FROM orbit.workspace_assistant_policies
-         WHERE workspace_id = ${workspaceId} AND capability = ${capability} AND disabled_at IS NULL
-         FOR SHARE`
-      if (!p) return { ok: false, reason: 'policy_disabled' } as const
       await tx`
-        INSERT INTO orbit.assistant_workspace_authorizations (connection_id, user_id, workspace_id, membership_id, policy_id, capability)
-        VALUES (${connectionId}, ${userId}, ${workspaceId}, ${m.id}, ${p.id}, ${capability})
-        ON CONFLICT (connection_id, workspace_id, capability) WHERE ended_at IS NULL DO NOTHING`
-      return { ok: true, capability } as const
+        INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+        VALUES (${connectionId}, ${userId}, ${workspaceId}, ${m.id})
+        ON CONFLICT (connection_id, workspace_id) WHERE ended_at IS NULL DO NOTHING`
+      return { ok: true } as const
     })
   } catch (e) {
-    if (isUniqueViolation(e)) return { ok: true, capability }
+    if (isUniqueViolation(e)) return { ok: true }
     throw e
   }
 }
 
 /**
- * The person revokes their assistant's authorization for a capability here. Only that authorization
- * ends: the connection stays, and so does everything in other workspaces. Revoking what isn't in
- * force changes nothing and succeeds, for a member.
+ * The person ends their assistant's participation in a workspace: all of its access there ends. The
+ * connection stays, and so does everything in other workspaces. Ending what isn't in force changes
+ * nothing and succeeds, for a member and their own connection.
  */
-export async function revokeAssistant(
-  db: Db, userId: string, workspaceId: string, connectionId: string, capabilityInput: unknown,
-): Promise<{ ok: true; capability: AssistantCapability } | AssistantAuthorityFailure> {
-  const capability = parseAssistantCapability(capabilityInput)
-  if (!capability) return { ok: false, reason: 'invalid_capability' }
+export async function endWorkspace(
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+): Promise<{ ok: true } | AssistantAuthorityFailure> {
   if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
   if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
   return db.begin(async (tx) => {
     if (!(await lockStanding(tx, userId, workspaceId))) return { ok: false, reason: 'not_found' } as const
+    const [c] = await tx`SELECT 1 FROM orbit.assistant_connections WHERE id = ${connectionId} AND user_id = ${userId} AND issuer = ${issuer}`
+    if (!c) return { ok: false, reason: 'connection_not_found' } as const
     await tx`
-      UPDATE orbit.assistant_workspace_authorizations SET ended_at = now(), ended_reason = 'revoked'
-       WHERE connection_id = ${connectionId} AND user_id = ${userId} AND workspace_id = ${workspaceId}
-         AND capability = ${capability} AND ended_at IS NULL`
-    return { ok: true, capability } as const
+      UPDATE orbit.assistant_workspace_participations SET ended_at = now(), ended_reason = 'revoked'
+       WHERE connection_id = ${connectionId} AND user_id = ${userId} AND workspace_id = ${workspaceId} AND ended_at IS NULL`
+    return { ok: true } as const
   })
 }
 
 /**
  * Whether the assistant behind `grantId` (its person `userId`, in deployment `issuer`) may use
- * `capability` in `workspaceId` right now: all five conditions, in one statement. The one check every
- * assistant access to workspace data must pass (the Definition tools call it on every request, in the same
- * read-only snapshot as their read: server/assistant/definition-tools.ts).
- * Returns the authorization that permits it, or null.
+ * `capability` in `workspaceId` right now: every condition, in one statement, for a capability
+ * participation covers. The one check every assistant access to workspace data must pass (the
+ * Definition tools call it on every request, in the same read-only snapshot as their read:
+ * server/assistant/definition-tools.ts). Returns the participation that permits it, or null.
  */
 export async function assistantWorkspaceAuthority(
   db: Queryable,
   { issuer, grantId, userId, workspaceId, capability }: { issuer: string; grantId: string; userId: string; workspaceId: string; capability: AssistantCapability },
-): Promise<{ authorizationId: string } | null> {
-  if (!isOrbitId(workspaceId) || !isOrbitId(userId)) return null
+): Promise<{ participationId: string } | null> {
+  if (!participationCovers(capability) || !isOrbitId(workspaceId) || !isOrbitId(userId)) return null
   const [row] = await db<{ id: string }[]>`
     SELECT a.id
-      FROM orbit.assistant_workspace_authorizations a
+      FROM orbit.assistant_workspace_participations a
       JOIN orbit.assistant_connections c ON c.id = a.connection_id
       JOIN orbit.memberships m ON m.id = a.membership_id
       JOIN orbit.workspaces w ON w.id = m.workspace_id
-      JOIN orbit.workspace_assistant_policies p ON p.id = a.policy_id
-     WHERE a.workspace_id = ${workspaceId} AND a.user_id = ${userId} AND a.capability = ${capability} AND a.ended_at IS NULL
+      JOIN orbit.workspace_assistant_policies p ON p.workspace_id = a.workspace_id AND p.capability = ${capability} AND p.disabled_at IS NULL
+     WHERE a.workspace_id = ${workspaceId} AND a.user_id = ${userId} AND a.ended_at IS NULL
        AND c.issuer = ${issuer} AND c.grant_id = ${grantId} AND c.user_id = a.user_id AND ${db.unsafe(LIVE_CONNECTION)}
        AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
-       AND p.workspace_id = a.workspace_id AND p.capability = a.capability AND p.disabled_at IS NULL
        AND ${db.unsafe(SQL_MAY_USE_ASSISTANT_CAPABILITY[capability])}`
-  return row ? { authorizationId: row.id } : null
+  return row ? { participationId: row.id } : null
 }
 
 /**
  * The workspaces where the assistant behind `grantId` may use `capability` right now: exactly those for
- * which assistantWorkspaceAuthority holds (the same five conditions, the same joins), and only what's
+ * which assistantWorkspaceAuthority holds (the same conditions, the same joins), and only what's
  * needed to choose one: its identity and name. Ordered by name, then identity. Never anything about
  * workspaces it can't use, their members or their purpose.
  */
@@ -260,18 +279,17 @@ export async function assistantAuthorizedWorkspaces(
   db: Queryable,
   { issuer, grantId, userId, capability }: { issuer: string; grantId: string; userId: string; capability: AssistantCapability },
 ): Promise<{ id: string; name: string }[]> {
-  if (!isOrbitId(userId)) return []
+  if (!participationCovers(capability) || !isOrbitId(userId)) return []
   return db<{ id: string; name: string }[]>`
     SELECT w.id, w.name
-      FROM orbit.assistant_workspace_authorizations a
+      FROM orbit.assistant_workspace_participations a
       JOIN orbit.assistant_connections c ON c.id = a.connection_id
       JOIN orbit.memberships m ON m.id = a.membership_id
       JOIN orbit.workspaces w ON w.id = m.workspace_id
-      JOIN orbit.workspace_assistant_policies p ON p.id = a.policy_id
-     WHERE a.user_id = ${userId} AND a.capability = ${capability} AND a.ended_at IS NULL
+      JOIN orbit.workspace_assistant_policies p ON p.workspace_id = a.workspace_id AND p.capability = ${capability} AND p.disabled_at IS NULL
+     WHERE a.user_id = ${userId} AND a.ended_at IS NULL
        AND c.issuer = ${issuer} AND c.grant_id = ${grantId} AND c.user_id = a.user_id AND ${db.unsafe(LIVE_CONNECTION)}
        AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
-       AND p.workspace_id = a.workspace_id AND p.capability = a.capability AND p.disabled_at IS NULL
        AND ${db.unsafe(SQL_MAY_USE_ASSISTANT_CAPABILITY[capability])}
      ORDER BY lower(w.name), w.id
      LIMIT 500`

@@ -1,6 +1,7 @@
 // Personal assistants (Personal settings → Assistants): how a connection is described to the person. Plain words
 // only: no protocol terms, ids or scopes.
 import type { AssistantConnectionView } from '~~/server/assistant/connections'
+import type { PersonalWorkspaceAccess } from '~~/server/utils/assistant-authority'
 
 export type AssistantConnection = AssistantConnectionView
 
@@ -29,10 +30,10 @@ export function connectionHistory(c: AssistantConnection): string {
   return `${connected} · Disconnected ${ended}`
 }
 
-/** What the assistant can do with the connection: read Definitions, only where a workspace allows it and the person authorized it; change nothing. */
+/** What the assistant can do with the connection: only what each workspace you let it into allows; change nothing. */
 export function connectionAccess(c: AssistantConnection): string {
   return c.status === 'connected'
-    ? `${c.name} can read Definitions only in workspaces that allow it and where you’ve authorized it (in each workspace’s Settings → Assistants). It can’t change anything.`
+    ? `${c.name} can only take part in the workspaces you choose below, and only in what each of them allows assistants to read. It can’t change anything.`
     : `${c.name} no longer has any access to your account.`
 }
 
@@ -40,12 +41,36 @@ export function connectionAccess(c: AssistantConnection): string {
 export const sortConnections = (list: AssistantConnection[]) =>
   [...list].sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'))
 
-/** What GET /api/assistant-connections answers: the person's connections, and where an assistant connects. */
+/** What GET /api/assistant-connections answers: the person's connections, where an assistant connects, and where it may take part. */
 export interface AssistantConnections {
   /** This deployment's MCP endpoint: what the person gives their assistant. */
   mcpUrl: string
   connections: AssistantConnection[]
+  access: PersonalWorkspaceAccess
 }
+
+/** One workspace under a connected assistant: whether it may take part there, and what the workspace allows assistants now. */
+export interface WorkspaceAccessRow {
+  id: string
+  name: string
+  on: boolean
+  /** What it allows, compactly: "Allows Read Definitions", or "Allows nothing yet". */
+  allows: string
+}
+
+/** The person's workspaces as rows under one of their connections: in the server's order (by name). */
+export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionId: string): WorkspaceAccessRow[] {
+  return access.workspaces.map((w) => ({
+    id: w.id,
+    name: w.name,
+    on: access.participations.some((p) => p.connectionId === connectionId && p.workspaceId === w.id),
+    allows: w.allows.length ? `Allows ${w.allows.map((a) => a.label).join(', ')}` : 'Allows nothing yet',
+  }))
+}
+
+/** What turning a workspace on means, said once above the workspaces: current and future read-only capabilities, as each workspace permits, within the person's own. */
+export const workspaceConsentWords = (name: string) =>
+  `Allow ${name} to use current and future read-only capabilities permitted by each workspace, within your own permissions.`
 
 /** An assistant Personal assistants always lists, connected or not. */
 export interface CatalogueAssistant {

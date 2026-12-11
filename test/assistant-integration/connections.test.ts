@@ -7,7 +7,7 @@ import { request as httpRequest } from 'node:http'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSession } from '../../server/utils/accounts'
-import { authorizeAssistant, setAssistantPolicy } from '../../server/utils/assistant-authority'
+import { allowWorkspace, setAssistantPolicy } from '../../server/utils/assistant-authority'
 import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
 import { createWorkspace } from '../../server/utils/workspaces'
 import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
@@ -317,7 +317,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const settings = async () => (await hop(p.jar(), `${issuer}/settings/assistants`)).text()
       const row = (html: string, key: string) => html.match(new RegExp(`<li[^>]*data-assistant-row="${key}"[^>]*>[\\s\\S]*?</li>`))?.[0] ?? ''
       const answer0 = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { mcpUrl: string; connections: unknown[] }
-      expect(answer0).toEqual({ mcpUrl: mcp, connections: [] })
+      expect(answer0).toEqual({ mcpUrl: mcp, connections: [], access: { workspaces: [], participations: [] } })
 
       let html = await settings()
       expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)
@@ -347,7 +347,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(html).toMatch(/data-assistant-history-item="disconnected"/) // history, apart from the catalogue
     })
 
-    it('governs what an assistant may do in a workspace: the owner’s policy, then each person’s own authorization (workspace Settings → Assistants)', async () => {
+    it('separates what from where: the owner’s policy in Workspace Settings, each person’s workspace access in Personal settings', async () => {
       const owner = await person('ws-owner')
       const member = await person('ws-member')
       const outsider = await person('ws-outsider')
@@ -358,68 +358,81 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const res = await hop(who.jar(), `${issuer}/api/workspaces/${ws}/assistants${path}`, init)
         return { status: res.status, body: await res.json().catch(() => null) as any }
       }
-      const settings = async (who: { jar: () => Jar }) => (await hop(who.jar(), `${issuer}/w/${ws}/settings`)).text()
-      const state = async (who: { jar: () => Jar }) => (await api(who)).body.assistants.map((a: any) => a.capabilities[0].state)
+      const personal = async (who: { jar: () => Jar }, path = '', init: RequestInit = {}) => {
+        const res = await hop(who.jar(), `${issuer}/api/assistant-connections${path}`, init)
+        return { status: res.status, body: await res.json().catch(() => null) as any }
+      }
+      const settings = async (who: { jar: () => Jar }, query = '') => (await hop(who.jar(), `${issuer}/w/${ws}/settings${query}`)).text()
+      const personalPage = async (who: { jar: () => Jar }) => (await hop(who.jar(), `${issuer}/settings/assistants`)).text()
 
       // The member connects their assistant for real.
       const done = await approveOnce(member.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
       const tokens = (await exchange(done.code!, done.verifier)).body
+      const [connection] = await member.connections()
 
+      // Workspace Settings → Assistants: the policy only. Only the owner changes it.
       expect((await api(outsider)).status).toBe(404)
-      let view = (await api(member)).body
-      expect(view).toMatchObject({ canChangePolicy: false, policy: [{ capability: 'read_definitions', label: 'Read Definitions', enabled: false }] })
-      const connectionId = view.assistants[0].connectionId
-      expect(view.assistants[0].capabilities[0].state).toBe('policy_disabled')
-      const authorization = `/${connectionId}/authorizations/read_definitions`
-      expect((await api(member, authorization, { method: 'POST' })).body.data.reason).toBe('policy_disabled')
-
-      // Only the owner changes the policy; enabling it authorizes nobody.
+      expect((await api(member)).body).toEqual({
+        canChangePolicy: false,
+        policy: [{ capability: 'read_definitions', label: 'Read Definitions', action: 'read Definitions', description: expect.any(String), enabled: false }],
+      })
       expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
-      expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
-      expect(await state(member)).toEqual(['not_authorized'])
-      let html = await settings(member)
+      // The per-capability authorization routes are gone.
+      expect((await api(member, `/${connection!.id}/authorizations/read_definitions`, { method: 'POST' })).status).toBe(404)
+      const html = await settings(member)
       expect(html).toMatch(/<section[^>]*data-workspace-assistants/)
       // Two sections, one shown: General unless the address asks for Assistants (refresh and links keep it).
       const hidden = (id: string) => new RegExp(`<[a-z]+(?=[^>]*id="${id}")(?=[^>]*style="display:none;?")[^>]*>`)
       expect(html).toMatch(/<button(?=[^>]*aria-selected="true")[^>]*data-settings-section="general"/)
       expect(html).not.toMatch(hidden('panel-general'))
       expect(html).toMatch(hidden('panel-assistants'))
-      const sectioned = await (await hop(member.jar(), `${issuer}/w/${ws}/settings?section=assistants`)).text()
+      const sectioned = await settings(member, '?section=assistants')
       expect(sectioned).toMatch(/<button(?=[^>]*aria-selected="true")[^>]*data-settings-section="assistants"/)
       expect(sectioned).toMatch(hidden('panel-general'))
       expect(sectioned).not.toMatch(hidden('panel-assistants'))
-      // The workspace's policy and the person's own authorizations are separate cards.
-      expect(sectioned).toMatch(/<h2[^>]*>Allowed in this workspace<\/h2>[\s\S]*data-assistant-policy[\s\S]*<h2[^>]*>Your assistants<\/h2>[\s\S]*data-my-assistants/)
-      expect(html).toMatch(/data-capability-state="not_authorized"/)
-      expect(html).toMatch(/data-policy-status/) // read-only for members
-      expect(html).not.toContain('data-policy-toggle')
-      expect(await settings(owner)).toMatch(/data-policy-toggle/)
-      expect(await settings(owner)).toContain('data-my-assistants-empty') // the owner has no assistant of their own
+      expect(sectioned).toMatch(/<h2[^>]*>Allowed in this workspace<\/h2>[\s\S]*data-assistant-policy/)
+      expect(sectioned).not.toMatch(/Your assistants|data-my-assistant|data-capability-state|data-authorize/) // no person's assistants here
+      expect(sectioned).toMatch(/data-personal-assistants-link/)
+      expect(sectioned).toMatch(/data-policy-status/) // read-only for members
+      expect(sectioned).not.toContain('data-policy-toggle')
+      expect(await settings(owner, '?section=assistants')).toMatch(/data-policy-toggle/)
 
-      // The member authorizes their own assistant; nobody else's can be named.
-      expect((await api(outsider, authorization, { method: 'POST' })).status).toBe(404)
-      expect((await api(owner, authorization, { method: 'POST' })).body.data.reason).toBe('connection_not_found')
-      expect((await api(member, authorization, { method: 'POST' })).status).toBe(200)
-      expect(await state(member)).toEqual(['authorized'])
-      expect(await settings(member)).toMatch(/data-capability-state="authorized"/)
+      // Personal settings → Assistants: the member's workspaces under their connected assistant, none taking part yet.
+      expect((await personal(member)).body.access).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [] }], participations: [] })
+      const where = `/${connection!.id}/workspaces/${ws}`
+      // Only their own connection, where they belong.
+      expect((await personal(outsider, where, { method: 'PUT' })).status).toBe(404)
+      expect((await personal(owner, where, { method: 'PUT' })).body.data.reason).toBe('connection_not_found')
+      expect((await personal(member, `/${connection!.id}/workspaces/${await createWorkspace(db.sql, owner.id, 'Not theirs').then((w) => w.id)}`, { method: 'PUT' })).body.data.reason).toBe('not_found')
+      // Taking part while the workspace allows nothing yet: their choice, which gives no access yet.
+      const allowed = await personal(member, where, { method: 'PUT' })
+      expect(allowed.status).toBe(200)
+      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [] }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String) }] })
+      let page = await personalPage(member)
+      expect(page).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="true"`))
+      expect(page).toContain('Allows nothing yet')
+      expect(page).toMatch(/data-workspace-consent[^>]*>Allow Claude to use current and future read-only capabilities permitted by each workspace, within your own permissions\./)
+      expect(page).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Let Claude take part in Shared"/)
 
-      // Revoking leaves the assistant connected.
-      expect((await api(member, authorization, { method: 'DELETE' })).status).toBe(200)
-      expect(await state(member)).toEqual(['not_authorized'])
-      expect((await initialize(tokens.access_token)).status).toBe(200)
-
-      // Disabling ends it; enabling again needs a fresh authorization.
-      await api(member, authorization, { method: 'POST' })
+      // The owner allows Read Definitions: shown to the member as what Shared allows, never as a control of theirs.
+      expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
+      expect((await personal(member)).body.access.workspaces).toEqual([{ id: ws, name: 'Shared', allows: [{ capability: 'read_definitions', label: 'Read Definitions' }] }])
+      page = await personalPage(member)
+      expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions</)
+      // Disabling it ends nobody's participation.
       expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: false }) })).status).toBe(200)
-      expect(await state(member)).toEqual(['policy_disabled'])
-      await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })
-      expect(await state(member)).toEqual(['not_authorized'])
+      expect((await personal(member)).body.access.participations).toHaveLength(1)
 
-      // Disconnecting (in Personal settings) ends it; the workspace no longer lists that assistant.
-      await api(member, authorization, { method: 'POST' })
-      expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connectionId}/disconnect`, { method: 'POST' })).status).toBe(200)
-      expect((await api(member)).body.assistants).toEqual([])
-      const [last] = await db.sql<{ reason: string }[]>`SELECT ended_reason AS reason FROM orbit.assistant_workspace_authorizations WHERE connection_id = ${connectionId} ORDER BY authorized_at DESC LIMIT 1`
+      // The member turns Shared off: all its access there ends; it stays connected.
+      expect((await personal(member, where, { method: 'DELETE' })).body.participations).toEqual([])
+      expect((await initialize(tokens.access_token)).status).toBe(200)
+      expect(await personalPage(member)).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="false"`))
+
+      // Disconnecting (in Personal settings) ends participation too.
+      await personal(member, where, { method: 'PUT' })
+      expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
+      expect((await personal(member)).body.access.participations).toEqual([])
+      const [last] = await db.sql<{ reason: string }[]>`SELECT ended_reason AS reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${connection!.id} ORDER BY granted_at DESC LIMIT 1`
       expect(last!.reason).toBe('connection_ended')
     })
 
@@ -481,10 +494,10 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         for (const ws of [A, B, C]) expect(refusedText(await call(client, 'list_definitions', { workspaceId: ws })), ws).toBe(missing)
         expect(refusedText(await call(client, 'get_definition_version', { workspaceId: A, definitionId: person1, version: 1 }))).toBe(missing)
 
-        // 2. The workspace allows it (A and B), and the person authorizes it in A only.
+        // 2. The workspace allows it (A and B), and the person lets it take part in A only.
         for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_definitions', true)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] }) // policy alone authorizes nobody
-        await authorizeAssistant(db.sql, member.id, A, connection!.id, 'read_definitions', issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [{ workspaceId: A, name: 'Alpha' }] })
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: B }))).toBe(missing)
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: C }))).toBe(missing)
@@ -543,25 +556,24 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 6. Revocation, each re-checked on the very next call.
         const readable = async () => !(await call(client, 'list_definitions', { workspaceId: A })).isError
         expect(await readable()).toBe(true)
-        // Personal revocation: no access; still connected.
-        expect((await hop(member.jar(), `${issuer}/api/workspaces/${A}/assistants/${connection!.id}/authorizations/read_definitions`, { method: 'DELETE' })).status).toBe(200)
+        // The person turns the workspace off: no access; still connected.
+        expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}`, { method: 'DELETE' })).status).toBe(200)
         expect(await readable()).toBe(false)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] })
-        await authorizeAssistant(db.sql, member.id, A, connection!.id, 'read_definitions', issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
         expect(await readable()).toBe(true)
-        // Policy disabled, then re-enabled: not restored without a fresh authorization.
+        // Policy disabled: refused at once. Re-enabled: permitted again, since the person's participation stands.
         await setAssistantPolicy(db.sql, owner.id, A, 'read_definitions', false)
         expect(await readable()).toBe(false)
+        expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] })
         await setAssistantPolicy(db.sql, owner.id, A, 'read_definitions', true)
-        expect(await readable()).toBe(false)
-        await authorizeAssistant(db.sql, member.id, A, connection!.id, 'read_definitions', issuer)
         expect(await readable()).toBe(true)
         // Membership removed, then rejoined: not restored.
         await db.sql`DELETE FROM orbit.memberships WHERE user_id = ${member.id} AND workspace_id = ${A}`
         expect(await readable()).toBe(false)
         await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${A}, 'member')`
         expect(await readable()).toBe(false)
-        await authorizeAssistant(db.sql, member.id, A, connection!.id, 'read_definitions', issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
         expect(await readable()).toBe(true)
         // Disconnected: the assistant can't even reach the tools.
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)

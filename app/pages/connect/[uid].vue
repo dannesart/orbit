@@ -2,8 +2,9 @@
   Connecting an assistant to the person's Orbit account: Orbit's own consent, behind Orbit's own
   sign-in (the auth middleware sends someone signed out to sign in first, and back here). The assistant
   is named by Orbit, from the verified web address it connects from, never by a name it gives itself.
-  What it may do is said plainly: connecting grants no workspace access; it may read a workspace's
-  Definitions only where that workspace allows it and the person authorizes it there; it changes nothing.
+  What it may do is said plainly: connecting grants no workspace access; the person then chooses the
+  workspaces it may take part in (Personal settings), and there it may use only what each allows
+  assistants to read; it changes nothing.
 
   States: loading; ready (Connect / Cancel); unavailable (not an assistant Orbit connects with); expired (start
   again from the assistant); answering (on to the assistant). Each request is answered once.
@@ -94,7 +95,7 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>Connecting gives it no access to your workspaces. It can read a workspace’s Definitions only if that workspace allows it and you authorize it there.</span>
+          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only read what each workspace allows assistants to read.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>

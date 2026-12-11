@@ -1,10 +1,14 @@
-// Migrations 013 (assistant connections) and 014 (workspace assistant authority), each as it will meet
-// a real database: one already at the migration before, with data. Each must be additive (new tables;
-// nothing that exists changes: no column, constraint, index, function, privilege or row; 014 adds only
-// the two named triggers that record when authority ends), and its own constraints and privileges must hold.
+// Migrations 013 (assistant connections), 014 (workspace assistant authority) and 015 (workspace
+// participation), each as it will meet a real database: one already at the migration before, with
+// data. 013 and 014 must be additive (new tables; nothing that exists changes: no column, constraint,
+// index, function, privilege or row; 014 adds only the two named triggers that record when authority
+// ends). 015 adds one table and retires 014's authorizations: it supersedes those in force, keeps every
+// ended one exactly, creates no participation from any, and changes nothing else that it doesn't name.
+// Each one's own constraints and privileges must hold.
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../server/assistant/connections'
+import { assistantWorkspaceAuthority } from '../server/utils/assistant-authority'
 import { migrate } from '../server/db/migrate'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -12,6 +16,8 @@ import { startTestDatabase } from './db'
 
 const NEW = ['assistant_connections', 'oauth_records']
 const NEW_014 = ['assistant_workspace_authorizations', 'workspace_assistant_policies']
+const ISSUER = 'https://orbi-t.netlify.app'
+const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
 
 /** Everything about schema `orbit` that a migration could change, and every row of every table. */
 async function snapshot(sql: postgres.Sql) {
@@ -185,13 +191,13 @@ describe('migration 014 (workspace assistant authority) on a database at 013, wi
     await sql.begin((tx) => createConnection(tx, { userId: user, issuer: 'https://orbi-t.netlify.app', clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', grantId: 'g', scope: 'orbit:connect' }))
     before = await snapshot(sql)
     expect(before.tables).not.toContain('workspace_assistant_policies')
-    applied = await migrate(sql)
+    applied = await migrate(sql, { upTo: '014_workspace_assistant_authority.sql' })
   }, 60_000)
   afterAll(() => db?.close())
 
   it('applies 014 alone, once', async () => {
     expect(applied).toEqual(['014_workspace_assistant_authority.sql'])
-    expect(await migrate(sql)).toEqual([])
+    expect(await migrate(sql, { upTo: '014_workspace_assistant_authority.sql' })).toEqual([])
   })
 
   it('is additive: two new tables, and on existing tables only the two triggers that record endings', async () => {
@@ -238,5 +244,167 @@ describe('migration 014 (workspace assistant authority) on a database at 013, wi
         expect(p!.any, `${role} on ${table}`).toBe(false)
       }
     }
+  })
+})
+
+describe('migration 015 (workspace participation) on a database at 014, with consent in every state', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let afterMigration: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const OLD = 'assistant_workspace_authorizations'
+  const PARTICIPATIONS = 'assistant_workspace_participations'
+  const DROPPED_TRIGGERS = ['assistant_connections.assistant_connection_ended', 'memberships.assistant_membership_ended', 'workspace_assistant_policies.assistant_policy_disabled']
+  const ADDED_TRIGGERS = ['assistant_connections.assistant_participation_connection_ended', 'memberships.assistant_participation_membership_ended']
+  const ADDED_FUNCTIONS = ['assistant_participation_check', 'assistant_participation_end', 'assistant_participation_only_ends']
+  const seed = { ada: '', ben: '', ws: '', ws2: '', adaConn: '', benConn: '', benGrant: 'g-ben', benMembership: '' }
+  type Row = { id: string; ended_at: Date | null; ended_reason: string | null; [k: string]: unknown }
+  let oldBefore: Row[] = []
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '014_workspace_assistant_authority.sql' })
+    sql = db.sql
+    seed.ada = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    await setName(sql, seed.ada, 'Ada')
+    seed.ben = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    seed.ws = (await createWorkspace(sql, seed.ada, 'Existing')).id
+    seed.ws2 = (await createWorkspace(sql, seed.ada, 'Second')).id
+    const [m] = await sql<{ id: string }[]>`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws}, 'member') RETURNING id`
+    seed.benMembership = m!.id
+    await sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws2}, 'member')`
+    const conn = (userId: string, grantId: string) => sql.begin((tx) => createConnection(tx, { userId, issuer: ISSUER, clientId: CLAUDE, clientHost: 'claude.ai', grantId, scope: 'orbit:connect' }))
+    seed.adaConn = await conn(seed.ada, 'g-ada')
+    seed.benConn = await conn(seed.ben, seed.benGrant)
+    // As 014 had it: each workspace permits Read Definitions; Ben authorized in both, Ada in the first.
+    for (const ws of [seed.ws, seed.ws2]) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${ws}, 'read_definitions', ${seed.ada})`
+    const authorize = async (userId: string, connectionId: string, ws: string) => sql`
+      INSERT INTO orbit.assistant_workspace_authorizations (connection_id, user_id, workspace_id, membership_id, policy_id, capability)
+      SELECT ${connectionId}, ${userId}, ${ws}, m.id, p.id, 'read_definitions'
+        FROM orbit.memberships m JOIN orbit.workspace_assistant_policies p ON p.workspace_id = m.workspace_id AND p.disabled_at IS NULL
+       WHERE m.user_id = ${userId} AND m.workspace_id = ${ws}`
+    await authorize(seed.ben, seed.benConn, seed.ws) // in force: to be superseded
+    await authorize(seed.ada, seed.adaConn, seed.ws)
+    await sql`UPDATE orbit.assistant_workspace_authorizations SET ended_at = now(), ended_reason = 'revoked' WHERE connection_id = ${seed.adaConn}` // ended: revoked
+    await authorize(seed.ben, seed.benConn, seed.ws2)
+    await sql`UPDATE orbit.workspace_assistant_policies SET disabled_at = now(), disabled_by = ${seed.ada} WHERE workspace_id = ${seed.ws2}` // ended: policy_disabled
+    oldBefore = await sql<Row[]>`SELECT * FROM orbit.assistant_workspace_authorizations ORDER BY authorized_at, id`
+    expect(oldBefore.map((r) => r.ended_reason)).toEqual([null, 'revoked', 'policy_disabled'])
+    before = await snapshot(sql)
+    applied = await migrate(sql)
+    afterMigration = await snapshot(sql) // before any test changes anything
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 015 alone, once', async () => {
+    expect(applied).toEqual(['015_workspace_participation.sql'])
+    expect(await migrate(sql)).toEqual([])
+  })
+
+  it('supersedes exactly the authorizations in force, keeps every ended one as it was, and creates no participation from any of them', async () => {
+    const after = await sql<Row[]>`SELECT * FROM orbit.assistant_workspace_authorizations ORDER BY authorized_at, id`
+    expect(after.map((r) => r.id)).toEqual(oldBefore.map((r) => r.id)) // nothing removed or added
+    after.forEach((row, i) => {
+      const was = oldBefore[i]!
+      if (was.ended_at === null) {
+        expect(row).toEqual({ ...was, ended_at: expect.any(Date), ended_reason: 'superseded' })
+      } else {
+        expect(row).toEqual(was) // history untouched, its reason and time included
+      }
+    })
+    expect(await sql`SELECT 1 FROM orbit.${sql(PARTICIPATIONS)}`).toHaveLength(0)
+    // Nothing old authorizes anything now, even where everything else still holds...
+    expect(await assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws, capability: 'read_definitions' })).toBeNull()
+    // ...and enabling a capability again restores none of it.
+    await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws2}, 'read_definitions', ${seed.ada})`
+    expect(await assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws2, capability: 'read_definitions' })).toBeNull()
+    await sql`UPDATE orbit.workspace_assistant_policies SET disabled_at = now(), disabled_by = ${seed.ada} WHERE workspace_id = ${seed.ws2} AND disabled_at IS NULL`
+  })
+
+  it('changes nothing else: one new table, 014’s lifecycle triggers replaced, the old table read-only and its reasons widened', async () => {
+    const after = afterMigration
+    expect(after.tables.filter((t) => !before.tables.includes(t))).toEqual([PARTICIPATIONS])
+    const triggers = (s: typeof before) => s.triggers.filter((t) => t.relname !== PARTICIPATIONS).map((t) => `${t.relname}.${t.tgname}`)
+    expect(triggers(before).filter((t) => !triggers(after).includes(t)).sort()).toEqual(DROPPED_TRIGGERS)
+    expect(triggers(after).filter((t) => !triggers(before).includes(t)).sort()).toEqual(ADDED_TRIGGERS)
+    expect(before.functions.filter((f) => !after.functions.some((a) => a.proname === f.proname)).map((f) => f.proname)).toEqual(['assistant_authority_end'])
+    expect(after.functions.filter((f) => !before.functions.some((b) => b.proname === f.proname)).map((f) => f.proname).sort()).toEqual(ADDED_FUNCTIONS)
+    const reasons = after.constraints.find((c) => c.relname === OLD && c.conname === `${OLD}_ended_reason_check`)
+    expect(reasons!.def).toMatch(/revoked.*policy_disabled.*membership_ended.*connection_ended.*superseded/)
+    // Everything else, every row of every other table included, exactly as it was.
+    const rest = (s: typeof before) => {
+      const w = withoutNew(s, [PARTICIPATIONS], { triggers: [...DROPPED_TRIGGERS, ...ADDED_TRIGGERS], functions: ['assistant_authority_end', ...ADDED_FUNCTIONS] })
+      const notOld = (name: unknown) => name !== OLD
+      return {
+        ...w,
+        relations: w.relations.map((r) => (r.relname === OLD ? { ...r, acl: 'changed' } : r)),
+        columns: w.columns.map((c) => (c.relname === OLD ? { ...c, acl: 'changed' } : c)),
+        constraints: w.constraints.filter((c) => !(c.relname === OLD && c.conname === `${OLD}_ended_reason_check`)),
+        rows: Object.fromEntries(Object.entries(w.rows).filter(([t]) => notOld(t))),
+      }
+    }
+    expect(rest(after)).toEqual(rest(before))
+    expect(Object.values(before.rows).flat().length).toBeGreaterThan(8) // the comparison saw real data
+  })
+
+  it('leaves the old authorizations readable by the app and writable by nobody, their history still guarded', async () => {
+    const grants = await sql`
+      SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants
+       WHERE table_schema = 'orbit' AND table_name IN (${OLD}, ${PARTICIPATIONS}) AND grantee <> 'postgres' ORDER BY 1, 2, 3`
+    expect(grants.map((g) => `${g.table_name} ${g.grantee} ${g.privilege_type}`)).toEqual([
+      `${OLD} orbit_app SELECT`,
+      `${PARTICIPATIONS} orbit_app SELECT`,
+    ])
+    const columns = await sql`
+      SELECT table_name, privilege_type, column_name FROM information_schema.column_privileges
+       WHERE table_schema = 'orbit' AND table_name IN (${OLD}, ${PARTICIPATIONS}) AND grantee = 'orbit_app' AND privilege_type IN ('INSERT', 'UPDATE') ORDER BY 1, 2, 3`
+    expect(columns.map((c) => `${c.table_name} ${c.privilege_type} ${c.column_name}`)).toEqual([
+      `${PARTICIPATIONS} INSERT connection_id`,
+      `${PARTICIPATIONS} INSERT membership_id`,
+      `${PARTICIPATIONS} INSERT user_id`,
+      `${PARTICIPATIONS} INSERT workspace_id`,
+      `${PARTICIPATIONS} UPDATE ended_at`,
+      `${PARTICIPATIONS} UPDATE ended_reason`,
+    ])
+    for (const role of ['anon', 'authenticated', 'public']) {
+      const [p] = await sql<{ any: boolean }[]>`SELECT has_table_privilege(${role}, ${`orbit.${PARTICIPATIONS}`}, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS any`
+      expect(p!.any, role).toBe(false)
+    }
+    await sql`SET ROLE orbit_app`
+    try {
+      expect((await sql`SELECT 1 FROM orbit.assistant_workspace_authorizations`).length).toBe(3)
+      await expect(sql`UPDATE orbit.assistant_workspace_authorizations SET ended_reason = 'revoked' WHERE ended_reason = 'superseded'`).rejects.toThrow(/permission denied/)
+      await expect(sql`INSERT INTO orbit.assistant_workspace_authorizations (connection_id, user_id, workspace_id, membership_id, policy_id, capability)
+        SELECT connection_id, user_id, workspace_id, membership_id, policy_id, capability FROM orbit.assistant_workspace_authorizations LIMIT 1`).rejects.toThrow(/permission denied/)
+    } finally {
+      await sql`RESET ROLE`
+    }
+    // Even the owner of the schema can't rewrite an ended authorization: 014's guard still stands.
+    await expect(sql`UPDATE orbit.assistant_workspace_authorizations SET ended_at = NULL, ended_reason = NULL WHERE ended_reason = 'superseded'`).rejects.toThrow(/has ended/)
+  })
+
+  it('keeps every lifecycle operation working as the app: a policy change ends nothing; leaving and disconnecting end participations, not old history', async () => {
+    const history = async () => sql`SELECT to_jsonb(a)::text AS r FROM orbit.assistant_workspace_authorizations a ORDER BY 1`
+    const kept = await history()
+    await sql`SET ROLE orbit_app`
+    try {
+      const [p] = await sql<{ id: string }[]>`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+        VALUES (${seed.benConn}, ${seed.ben}, ${seed.ws}, ${seed.benMembership}) RETURNING id`
+      const [m2] = await sql<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE user_id = ${seed.ben} AND workspace_id = ${seed.ws2}`
+      const [p2] = await sql<{ id: string }[]>`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+        VALUES (${seed.benConn}, ${seed.ben}, ${seed.ws2}, ${m2!.id}) RETURNING id`
+      const reason = async (id: string) => (await sql<{ r: string | null }[]>`SELECT ended_reason AS r FROM orbit.assistant_workspace_participations WHERE id = ${id}`)[0]!.r
+      await sql`UPDATE orbit.workspace_assistant_policies SET disabled_at = now(), disabled_by = ${seed.ada} WHERE workspace_id = ${seed.ws} AND disabled_at IS NULL`
+      expect(await reason(p!.id)).toBeNull() // the policy ends no participation
+      await sql`DELETE FROM orbit.memberships WHERE id = ${seed.benMembership}` // Ben leaves the first workspace
+      expect(await reason(p!.id)).toBe('membership_ended')
+      expect(await reason(p2!.id)).toBeNull()
+      await sql`UPDATE orbit.assistant_connections SET ended_at = now(), ended_reason = 'disconnected' WHERE id = ${seed.benConn}`
+      expect(await reason(p2!.id)).toBe('connection_ended')
+      await sql`UPDATE orbit.assistant_connections SET ended_at = now(), ended_reason = 'disconnected' WHERE id = ${seed.adaConn}`
+    } finally {
+      await sql`RESET ROLE`
+    }
+    expect(await history()).toEqual(kept) // the old history, untouched by any of it
   })
 })
