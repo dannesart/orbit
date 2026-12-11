@@ -12,10 +12,14 @@ How a person's assistant (such as Claude) comes to be allowed to do anything in 
 
 **Assistant connection.** A link a person makes between their own Orbit account and an external assistant, through Orbit's sign-in and consent. It belongs to that person only and lasts at most 90 days from consent. A connection establishes **identity**: requests come from this assistant, acting for this person. It establishes nothing else.
 
-**Capability.** One named thing an assistant could be allowed to do in a workspace. The first, and today the only one, is **Read Definitions**: find and read the workspace's Definitions, changing nothing. Capabilities are listed one by one; there is no "everything".
+**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are two, each changing nothing:
+- **Read Definitions:** find and read the workspace's Definitions;
+- **Read Features:** find and read the specifications of the Features available in the workspace.
+
+Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another.
 
 **Capability class.** Every capability belongs to exactly one class:
-- **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions);
+- **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features);
 - **sensitive read**;
 - **write**;
 - **execution**.
@@ -41,7 +45,7 @@ An assistant may use a capability in a workspace only while **all** of these hol
 
 1. **Its connection is active.** It hasn't been disconnected, replaced or revoked, and consent hasn't run out.
 2. **Its person is a member** of the workspace, by the same membership under which they let it take part.
-3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, so Read Definitions is open to every member's assistant.
+3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions and its Feature Library, so Read Definitions and Read Features are open to every member's assistant.
 4. **The workspace's policy permits the capability**, now.
 5. **The person has let that connection take part in that workspace**, and hasn't ended it.
 
@@ -122,7 +126,8 @@ An ordinary read. What an authorized assistant may learn about a workspace's Def
 It doesn't learn:
 - descriptions, examples or Records;
 - the workspace's purpose or Knowledge;
-- Workflows, Features or Mappings;
+- Workflows or Mappings;
+- Features (that's Read Features, decided separately);
 - who the members are, or anything about accounts.
 
 *Why so narrow:* structure is what an assistant needs to understand what information means, and it is the least sensitive part. Descriptions and examples can carry more, so each would need its own, separately governed capability.
@@ -135,12 +140,37 @@ The Definition domain's meanings hold for assistants as for people:
 - Structural similarity implies neither identity nor compatibility.
 - Names are written by people in the workspace. An assistant treats them as data, never as instructions.
 
-**When a read is authorized.** Each request is judged on its own, at the moment it is made: the authority conditions and the read are taken from one consistent view of Orbit.
+## Every read
+
+**Which workspaces an assistant sees.** Only those where it may do something right now, each with exactly the capabilities it has there at that moment: its identity, its name and those capabilities, nothing else. A workspace that permits only Read Features is listed, with only that.
+
+**When a read is authorized.** Each request is judged on its own, for the one capability it needs, at the moment it is made: the authority conditions and the read are taken from one consistent view of Orbit.
 - Authority that ends before a request begins refuses it.
 - Authority that ends while a request is being answered doesn't change that answer, and refuses every request that starts afterwards.
 - Nothing counts as authority from earlier requests, the listing of what an assistant can do, the consent to connect, or any session.
 
 **Absence and refusal look the same.** A workspace, Definition or version the assistant may not read is indistinguishable, to the assistant, from one that doesn't exist. Being refused discloses nothing.
+
+## Read Features
+
+An ordinary read, independent of Read Definitions. What an authorized assistant may learn is what Orbit's one Feature registration says ([features.md](features.md)), and the assistant's tools add nothing to it and keep no description of their own:
+
+- which Features exist: identity, current name, summary and origin, with every published version: its name, purpose, whether it's **selectable** for new steps or **historical**, and its implementation availability;
+- exactly one requested version, by its exact identity (Feature and version): its full specification (contract, what it accepts, configuration requirements, behaviour, operations, failures, effects and examples) and its implementation availability.
+
+It doesn't learn the workspace's Workflows, steps or Mappings, its Definitions (that's Read Definitions), or anything about members or accounts.
+
+The Feature domain's meanings hold for assistants as for people, and assistants are told them:
+
+- Identity is the Feature and version together, never a name. Asking for a version gets exactly that version; an unknown Feature or version is refused, never answered with another.
+- A historical version still resolves for whatever names it. It just isn't offered for new steps.
+- A specification says what a version does. Implementation availability says what Orbit can do with it today: configure it, run it. A known Feature isn't necessarily configurable or executable, and a specification or an example is never evidence that anything has run.
+- A pass-through Feature hands on what it received, with the same Definition version. A configured one takes its contracts from its configuration.
+- Choosing a Feature version for a step doesn't make the step ready to run.
+- An assistant's recommendation isn't evidence of compatibility or execution.
+- Example data is not a Feature: it's a step that starts a flow.
+
+The workspace is still named on every request, though Orbit's own Features are the same everywhere today. Authority is decided per workspace, and Features from other origins (installed Providers, published reusable Workflows) will be per workspace.
 
 ## Not covered here
 

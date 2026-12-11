@@ -542,7 +542,7 @@ describe('What the database holds, whatever code writes', () => {
         versions: await db`SELECT * FROM orbit.definition_versions ORDER BY definition_id, version`,
       })
       const before = await facts()
-      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql'])
+      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql'])
       expect(await facts()).toEqual(before)
       expect(await count(ws, db)).toEqual({ workflows: 0, drafts: 0 })
     } finally {
