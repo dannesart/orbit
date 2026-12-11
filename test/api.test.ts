@@ -372,6 +372,13 @@ describe('returning after sign-in', () => {
     // The personal area: Orbit's place navigation, without a workspace; Profile is where you are.
     expect(text).toMatch(/<nav[^>]*aria-label="Personal settings"/)
     expect(text).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav-place="profile"/)
+    // The way back is the navigation's own first item (rail and pill), not a link in the page.
+    const personalNav = [...text.matchAll(/<nav[^>]*aria-label="Personal settings"[^>]*>([\s\S]*?)<\/nav>/g)].map(([, inner]) => inner!)
+    expect(personalNav).toHaveLength(2)
+    for (const inner of personalNav) expect(inner.indexOf('data-nav-back')).toBeLessThan(inner.indexOf('aria-current="page"'))
+    expect(personalNav[0]).toMatch(/<a[^>]*href="\/"[^>]*data-nav-back[^>]*>[\s\S]*?<span class="sr-only">Back<\/span>/) // nowhere to return to: Orbit's arrival
+    expect(personalNav[1]).toMatch(/<a(?=[^>]*href="\/")(?=[^>]*aria-label="Back")(?=[^>]*title="Back")[^>]*data-nav-back/)
+    expect(text.replace(/<nav[\s\S]*?<\/nav>/g, '')).not.toContain('data-nav-back')
     // Assistant connections are off here: no Assistants anywhere in the first HTML, so none to flash
     // away, and its address is not found.
     expect(text).not.toContain('data-assistants')
@@ -383,7 +390,7 @@ describe('returning after sign-in', () => {
     // A way back that leads into the personal area itself (one nested in another) is followed out to
     // where Personal settings was first opened from: the back link and the places never nest it.
     const nested = await (await loner.request(`/settings?back=${encodeURIComponent('/settings/assistants?back=/w/somewhere')}`, html)).text()
-    expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-settings-back/)
+    expect(nested).toMatch(/<a[^>]*href="\/w\/somewhere"[^>]*data-nav-back/)
     expect(nested).toMatch(/<a[^>]*href="\/settings\?back=(?:%2F|\/)w(?:%2F|\/)somewhere"[^>]*data-nav-place="profile"/)
     expect(nested).not.toMatch(/href="[^"]*back=(?:%2F|\/)settings/i) // no link leads back into the personal area
     expect(await location(loner, '/settings?back=%2Fw%2Fsomewhere')).toBe(200) // a way back changes nothing about access
@@ -605,6 +612,15 @@ describe('workspace settings', () => {
     expect(asMember).toMatch(/<h1[^>]*>About this workspace<\/h1>/)
     expect(asMember).toContain('<title>About · Honest Words · Orbit</title>')
     expect(asMember).not.toContain('Workspace settings')
+    // Without assistant connections in this deployment there's one section: no tabs, and asking for
+    // Assistants opens General.
+    for (const text of [asAdmin, asMember]) {
+      expect(text).not.toContain('role="tablist"')
+      expect(text).not.toContain('data-workspace-assistants')
+    }
+    const asked = await (await api(`/w/${ws.id}/settings?section=assistants`, `orbit_session=${await createSession(db, admin.id)}`, { headers: { accept: 'text/html' } })).text()
+    expect(asked).toMatch(/<section[^>]*id="panel-general"/)
+    expect(asked).not.toMatch(/<section[^>]*id="panel-general"[^>]*style="display:none/)
   })
 
   it('belongs to the owner as owner: with a member role, they still manage, on the server and on the page', async () => {

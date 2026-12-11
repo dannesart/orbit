@@ -1,7 +1,40 @@
+<!--
+  Workspace Settings (About, for members): one section at a time, chosen by tabs.
+
+    General     the workspace's name and purpose: edited by its owner and stewards, read by everyone.
+    Assistants  what assistants may do here (WorkspaceAssistants): the workspace's own policy, and
+                the person's own assistants' authorizations. Offered only where assistant
+                connections are available in this deployment.
+
+  The section is in the address (workspaceSettings.ts), so a refresh or a link opens the same one.
+  Both are rendered and only the selected one shown, so moving between them keeps what was typed.
+-->
 <script setup lang="ts">
+import type { WorkspaceAssistantsView } from '~~/server/utils/assistant-authority'
+import { statusOf } from '~/definitions/library'
+import type { WorkspaceSettingsSection } from '~/utils/workspaceSettings'
+
 const { workspace: ws, canManage, save } = useCurrentWorkspace()
 const heading = computed(() => settingsTitle(ws.value.canManage))
 useHead({ title: () => `${canManage.value ? 'Settings' : 'About'} · ${ws.value.name} · Orbit` })
+
+// --- Sections: General, and Assistants where assistant connections are available ---
+const route = useRoute()
+// The same request (and key) as WorkspaceAssistants: read once, during server rendering.
+const { error: assistantsError } = await useFetch<WorkspaceAssistantsView>(() => `/api/workspaces/${ws.value.id}/assistants`, { key: `workspace-assistants:${ws.value.id}` })
+const assistants = computed(() => statusOf(assistantsError.value) !== 404)
+const sections = computed(() => workspaceSettingsSections(assistants.value))
+const section = computed(() => workspaceSettingsSectionOf(route.query.section, assistants.value))
+const tabs = useTemplateRef<HTMLElement>('tabs')
+const select = (key: WorkspaceSettingsSection) => navigateTo({ query: workspaceSettingsQuery(route.query, key) }, { replace: true })
+async function onTabKey(event: KeyboardEvent) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  const list = sections.value
+  await select(list[(list.findIndex((s) => s.key === section.value) + step + list.length) % list.length]!.key)
+  nextTick(() => tabs.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+}
+const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-full px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 sm:flex-none'
 
 const name = ref(ws.value.name)
 const description = ref(ws.value.description ?? '')
@@ -45,11 +78,36 @@ async function submit() {
 </script>
 
 <template>
-  <main class="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <section class="animate-rise card p-8">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
+    <header class="flex flex-wrap items-center justify-between gap-4">
       <h1 class="page-title">{{ heading }}</h1>
+      <div v-if="sections.length > 1" ref="tabs" class="flex w-full rounded-full bg-slate-100 p-1 sm:w-auto" role="tablist" :aria-label="heading" @keydown="onTabKey">
+        <button
+          v-for="s in sections"
+          :id="`section-${s.key}`"
+          :key="s.key"
+          type="button"
+          role="tab"
+          :aria-selected="section === s.key"
+          :aria-controls="`panel-${s.key}`"
+          :tabindex="section === s.key ? 0 : -1"
+          :class="[tab, section === s.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']"
+          :data-settings-section="s.key"
+          @click="select(s.key)"
+        >{{ s.label }}</button>
+      </div>
+    </header>
 
-      <form v-if="canManage" class="mt-8 flex flex-col" novalidate @submit.prevent="submit">
+    <!-- General -->
+    <section
+      v-show="section === 'general'"
+      id="panel-general"
+      :role="sections.length > 1 ? 'tabpanel' : undefined"
+      :aria-labelledby="sections.length > 1 ? 'section-general' : undefined"
+      class="animate-rise card mt-6 p-6 sm:p-8"
+      data-settings-panel="general"
+    >
+      <form v-if="canManage" class="flex max-w-xl flex-col" novalidate @submit.prevent="submit">
         <label for="ws-name" class="text-sm font-medium text-slate-700">Name</label>
         <input
           id="ws-name"
@@ -92,7 +150,7 @@ async function submit() {
         </div>
       </form>
 
-      <div v-else class="mt-6">
+      <div v-else class="max-w-xl">
         <p class="text-slate-500">Only the owner and stewards can change these.</p>
         <dl class="mt-6 flex flex-col gap-5">
           <div>
@@ -109,6 +167,9 @@ async function submit() {
       </div>
     </section>
 
-    <WorkspaceAssistants :workspace-id="ws.id" />
+    <!-- Assistants -->
+    <div v-if="assistants" v-show="section === 'assistants'" id="panel-assistants" role="tabpanel" aria-labelledby="section-assistants" class="mt-6" data-settings-panel="assistants">
+      <WorkspaceAssistants :workspace-id="ws.id" />
+    </div>
   </main>
 </template>

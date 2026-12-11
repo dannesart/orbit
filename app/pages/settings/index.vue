@@ -77,8 +77,7 @@ watch(dirty, (now) => {
 
 <template>
   <main class="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <SettingsBackLink />
-    <h1 id="profile" class="page-title mt-3">Profile</h1>
+    <h1 id="profile" class="page-title">Profile</h1>
     <p class="mt-1 text-sm text-slate-500">Yours, in every workspace you belong to.</p>
 
     <section class="animate-rise card mt-6 p-6 sm:p-8" aria-labelledby="profile">

@@ -379,6 +379,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(await state(member)).toEqual(['not_authorized'])
       let html = await settings(member)
       expect(html).toMatch(/<section[^>]*data-workspace-assistants/)
+      // Two sections, one shown: General unless the address asks for Assistants (refresh and links keep it).
+      const hidden = (id: string) => new RegExp(`<[a-z]+(?=[^>]*id="${id}")(?=[^>]*style="display:none;?")[^>]*>`)
+      expect(html).toMatch(/<button(?=[^>]*aria-selected="true")[^>]*data-settings-section="general"/)
+      expect(html).not.toMatch(hidden('panel-general'))
+      expect(html).toMatch(hidden('panel-assistants'))
+      const sectioned = await (await hop(member.jar(), `${issuer}/w/${ws}/settings?section=assistants`)).text()
+      expect(sectioned).toMatch(/<button(?=[^>]*aria-selected="true")[^>]*data-settings-section="assistants"/)
+      expect(sectioned).toMatch(hidden('panel-general'))
+      expect(sectioned).not.toMatch(hidden('panel-assistants'))
+      // The workspace's policy and the person's own authorizations are separate cards.
+      expect(sectioned).toMatch(/<h2[^>]*>Allowed in this workspace<\/h2>[\s\S]*data-assistant-policy[\s\S]*<h2[^>]*>Your assistants<\/h2>[\s\S]*data-my-assistants/)
       expect(html).toMatch(/data-capability-state="not_authorized"/)
       expect(html).toMatch(/data-policy-status/) // read-only for members
       expect(html).not.toContain('data-policy-toggle')
