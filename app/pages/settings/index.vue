@@ -76,8 +76,8 @@ watch(dirty, (now) => {
 </script>
 
 <template>
-  <main class="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <h1 id="profile" class="page-title">Profile</h1>
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
+    <h1 id="profile" class="page-title flex min-h-12 items-center">Profile</h1>
     <p class="mt-1 text-sm text-slate-500">Yours, in every workspace you belong to.</p>
 
     <section class="animate-rise card mt-6 p-6 sm:p-8" aria-labelledby="profile">
@@ -111,13 +111,13 @@ watch(dirty, (now) => {
         <p class="mt-2 rounded-2xl bg-slate-50 px-4 py-3 text-base text-slate-700 ring-1 ring-slate-200/70 [overflow-wrap:anywhere]" aria-labelledby="profile-email-label" data-profile-email>{{ account?.email }}</p>
         <p class="mt-2 text-sm text-slate-500">Orbit sends your sign-in codes here.</p>
 
-        <div class="mt-8 flex flex-wrap items-center gap-3">
+        <div class="mt-8 flex flex-wrap items-center justify-end gap-3">
+          <p v-if="held && saving" class="text-sm text-slate-500" role="status">Still saving. You can leave once Orbit has answered.</p>
+          <p v-else class="text-sm text-slate-500" role="status" aria-live="polite" data-profile-status>{{ status }}</p>
           <button type="submit" class="btn-primary" :disabled="!canSave" :aria-busy="saving" data-profile-save>
             <Spinner v-if="saving" />
             {{ saving ? 'Saving…' : 'Save' }}
           </button>
-          <p v-if="held && saving" class="text-sm text-slate-500" role="status">Still saving. You can leave once Orbit has answered.</p>
-          <p v-else class="text-sm text-slate-500" role="status" aria-live="polite" data-profile-status>{{ status }}</p>
         </div>
       </form>
     </section>
