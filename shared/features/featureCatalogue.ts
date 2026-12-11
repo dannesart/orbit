@@ -40,6 +40,10 @@
 //
 // Example data is not a Feature: it's a step that starts a flow (workflowGraph.ts).
 //
+// One Feature, one authoritative home: everything about a Feature version lives with it, and every
+// part of Orbit that needs to know reads it from here. The domain rules, including how configuration
+// and server-only execution join this registration: docs/domain/features.md.
+//
 // Console v1 and Transform v1 are the approved experiment's Console v2 and Transform v4 behaviours
 // (d166c65, never merged), taken as the first published versions. Their knowledge is taken from it,
 // not their implementation: nothing here runs.
