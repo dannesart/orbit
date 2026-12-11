@@ -13,9 +13,8 @@ if (statusOf(error.value) === 404) throw createError({ statusCode: 404, statusMe
 </script>
 
 <template>
-  <main class="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
-    <SettingsBackLink />
-    <h1 id="assistants" class="page-title mt-3">Assistants</h1>
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-3xl lg:px-0 lg:pb-12">
+    <h1 id="assistants" class="page-title flex min-h-12 items-center">Assistants</h1>
     <p class="mt-1 text-sm text-pretty text-slate-500">
       Assistants you can connect to your Orbit account. Connecting one gives it no access to your workspaces: it can read a
       workspace’s Definitions only where that workspace allows it and you authorize it there. It can’t change anything.
