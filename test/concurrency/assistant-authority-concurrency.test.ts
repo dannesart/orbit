@@ -9,6 +9,7 @@ import { createConnection, disconnect } from '../../server/assistant/connections
 import {
   allowWorkspace, assistantWorkspaceAuthority, endWorkspace, setAssistantPolicy,
 } from '../../server/utils/assistant-authority'
+import { createKnowledgeDocument, readKnowledgeDocument, readKnowledgeLibrary, saveKnowledgeRevision } from '../../server/utils/knowledge'
 import { type Session, startPostgres } from './postgres'
 
 const ISSUER = 'https://orbi-t.netlify.app'
@@ -212,5 +213,39 @@ describe('a read in progress while access ends (when a read is authorized)', () 
     }
     expect(await access(w)).toBeNull()
     expect(await reasons(w)).toEqual([null])
+  })
+})
+
+describe('a Knowledge read in progress while the document and access change', () => {
+  it('reads authority and Knowledge from one snapshot: a revision saved and access ended meanwhile are seen only by the next read', async () => {
+    const w = await world()
+    const KNOWLEDGE = 'read_knowledge' as const
+    expect(await setAssistantPolicy(pg.admin, w.owner, w.ws, KNOWLEDGE, true)).toMatchObject({ ok: true })
+    expect(await allow(w, { sql: pg.admin })).toMatchObject({ ok: true })
+    const made = await createKnowledgeDocument(pg.admin, w.owner, w.ws, { title: 'Principles', content: 'Be kind.' })
+    if (!made.ok) throw new Error('not made')
+    const doc = made.document.id
+    const authority = (s: Pick<Session, 'sql'>) => assistantWorkspaceAuthority(s.sql, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: KNOWLEDGE })
+
+    // As the Knowledge tools do: authority, then the reads, in one read-only snapshot.
+    await A.sql`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`
+    try {
+      expect(await authority(A)).not.toBeNull()
+      expect((await readKnowledgeDocument(A.sql, w.member, w.ws, doc, null))!.current).toMatchObject({ revision: 1, content: 'Be kind.' })
+      // Meanwhile, committed without waiting: a new revision, then the person ends the participation.
+      expect(await saveKnowledgeRevision(C.sql, w.owner, w.ws, doc, { basedOn: 1, title: 'Principles', description: '', content: 'Be kind, and say why.' })).toMatchObject({ ok: true, changed: true })
+      expect(await endWorkspace(C.sql, w.member, w.connection, w.ws, ISSUER)).toMatchObject({ ok: true })
+      // Still the one snapshot: the same authority and the same Knowledge, never a mix of before and after.
+      expect(await authority(A)).not.toBeNull()
+      const read = (await readKnowledgeDocument(A.sql, w.member, w.ws, doc, null))!
+      expect([read.current.revision, read.current.content, read.revisions.length]).toEqual([1, 'Be kind.', 1])
+      expect((await readKnowledgeDocument(A.sql, w.member, w.ws, doc, 2))!.shown).toBeNull() // revision 2 doesn't exist in this snapshot
+      expect((await readKnowledgeLibrary(A.sql, w.member, w.ws, 'say why')).documents).toEqual([])
+    } finally {
+      await A.sql`COMMIT`
+    }
+    // The next read begins after both: refused, and the document has moved on.
+    expect(await authority({ sql: pg.admin })).toBeNull()
+    expect((await readKnowledgeDocument(pg.admin, w.member, w.ws, doc, null))!.current.revision).toBe(2)
   })
 })

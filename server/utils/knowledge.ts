@@ -99,8 +99,9 @@ function raced(e: unknown): boolean {
   const { code, message } = (e ?? {}) as { code?: string; message?: string }
   return code === UNIQUE_VIOLATION || (code === INTEGRITY && /the next revision is/.test(message ?? ''))
 }
-const author = (row: { by: string; byMember: boolean; byName: string | null }, actor: Standing): KnowledgeAuthor =>
-  ({ you: row.by === actor.userId, name: row.byMember ? row.byName : null })
+/** Who saved something, as `viewerId` may see it: their name only while they still belong to the workspace. */
+const author = (row: { by: string; byMember: boolean; byName: string | null }, viewerId: string): KnowledgeAuthor =>
+  ({ you: row.by === viewerId, name: row.byMember ? row.byName : null })
 
 /** The asking person's standing here (not locked), or null when they don't belong. */
 async function standing(db: Queryable, userId: string, workspaceId: string): Promise<Standing | null> {
@@ -146,40 +147,75 @@ export async function listKnowledge(db: Db, userId: string, workspaceId: string,
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const actor = await standing(tx, userId, workspaceId)
     if (!actor) return null
-    const q = query ?? ''
-    const rows = await tx<{
-      id: string; title: string; description: string; revision: number; updatedAt: Date
-      by: string; byMember: boolean; byName: string | null; content: string | null
-    }[]>`
-      SELECT d.id, r.title, r.description, r.revision, r.created_at AS "updatedAt",
-        r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName",
-        CASE WHEN ${q}::text <> '' THEN r.content END AS content
-      FROM orbit.knowledge_documents d
-      JOIN LATERAL (
-        SELECT * FROM orbit.knowledge_revisions x
-        WHERE x.document_id = d.id AND x.workspace_id = d.workspace_id
-        ORDER BY x.revision DESC LIMIT 1
-      ) r ON true
-      JOIN orbit.users u ON u.id = r.created_by
-      LEFT JOIN orbit.memberships cm ON cm.user_id = r.created_by AND cm.workspace_id = d.workspace_id
-      WHERE d.workspace_id = ${workspaceId}
-        AND (${q}::text = '' OR strpos(lower(r.title), lower(${q}::text)) > 0 OR strpos(lower(r.description), lower(${q}::text)) > 0 OR strpos(lower(r.content), lower(${q}::text)) > 0)
-      ORDER BY lower(r.title), d.created_at, d.id
-    `
-    const [counted] = await tx<{ total: number }[]>`SELECT count(*)::int AS total FROM orbit.knowledge_documents WHERE workspace_id = ${workspaceId}`
-    return {
-      documents: rows.map((r) => {
-        const summary: KnowledgeSummary = {
-          id: r.id, title: r.title, description: r.description, revision: r.revision,
-          updatedAt: r.updatedAt.toISOString(), updatedBy: author(r, actor),
-        }
-        const excerpt = query && r.content !== null ? excerptOf(r.content, query) : null
-        return excerpt ? { ...summary, excerpt } : summary
-      }),
-      total: counted?.total ?? 0,
-      mayEdit: mayEditKnowledge(actor),
-    }
+    return { ...(await readKnowledgeLibrary(tx, actor.userId, workspaceId, query)), mayEdit: mayEditKnowledge(actor) }
   })
+}
+
+/**
+ * Knowledge's one read of a workspace's documents, for whoever may read them there (checked by the
+ * caller, in the same snapshot: listKnowledge for people, the Knowledge tools for assistants). Every
+ * document as its current revision has it, alphabetical by title (then oldest first); with `query`,
+ * only those whose current title, description or content contains it, ignoring case, each with an
+ * excerpt where its content matched. Earlier revisions are never searched. `total` counts every
+ * document, whatever the search.
+ */
+export async function readKnowledgeLibrary(
+  db: Queryable, viewerId: string, workspaceId: string, query: string | null,
+): Promise<{ documents: KnowledgeSummary[]; total: number }> {
+  const q = query ?? ''
+  const rows = await db<{
+    id: string; title: string; description: string; revision: number; updatedAt: Date
+    by: string; byMember: boolean; byName: string | null; content: string | null
+  }[]>`
+    SELECT d.id, r.title, r.description, r.revision, r.created_at AS "updatedAt",
+      r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName",
+      CASE WHEN ${q}::text <> '' THEN r.content END AS content
+    FROM orbit.knowledge_documents d
+    JOIN LATERAL (
+      SELECT * FROM orbit.knowledge_revisions x
+      WHERE x.document_id = d.id AND x.workspace_id = d.workspace_id
+      ORDER BY x.revision DESC LIMIT 1
+    ) r ON true
+    JOIN orbit.users u ON u.id = r.created_by
+    LEFT JOIN orbit.memberships cm ON cm.user_id = r.created_by AND cm.workspace_id = d.workspace_id
+    WHERE d.workspace_id = ${workspaceId}
+      AND (${q}::text = '' OR strpos(lower(r.title), lower(${q}::text)) > 0 OR strpos(lower(r.description), lower(${q}::text)) > 0 OR strpos(lower(r.content), lower(${q}::text)) > 0)
+    ORDER BY lower(r.title), d.created_at, d.id
+  `
+  const [counted] = await db<{ total: number }[]>`SELECT count(*)::int AS total FROM orbit.knowledge_documents WHERE workspace_id = ${workspaceId}`
+  return {
+    documents: rows.map((r) => {
+      const summary: KnowledgeSummary = {
+        id: r.id, title: r.title, description: r.description, revision: r.revision,
+        updatedAt: r.updatedAt.toISOString(), updatedBy: author(r, viewerId),
+      }
+      const excerpt = query && r.content !== null ? excerptOf(r.content, query) : null
+      return excerpt ? { ...summary, excerpt } : summary
+    }),
+    total: counted?.total ?? 0,
+  }
+}
+
+/** Every revision of each of `documentIds` (this workspace's only), newest first: who saved it and when, without its content. */
+export async function readRevisionHistory(
+  db: Queryable, viewerId: string, workspaceId: string, documentIds: readonly string[],
+): Promise<Map<string, KnowledgeRevisionSummary[]>> {
+  const history = new Map<string, KnowledgeRevisionSummary[]>(documentIds.map((id) => [id, []]))
+  const ids = documentIds.filter(isOrbitId)
+  if (!ids.length) return history
+  const rows = await db<{ documentId: string; revision: number; title: string; createdAt: Date; by: string; byMember: boolean; byName: string | null }[]>`
+    SELECT r.document_id AS "documentId", r.revision, r.title, r.created_at AS "createdAt",
+      r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
+    FROM orbit.knowledge_revisions r
+    JOIN orbit.users u ON u.id = r.created_by
+    LEFT JOIN orbit.memberships cm ON cm.user_id = r.created_by AND cm.workspace_id = r.workspace_id
+    WHERE r.workspace_id = ${workspaceId} AND r.document_id IN ${db(ids)}
+    ORDER BY r.document_id, r.revision DESC
+  `
+  for (const r of rows) {
+    history.get(r.documentId)?.push({ revision: r.revision, title: r.title, author: author(r, viewerId), createdAt: r.createdAt.toISOString() })
+  }
+  return history
 }
 
 /** One document with its history, for a member of its workspace; null for anyone else, or a document that isn't here. */
@@ -195,6 +231,20 @@ export async function getKnowledgeDocument(
 }
 
 async function readDocument(db: Queryable, actor: Standing, workspaceId: string, documentId: string, asked: number | null): Promise<KnowledgeDocumentDetail | null> {
+  const read = await readKnowledgeDocument(db, actor.userId, workspaceId, documentId, asked)
+  return read && { ...read, mayEdit: mayEditKnowledge(actor) }
+}
+
+/**
+ * Knowledge's one read of a document, for whoever may read it (checked by the caller, in the same
+ * snapshot): its current revision, exactly the revision asked for (`shown`: the current one when none
+ * was asked for, null when the one asked for doesn't exist; never another in its place), and its whole
+ * history. Null for a document that isn't this workspace's.
+ */
+export async function readKnowledgeDocument(
+  db: Queryable, viewerId: string, workspaceId: string, documentId: string, asked: number | null,
+): Promise<Omit<KnowledgeDocumentDetail, 'mayEdit'> | null> {
+  if (!isOrbitId(documentId)) return null
   const [doc] = await db<{ id: string; createdAt: Date; by: string; byMember: boolean; byName: string | null }[]>`
     SELECT d.id, d.created_at AS "createdAt", d.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
     FROM orbit.knowledge_documents d
@@ -203,14 +253,7 @@ async function readDocument(db: Queryable, actor: Standing, workspaceId: string,
     WHERE d.id = ${documentId} AND d.workspace_id = ${workspaceId}
   `
   if (!doc) return null
-  const history = await db<{ revision: number; title: string; createdAt: Date; by: string; byMember: boolean; byName: string | null }[]>`
-    SELECT r.revision, r.title, r.created_at AS "createdAt", r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
-    FROM orbit.knowledge_revisions r
-    JOIN orbit.users u ON u.id = r.created_by
-    LEFT JOIN orbit.memberships cm ON cm.user_id = r.created_by AND cm.workspace_id = r.workspace_id
-    WHERE r.document_id = ${documentId} AND r.workspace_id = ${workspaceId}
-    ORDER BY r.revision DESC
-  `
+  const history = (await readRevisionHistory(db, viewerId, workspaceId, [documentId])).get(documentId)!
   const latest = history[0]!.revision
   const wanted = asked ?? latest
   const contents = await db<{ revision: number; title: string; description: string; content: string }[]>`
@@ -220,16 +263,15 @@ async function readDocument(db: Queryable, actor: Standing, workspaceId: string,
   const view = (n: number): KnowledgeRevisionView | null => {
     const h = history.find((r) => r.revision === n)
     const c = contents.find((r) => r.revision === n)
-    return h && c ? { revision: n, title: c.title, description: c.description, content: c.content, author: author(h, actor), createdAt: h.createdAt.toISOString() } : null
+    return h && c ? { revision: n, title: c.title, description: c.description, content: c.content, author: h.author, createdAt: h.createdAt } : null
   }
   return {
     id: doc.id,
     createdAt: doc.createdAt.toISOString(),
-    createdBy: author(doc, actor),
+    createdBy: author(doc, viewerId),
     current: view(latest)!,
     shown: view(wanted),
-    revisions: history.map((r) => ({ revision: r.revision, title: r.title, author: author(r, actor), createdAt: r.createdAt.toISOString() })),
-    mayEdit: mayEditKnowledge(actor),
+    revisions: history,
   }
 }
 

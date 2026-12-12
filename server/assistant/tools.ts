@@ -28,7 +28,7 @@ export interface AssistantPrincipal {
 }
 
 /** What every assistant is told about workspaces, before each capability's own instructions. */
-export const WORKSPACE_INSTRUCTIONS = `You act in Orbit for one person, only in the workspaces they have let you take part in, and only as far as each workspace allows assistants there. list_workspaces says, for each such workspace, exactly which capabilities you have right now: read_definitions (the Definition tools) and read_features (the Feature tools). Every other tool takes that workspace explicitly.`
+export const WORKSPACE_INSTRUCTIONS = `You act in Orbit for one person, only in the workspaces they have let you take part in, and only as far as each workspace allows assistants there. list_workspaces says, for each such workspace, exactly which capabilities you have right now: read_definitions (the Definition tools), read_features (the Feature tools) and read_knowledge (the Knowledge tools). Every other tool takes that workspace explicitly.`
 
 // ---- Results ----
 
@@ -58,6 +58,23 @@ export async function authorizedRead<T>(
 }
 
 export const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
+
+// ---- Order and cursors, for every paged listing: deterministic (name, case-insensitively, then identity); cursors opaque ----
+
+export type Key = [name: string, id: string]
+export const keyOf = (d: { name: string; id: string }): Key => [d.name.toLowerCase(), d.id]
+export const compare = (a: Key, b: Key) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
+export const encodeCursor = (k: Key) => Buffer.from(JSON.stringify(k)).toString('base64url')
+export function decodeCursor(cursor: string): Key | null {
+  try {
+    const k = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+    return Array.isArray(k) && k.length === 2 && k.every((x) => typeof x === 'string') ? (k as Key) : null
+  } catch {
+    return null
+  }
+}
+/** The most any paged listing returns at once. */
+export const PAGE = 50
 
 const WorkspacesOut = z.object({
   workspaces: z.array(z.object({

@@ -297,8 +297,8 @@ describe('What the database holds, whatever code writes', () => {
         }
       }
       const before = await facts()
-      expect(await migrate(db)).toEqual(['017_knowledge.sql'])
-      expect(await migrate(db)).toEqual([])
+      expect(await migrate(db, { upTo: '017_knowledge.sql' })).toEqual(['017_knowledge.sql'])
+      expect(await migrate(db, { upTo: '017_knowledge.sql' })).toEqual([])
       expect(await facts()).toEqual(before)
       expect(await db`SELECT 1 FROM orbit.knowledge_documents`).toHaveLength(0) // nothing seeded: Knowledge starts empty
     } finally {

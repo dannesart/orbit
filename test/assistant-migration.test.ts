@@ -1,14 +1,15 @@
 // Migrations 013 (assistant connections), 014 (workspace assistant authority), 015 (workspace
-// participation) and 016 (Read Features), each as it will meet a real database: one already at the
-// migration before, with data. 013 and 014 must be additive (new tables; nothing that exists changes: no column, constraint,
+// participation), 016 (Read Features) and 018 (Read Knowledge), each as it will meet a real database: one
+// already at the migration before, with data. 013 and 014 must be additive (new tables; nothing that exists changes: no column, constraint,
 // index, function, privilege or row; 014 adds only the two named triggers that record when authority
 // ends). 015 adds one table and retires 014's authorizations: it supersedes those in force, keeps every
 // ended one exactly, creates no participation from any, and changes nothing else that it doesn't name.
-// 016 widens the policy's capability CHECK and changes nothing else.
+// 016 and 018 each widen the policy's capability CHECK and change nothing else.
 // Each one's own constraints and privileges must hold.
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../server/assistant/connections'
+import { createKnowledgeDocument } from '../server/utils/knowledge'
 import { assistantWorkspaceAuthority } from '../server/utils/assistant-authority'
 import { migrate } from '../server/db/migrate'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
@@ -473,5 +474,64 @@ describe('migration 016 (Read Features) on a database at 015, with policies and 
     }
     expect(await authority(seed.ws2, 'read_features')).not.toBeNull() // Ben's participation, given before 016, covers it
     expect(await authority(seed.ws2, 'read_definitions')).toBeNull() // independent: still disabled there
+  })
+})
+
+describe('migration 018 (Read Knowledge) on a database at 017, with policies, participations and Knowledge', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let after: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const POLICIES = 'workspace_assistant_policies'
+  const CHECK = `${POLICIES}_capability_check`
+  const seed = { ada: '', ben: '', ws: '', benGrant: 'g-ben' }
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '017_knowledge.sql' })
+    sql = db.sql
+    seed.ada = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    seed.ben = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    seed.ws = (await createWorkspace(sql, seed.ada, 'Existing')).id
+    await sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws}, 'member')`
+    const benConn = await sql.begin((tx) => createConnection(tx, { userId: seed.ben, issuer: ISSUER, clientId: CLAUDE, clientHost: 'claude.ai', grantId: seed.benGrant, scope: 'orbit:connect' }))
+    for (const c of ['read_definitions', 'read_features']) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, ${c}, ${seed.ada})`
+    await sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+      SELECT ${benConn}, ${seed.ben}, ${seed.ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${seed.ben} AND m.workspace_id = ${seed.ws}`
+    expect(await createKnowledgeDocument(sql, seed.ada, seed.ws, { title: 'Principles', content: 'Be kind.' })).toMatchObject({ ok: true })
+    // Before 018, Read Knowledge can't be permitted at all.
+    await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_knowledge', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    before = await snapshot(sql)
+    applied = await migrate(sql, { upTo: '018_read_knowledge_capability.sql' })
+    after = await snapshot(sql)
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 018 alone, once', async () => {
+    expect(applied).toEqual(['018_read_knowledge_capability.sql'])
+    expect(await migrate(sql, { upTo: '018_read_knowledge_capability.sql' })).toEqual([])
+  })
+
+  it('changes nothing but the policy’s capability CHECK, which now allows Read Knowledge too', async () => {
+    const def = (s: typeof before) => s.constraints.find((c) => c.relname === POLICIES && c.conname === CHECK)?.def
+    expect(def(before)).not.toMatch(/read_knowledge/)
+    expect(def(after)).toMatch(/'read_definitions'.*'read_features'.*'read_knowledge'/)
+    const rest = (s: typeof before) => ({ ...s, constraints: s.constraints.filter((c) => !(c.relname === POLICIES && c.conname === CHECK)) })
+    expect(rest(after)).toEqual(rest(before)) // every row (Knowledge included), privilege, trigger and function
+    expect(Object.values(before.rows).flat().length).toBeGreaterThan(6)
+  })
+
+  it('permits nothing by itself; once the owner enables it, the existing participation covers it, independently of the others', async () => {
+    const authority = (capability: 'read_definitions' | 'read_features' | 'read_knowledge') =>
+      assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws, capability })
+    expect(await authority('read_knowledge')).toBeNull()
+    await sql`SET ROLE orbit_app`
+    try {
+      await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_knowledge', ${seed.ada})`
+      await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'write_knowledge', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    } finally {
+      await sql`RESET ROLE`
+    }
+    for (const c of ['read_definitions', 'read_features', 'read_knowledge'] as const) expect(await authority(c), c).not.toBeNull()
   })
 })

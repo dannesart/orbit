@@ -4,7 +4,8 @@
 // Every request needs a valid access token for this deployment's resource AND a live Orbit connection
 // (connections.activeConnection): an ended or expired connection is refused at once, whatever the
 // token's own lifetime. A connection is identity only: the tools (tools.ts: list_workspaces;
-// definition-tools.ts: Definition discovery; feature-tools.ts: Feature discovery; all read-only) check
+// definition-tools.ts: Definition discovery; feature-tools.ts: Feature discovery; knowledge-tools.ts:
+// Knowledge; all read-only) check
 // the assistant's workspace authority again on every call.
 import { McpServer, OAuthError, OAuthErrorCode, createMcpHandler, requireBearerAuth } from '@modelcontextprotocol/server'
 import type { Db } from '../utils/db'
@@ -12,10 +13,11 @@ import { ASSISTANT_SCOPE, type AssistantSettings } from './config'
 import { activeConnection } from './connections'
 import { DEFINITION_INSTRUCTIONS, registerDefinitionTools } from './definition-tools'
 import { FEATURE_INSTRUCTIONS, registerFeatureTools } from './feature-tools'
+import { KNOWLEDGE_INSTRUCTIONS, registerKnowledgeTools } from './knowledge-tools'
 import { type AssistantPrincipal, WORKSPACE_INSTRUCTIONS, registerWorkspaceTools } from './tools'
 
 /** What every assistant connected to Orbit is told, once, up front. */
-export const ASSISTANT_INSTRUCTIONS = [WORKSPACE_INSTRUCTIONS, DEFINITION_INSTRUCTIONS, FEATURE_INSTRUCTIONS].join('\n\n')
+export const ASSISTANT_INSTRUCTIONS = [WORKSPACE_INSTRUCTIONS, DEFINITION_INSTRUCTIONS, FEATURE_INSTRUCTIONS, KNOWLEDGE_INSTRUCTIONS].join('\n\n')
 
 type AccessToken = { aud?: string | string[]; scope?: string; exp?: number; clientId?: string; accountId?: string; grantId?: string }
 type Lookup = { AccessToken: { find: (t: string) => Promise<AccessToken | undefined> } }
@@ -68,6 +70,7 @@ export function createAssistantMcp(settings: AssistantSettings, db: Db, provider
         registerWorkspaceTools(server, db, who)
         registerDefinitionTools(server, db, who)
         registerFeatureTools(server, db, who)
+        registerKnowledgeTools(server, db, who)
       }
       return server
     },

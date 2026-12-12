@@ -21,6 +21,7 @@ const OTHER_ISSUER = 'https://deploy-preview-70--orbi-t.netlify.app'
 const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
 const READ = 'read_definitions' as const
 const FEATURES = 'read_features' as const
+const KNOWLEDGE = 'read_knowledge' as const
 
 let db: Awaited<ReturnType<typeof startTestDatabase>>
 const sql = () => db.sql
@@ -66,13 +67,14 @@ describe('authority rules', () => {
     expect(mayChangeAssistantPolicy({ userId: 's', role: 'admin', owner: false })).toBe(false)
     expect(mayChangeAssistantPolicy({ userId: 'm', role: 'member', owner: false })).toBe(false)
     for (const role of ['admin', 'member'] as const) {
-      for (const capability of [READ, FEATURES]) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, capability)).toBe(true)
+      for (const capability of [READ, FEATURES, KNOWLEDGE]) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, capability)).toBe(true)
     }
   })
 
   it('lets participation cover ordinary reads only: never sensitive reads, writes or execution, nor anything unknown', () => {
     expect(PARTICIPATION_COVERS).toEqual(['read'])
-    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read']]) // both ordinary reads
+    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read']]) // all ordinary reads
+    expect(participationCovers(KNOWLEDGE)).toBe(true)
     expect(participationCovers(READ)).toBe(true)
     expect(participationCovers(FEATURES)).toBe(true)
     // Capabilities of other classes, as they'd be described, are never covered.
@@ -92,6 +94,7 @@ describe('workspace policy', () => {
     expect(await getWorkspaceAssistants(sql(), w.member, w.ws)).toEqual({ canChangePolicy: false, policy: [
       expect.objectContaining({ capability: READ, label: 'Read Definitions', enabled: false }),
       expect.objectContaining({ capability: FEATURES, label: 'Read Features', description: 'Discover and read Feature specifications.', enabled: false }),
+      expect.objectContaining({ capability: KNOWLEDGE, label: 'Read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false }),
     ] })
     for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, FEATURES, true), who).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
@@ -320,7 +323,7 @@ describe('ownership and deletion', () => {
 
     expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
     expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull() // the former owner is still a member
-    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }] })
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }] })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true })
     expect(await participations(w.conn.member.id, w.ws)).toEqual([null])
@@ -458,23 +461,86 @@ describe('the capabilities an assistant has, per workspace', () => {
     const both = await named('Both', [FEATURES, READ])
     const onlyFeatures = await named('alpha features', [FEATURES])
     const onlyDefinitions = await named('Zeta definitions', [READ])
+    const onlyKnowledge = await named('Knowledge only', [KNOWLEDGE])
+    const all = await named('All three', [KNOWLEDGE, FEATURES, READ])
     const nothing = await named('Nothing', [])
     const listed = await assistantWorkspaceCapabilities(sql(), { issuer: ISSUER, grantId: w.conn.member.grantId, userId: w.member })
     expect(listed).toEqual([
+      { id: all, name: 'All three', capabilities: [READ, FEATURES, KNOWLEDGE] }, // in the order capabilities are shown
       { id: onlyFeatures, name: 'alpha features', capabilities: [FEATURES] },
-      { id: both, name: 'Both', capabilities: [READ, FEATURES] }, // in the order capabilities are shown
+      { id: both, name: 'Both', capabilities: [READ, FEATURES] },
+      { id: onlyKnowledge, name: 'Knowledge only', capabilities: [KNOWLEDGE] }, // found with only Read Knowledge
       { id: onlyDefinitions, name: 'Zeta definitions', capabilities: [READ] },
     ])
-    for (const ws of [both, onlyFeatures, onlyDefinitions, nothing, w.ws]) {
-      for (const c of [READ, FEATURES]) {
+    for (const ws of [both, onlyFeatures, onlyDefinitions, onlyKnowledge, all, nothing, w.ws]) {
+      for (const c of [READ, FEATURES, KNOWLEDGE]) {
         expect(!!(await access(w.member, w.conn.member.grantId, ws, ISSUER, c)), `${ws} ${c}`).toBe(listed.some((l) => l.id === ws && l.capabilities.includes(c)))
       }
     }
     expect(await assistantAuthorizedWorkspaces(sql(), { issuer: ISSUER, grantId: w.conn.member.grantId, userId: w.member, capability: FEATURES }))
-      .toEqual([{ id: onlyFeatures, name: 'alpha features' }, { id: both, name: 'Both' }])
+      .toEqual([{ id: all, name: 'All three' }, { id: onlyFeatures, name: 'alpha features' }, { id: both, name: 'Both' }])
     // Another connection, deployment or person: nothing.
     expect(await assistantWorkspaceCapabilities(sql(), { issuer: ISSUER, grantId: (await connect(w.member)).grantId, userId: w.member })).toEqual([])
     expect(await assistantWorkspaceCapabilities(sql(), { issuer: OTHER_ISSUER, grantId: w.conn.member.grantId, userId: w.member })).toEqual([])
     expect(await assistantWorkspaceCapabilities(sql(), { issuer: ISSUER, grantId: w.conn.member.grantId, userId: w.owner })).toEqual([])
+  })
+})
+
+describe('Read Knowledge', () => {
+  type W = Awaited<ReturnType<typeof world>>
+  const can = (w: W, who: 'owner' | 'steward' | 'member', capability: AssistantCapability, ws = w.ws) => access(w[who], w.conn[who].grantId, ws, ISSUER, capability)
+
+  it('is independent of Read Definitions and Read Features: each is permitted, refused and restored on its own', async () => {
+    const w = await world()
+    for (const who of ['owner', 'steward', 'member'] as const) await allow(w[who], w.conn[who].id, w.ws)
+    expect(await can(w, 'member', KNOWLEDGE)).toBeNull() // disabled by default
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, true)).toEqual({ ok: true, capability: KNOWLEDGE, enabled: true })
+    for (const who of ['owner', 'steward', 'member'] as const) {
+      expect(await can(w, who, KNOWLEDGE), who).not.toBeNull() // every member's own permissions cover it
+      for (const other of [READ, FEATURES]) expect(await can(w, who, other), `${who} ${other}`).toBeNull()
+    }
+    for (const other of [READ, FEATURES]) await setAssistantPolicy(sql(), w.owner, w.ws, other, true)
+    await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, false)
+    expect(await can(w, 'member', KNOWLEDGE)).toBeNull()
+    for (const other of [READ, FEATURES]) expect(await can(w, 'member', other), other).not.toBeNull()
+    await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, true) // re-enabled: the participation still stands
+    expect(await can(w, 'member', KNOWLEDGE)).not.toBeNull()
+    expect(await participations(w.conn.member.id, w.ws)).toEqual([null])
+  })
+
+  it('is only the owner’s to permit, and is covered by a participation given before it was', async () => {
+    const w = await world()
+    await allow(w.member, w.conn.member.id, w.ws)
+    for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, KNOWLEDGE, true), who).toEqual({ ok: false, reason: 'forbidden' })
+    expect(await can(w, 'member', KNOWLEDGE)).toBeNull()
+    await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, true)
+    expect(await can(w, 'member', KNOWLEDGE)).not.toBeNull()
+    expect(await can(w, 'steward', KNOWLEDGE)).toBeNull() // not taking part: the policy alone lets no assistant in
+  })
+
+  it('is refused once the person ends participation, leaves or disconnects, and only where the assistant takes part', async () => {
+    const w = await world()
+    const other = (await createWorkspace(sql(), w.owner, 'Other')).id
+    await join(w.member, other)
+    for (const ws of [w.ws, other]) await setAssistantPolicy(sql(), w.owner, ws, KNOWLEDGE, true)
+    await allow(w.member, w.conn.member.id, w.ws)
+    expect(await can(w, 'member', KNOWLEDGE, other)).toBeNull()
+    await endWorkspace(sql(), w.member, w.conn.member.id, w.ws, ISSUER)
+    expect(await can(w, 'member', KNOWLEDGE)).toBeNull()
+    await allow(w.member, w.conn.member.id, w.ws)
+    await allow(w.member, w.conn.member.id, other)
+    await leave(w.member, other)
+    expect(await can(w, 'member', KNOWLEDGE, other)).toBeNull()
+    expect(await can(w, 'member', KNOWLEDGE)).not.toBeNull()
+    await disconnect(sql(), w.member, ISSUER, w.conn.member.id)
+    expect(await can(w, 'member', KNOWLEDGE)).toBeNull()
+  })
+
+  it('appears in Personal settings as what the workspace allows, after the other two', async () => {
+    const w = await world()
+    await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, true)
+    expect((await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)).workspaces[0]!.allows).toEqual([{ capability: KNOWLEDGE, label: 'Read Knowledge' }])
+    for (const c of [FEATURES, READ]) await setAssistantPolicy(sql(), w.owner, w.ws, c, true)
+    expect((await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)).workspaces[0]!.allows.map((a) => a.label)).toEqual(['Read Definitions', 'Read Features', 'Read Knowledge'])
   })
 })
