@@ -92,6 +92,8 @@ Who saved a revision is part of its record, and stays so. People see that person
   - The shared limits and comparisons are in `shared/features/knowledge.ts`, used by the server and the editor alike.
   - Saves of one document take turns.
 - **Search** looks at each document's current title, description and content, ignoring case. It never looks at historical revisions.
+- **One read for people and assistants.** The pages and the assistant tools read Knowledge through the same functions (`readKnowledgeLibrary`, `readRevisionHistory`, `readKnowledgeDocument`), with the same search and the same rule for whose names are shown. Each caller decides who may read first, in the same snapshot as the read.
+- **Assistants** read Knowledge only under the Read Knowledge capability ([assistant-authority.md](assistant-authority.md)): listing, searching and reading exact revisions. They can't write it.
 - **Rendering** uses one renderer for preview and reading, on the server and in the browser (`app/knowledge/markdown.ts`).
 
 ## Not covered here
@@ -102,6 +104,6 @@ These don't exist yet:
 - comments and discussions;
 - links to other Orbit entities;
 - semantic search;
-- assistant access to Knowledge, and assistant proposals.
+- assistants writing Knowledge, or proposing changes to it.
 
-Each would arrive as its own change, following these rules. Assistant access would be its own capability under assistant authority ([assistant-authority.md](assistant-authority.md)).
+Each would arrive as its own change, following these rules.

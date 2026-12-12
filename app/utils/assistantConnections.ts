@@ -54,7 +54,7 @@ export interface WorkspaceAccessRow {
   id: string
   name: string
   on: boolean
-  /** What it allows, compactly: "Allows Read Definitions, Read Features", or "Allows nothing yet". */
+  /** What it allows, compactly: "Allows Read Definitions, Read Knowledge", or "Allows nothing yet". */
   allows: string
 }
 

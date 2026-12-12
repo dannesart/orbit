@@ -15,7 +15,9 @@ import type { DefinitionRef, Field } from '#shared/features/definitions'
 import type { Db } from '../utils/db'
 import { getDefinition, listCatalogue, workspaceVersions } from '../utils/definitions'
 import { isOrbitId } from '../utils/workspaces'
-import { type AssistantPrincipal, READ_ONLY, authorizedRead, evidence, notAvailable, ok, refused as refusedWith } from './tools'
+import {
+  type AssistantPrincipal, PAGE, READ_ONLY, authorizedRead, compare, decodeCursor, encodeCursor, evidence, keyOf, notAvailable, ok, refused as refusedWith,
+} from './tools'
 
 const CAPABILITY = 'read_definitions' as const
 
@@ -104,22 +106,6 @@ function referencesIn(fields: readonly Field[], into = new Map<string, Definitio
   }
   return into
 }
-
-// ---- Order and cursors: deterministic (name, case-insensitively, then identity); cursors opaque ----
-
-type Key = [name: string, id: string]
-const keyOf = (d: { name: string; id: string }): Key => [d.name.toLowerCase(), d.id]
-const compare = (a: Key, b: Key) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
-const encodeCursor = (k: Key) => Buffer.from(JSON.stringify(k)).toString('base64url')
-function decodeCursor(cursor: string): Key | null {
-  try {
-    const k = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
-    return Array.isArray(k) && k.length === 2 && k.every((x) => typeof x === 'string') ? (k as Key) : null
-  } catch {
-    return null
-  }
-}
-const PAGE = 50
 
 // ---- Results ----
 

@@ -13,7 +13,7 @@ import type { Role } from './workspaces'
  * an answer before writing, and as SQL, checked again inside the very statement that writes, so
  * a decision and its write can never drift apart. Tests check that both always agree.
  *
- * Assistants (server/utils/assistant-authority.ts, migrations 014–016). A person's assistant
+ * Assistants (server/utils/assistant-authority.ts, migrations 014–016, 018). A person's assistant
  * connection is identity, not authority: an assistant acts in a workspace only within its person's
  * own authority, never beyond it. It may use a capability there only while, at the moment of access,
  * its connection is live, its person is a member (under the same membership it was allowed in under)
@@ -117,10 +117,10 @@ export function mayEditKnowledge(actor: Standing): boolean {
 /**
  * What a workspace may permit assistants to do, each named explicitly, with its class
  * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in the
- * policy CHECK: migrations 014, 016): no policy made before it covers it, so the owner decides whether
+ * policy CHECK: migrations 014, 016, 018): no policy made before it covers it, so the owner decides whether
  * to permit it. There is no "all".
  */
-export type AssistantCapability = 'read_definitions' | 'read_features'
+export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge'
 
 /**
  * Whether `actor` may change which capabilities the workspace permits to assistants: the owner only.
@@ -134,12 +134,14 @@ export function mayChangeAssistantPolicy(actor: Standing): boolean {
  * Whether `actor`'s own permissions here cover `capability`, so their assistant may use it: an
  * assistant never exceeds its person. Read Definitions: every member, as every member may
  * discover and view the workspace's Definitions. Read Features: every member, as every member may
- * read the Feature Library.
+ * read the Feature Library. Read Knowledge: every member, as every member may discover, search and read
+ * the workspace's Knowledge, every revision included.
  */
 export function mayUseAssistantCapability(actor: Standing, capability: AssistantCapability): boolean {
   switch (capability) {
     case 'read_definitions': return actor.role === 'admin' || actor.role === 'member'
     case 'read_features': return actor.role === 'admin' || actor.role === 'member'
+    case 'read_knowledge': return actor.role === 'admin' || actor.role === 'member'
   }
 }
 
@@ -198,6 +200,7 @@ export const SQL_MAY = {
 export const SQL_MAY_USE_ASSISTANT_CAPABILITY: Record<AssistantCapability, string> = {
   read_definitions: `(m.role IN ('admin', 'member'))`,
   read_features: `(m.role IN ('admin', 'member'))`,
+  read_knowledge: `(m.role IN ('admin', 'member'))`,
 }
 
 /**

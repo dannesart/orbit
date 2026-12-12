@@ -6,7 +6,7 @@ import type { Db, Queryable } from './db'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
- * Workspace assistant authority (migrations 014–016). The domain, and why:
+ * Workspace assistant authority (migrations 014–016, 018). The domain, and why:
  * docs/domain/assistant-authority.md. Personal settings decides WHERE an assistant may take part; the
  * workspace decides WHAT assistants may do there; Orbit enforces both. A personal assistant connection
  * (013) establishes who the assistant acts for, nothing more. It may use a capability in a workspace
@@ -68,6 +68,13 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     label: 'Read Features',
     action: 'read Feature specifications',
     description: 'Discover and read Feature specifications.',
+  },
+  {
+    capability: 'read_knowledge',
+    class: 'read',
+    label: 'Read Knowledge',
+    action: 'read Knowledge',
+    description: 'Discover, search and read Knowledge documents.',
   },
 ]
 
@@ -254,7 +261,7 @@ export async function endWorkspace(
  * Whether the assistant behind `grantId` (its person `userId`, in deployment `issuer`) may use
  * `capability` in `workspaceId` right now: every condition, in one statement, for a capability
  * participation covers. The one check every assistant access to workspace data must pass (the
- * Definition and Feature tools call it on every request, in the same read-only snapshot as their
+ * Definition, Feature and Knowledge tools call it on every request, in the same read-only snapshot as their
  * read: server/assistant/tools.ts). Returns the participation that permits it, or null.
  */
 export async function assistantWorkspaceAuthority(

@@ -1,6 +1,6 @@
 <!--
   Workspace Settings → Assistants: what assistants may do in this workspace, the workspace's own
-  policy (Read Definitions, Read Features). Only the owner changes it; everyone else sees it. Allowing something lets
+  policy (Read Definitions, Read Features, Read Knowledge). Only the owner changes it; everyone else sees it. Allowing something lets
   no assistant in by itself: each person decides where their own assistants may take part, in Personal
   settings → Assistants. Stopping refuses it to every assistant here from now on (asked first),
   without ending anyone's choice to let theirs take part: allowing it again permits it to them again.
