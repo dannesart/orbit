@@ -87,13 +87,14 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
   - full specifications;
   - their contract kinds;
   - whether each is offered;
-  - their implementation availability (neither runs; Transform can't be configured yet).
+  - their implementation availability (neither runs; Transform can't be configured yet: its Mapping foundation exists, but not the editing journey).
 - **The catalogue's consumers:**
   - the server's draft parser, which accepts any resolvable version and refuses anything else, using the catalogue's own words;
   - the Designer (what can be added, what a step is called, what it would receive, what it needs);
   - the Feature Library;
   - assistants, through the Read Features capability ([assistant-authority.md](assistant-authority.md)). Its two tools map the registration as it is, by exact identity, and keep no description of their own ([`server/assistant/feature-tools.ts`](../../server/assistant/feature-tools.ts)).
 - **Pinned specifications.** Regression tests pin each published version's specification ([`test/feature-catalogue.test.ts`](../../test/feature-catalogue.test.ts)). That catches an edit, though source code can't make one impossible. A failing pin means publishing a new version, never updating the pin.
+- **Configuration registrations** ([`shared/features/featureConfiguration.ts`](../../shared/features/featureConfiguration.ts)): what a version is configured with, under its exact identity. Transform v1 is registered with its five operations' types, which its pinned specification describes in words. A test holds the two together, so there is still one source of what each operation is. The Mapping model and its checks are shared infrastructure, outside any Feature ([mappings.md](mappings.md)).
 - **The one Feature-specific thing outside the catalogue** is each Feature's glyph drawing (`StepIcon.vue`). The catalogue names the glyph. The drawing is presentation, not a rule.
 
 ## Applying it as configuration and execution arrive
@@ -106,4 +107,4 @@ Nothing below exists yet. Each part arrives with the version that needs it, neve
 
 ## Not covered here
 
-Provider installation, reusable Workflows, Mappings as stored objects, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.
+Provider installation, reusable Workflows, Mapping Studio, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.
