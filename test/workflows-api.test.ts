@@ -1,7 +1,8 @@
-// The Workflows and Knowledge endpoints over real HTTP against a built Orbit server, as orbit_app. The domain and
+// The Workflows, Knowledge and Mapping endpoints over real HTTP against a built Orbit server, as orbit_app. The domain and
 // its database rules are tested in workflows.test.ts, knowledge.test.ts and test/concurrency; this tests the boundary:
 // who may do what, the request contract, how each outcome is answered and what it reveals, caching,
 // and that what's saved is what anyone sees later (another session, after a reload).
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -323,5 +324,70 @@ describe('Knowledge over HTTP', () => {
       expect(asMember).toContain('data-may-not-edit')
       expect(asMember).not.toContain('data-knowledge-editor')
     })
+  })
+})
+
+// ---- A Transform step's Mapping (M8.1) ----
+describe('A Transform step’s Mapping over HTTP', () => {
+  async function setup() {
+    const w = await world()
+    const define = async (name: string, fields: unknown) => {
+      const r = await createDefinition(db, w.owner.id, w.ws, name, fields)
+      if (!r.ok) throw new Error(JSON.stringify(r))
+      return { id: r.definition.id, version: 1 }
+    }
+    const input = await define('Person', [{ name: 'name', type: 'string' }])
+    const output = await define('Badge', [{ name: 'label', type: 'string' }])
+    const wf = await made(w, w.member)
+    const step = randomUUID()
+    const consoleStep = randomUUID()
+    const graph = { steps: [
+      { id: step, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 0, y: 0 } },
+      { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 200, y: 0 } },
+    ], connections: [] }
+    expect((await save(w.ws, wf.id, w.member, draft({ basedOn: 1, graph }))).status).toBe(200)
+    const base = (s = step) => `/api/workspaces/${w.ws}/workflows/${wf.id}/steps/${s}/mapping`
+    const label = [{ name: 'label', source: { kind: 'call', fn: 'uppercase', args: [{ kind: 'property', name: 'name' }] } }]
+    const mapping = (change: Record<string, unknown> = {}) => ({ basedOn: null, input, output, properties: label, aside: [], ...change })
+    const put = (who: Person | undefined, value: unknown, s = step) => api(`${base(s)}/draft`, who, { method: 'PUT', body: body(value) })
+    const apply = (who: Person | undefined, value: unknown) => api(`${base()}/apply`, who, { method: 'POST', body: body(value) })
+    return { ...w, wf, step, consoleStep, input, output, base, mapping, put, apply }
+  }
+
+  it('reads, saves and applies, answering each outcome as the domain does, never cached', async () => {
+    const m = await setup()
+    const read = await api(m.base(), m.other)
+    expect(read.status).toBe(200)
+    expect(read.headers.get('cache-control')).toBe('private, no-store')
+    expect(await read.json()).toMatchObject({ draft: null, applied: null, mayEdit: false, assessment: { state: 'incomplete' } })
+
+    const saved = await m.put(m.member, m.mapping())
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({ changed: true, configuration: { draft: { revision: 1 }, assessment: { state: 'applicable', plan: { version: 1 } } } })
+    expect(await failure(await m.put(m.steward, m.mapping()))).toMatchObject({ http: 409, reason: 'stale', latest: 1 })
+
+    const applied = await m.apply(m.member, { basedOn: 1 })
+    expect(applied.status).toBe(200)
+    expect(await applied.json()).toMatchObject({ changed: true, configuration: { applied: { version: 1 }, assessment: { state: 'unchanged' } } })
+    expect(await (await m.apply(m.member, { basedOn: 1 })).json()).toMatchObject({ changed: false })
+
+    // Only the server's assessment decides: an unfinished draft is refused, with that assessment.
+    await m.put(m.member, m.mapping({ basedOn: 1, properties: [] }))
+    const refused = await failure(await m.apply(m.member, { basedOn: 2 }))
+    expect(refused).toMatchObject({ http: 409, reason: 'not_applicable', state: 'incomplete', problems: ['label needs a value.'] })
+    expect(refused.assessment.problems[0]).toMatchObject({ category: 'unfinished', code: 'missing_output_property', at: { output: ['label'], expression: [] } })
+  })
+
+  it('takes exactly what each request says, and answers who may not as the Workflow does', async () => {
+    const m = await setup()
+    expect(await failure(await m.put(m.member, { ...m.mapping(), ready: true }))).toMatchObject({ http: 422, reason: 'unexpected_property', field: 'ready' })
+    expect(await failure(await m.apply(m.member, { basedOn: 1, assessment: { state: 'applicable' } }))).toMatchObject({ http: 422, reason: 'unexpected_property' })
+    expect(await failure(await m.put(m.member, m.mapping({ input: { id: 'x', version: 1 } })))).toMatchObject({ http: 422, reason: 'invalid_draft' })
+    expect(await failure(await m.put(m.other, m.mapping()))).toMatchObject({ http: 403, reason: 'forbidden' })
+    expect(await failure(await m.put(m.outsider, m.mapping()))).toMatchObject({ http: 404, reason: 'not_found' })
+    expect(await failure(await m.put(m.member, m.mapping(), m.consoleStep))).toMatchObject({ http: 422, reason: 'not_configurable' })
+    expect(await failure(await m.put(m.member, m.mapping(), randomUUID()))).toMatchObject({ http: 404, reason: 'step_not_found' })
+    expect((await api(m.base(), m.outsider)).status).toBe(404)
+    expect((await api(m.base())).status).toBe(401)
   })
 })
