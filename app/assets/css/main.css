@@ -305,6 +305,36 @@ body {
       translate: -0.25rem 0;
     }
   }
+
+  /*
+   * A Knowledge document's rendered Markdown (app/knowledge/markdown.ts): calm and readable, at a
+   * comfortable measure. Headings inside a document sit below the page's own title; code scrolls in
+   * its own box rather than widening the page; tables scroll the same way.
+   */
+  .knowledge-prose {
+    @apply max-w-[72ch] text-base leading-7 text-pretty break-words text-slate-800;
+    & > :first-child { @apply mt-0; }
+    & :where(p, ul, ol, blockquote, pre, table, hr) { @apply my-4; }
+    & :where(h1, h2, h3, h4, h5, h6) { @apply mt-8 mb-3 font-semibold tracking-tight text-balance text-slate-950; }
+    & h1 { @apply text-2xl; }
+    & h2 { @apply text-xl; }
+    & h3 { @apply text-lg; }
+    & :where(h4, h5, h6) { @apply text-base; }
+    & a { @apply font-medium text-accent-700 underline underline-offset-4 hover:text-accent-800; }
+    & :where(ul) { @apply list-disc pl-6; }
+    & :where(ol) { @apply list-decimal pl-6; }
+    & li { @apply my-1 pl-1; }
+    & li > :where(ul, ol) { @apply my-1; }
+    & blockquote { @apply border-l-4 border-slate-200 pl-4 text-slate-600; }
+    & :not(pre) > code { @apply rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.875em] text-slate-800; }
+    & pre { @apply overflow-x-auto rounded-2xl bg-slate-900 px-4 py-3 text-sm leading-6 text-slate-100; }
+    & pre code { @apply font-mono; }
+    & hr { @apply border-slate-200; }
+    & table { @apply block max-w-full overflow-x-auto border-collapse text-sm; }
+    & :where(th, td) { @apply border border-slate-200 px-3 py-2 text-left align-top; }
+    & th { @apply bg-slate-50 font-semibold text-slate-900; }
+    & strong { @apply font-semibold text-slate-950; }
+  }
 }
 
 /*

@@ -866,11 +866,11 @@ describe('workspace navigation', () => {
   const railTooltips = (text: string) =>
     [...(text.match(/<nav[^>]*aria-label="Workspace"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '').matchAll(/<span[^>]*data-nav-tooltip[^>]*>([\s\S]*?)<\/span>/g)].map(([, t]) => t!.trim())
 
-  it('offers Home, Workflows, Definitions, Features, People and Settings on every page, marking where you are', async () => {
+  it('offers Home, Workflows, Definitions, Features, Knowledge, People and Settings on every page, marking where you are', async () => {
     const steward = await setName(db, (await upsertAccount(db, 'supabase-nav-steward', 'nav-steward@example.com')).id, 'Nia')
     const ws = await createWorkspaceFor(db, steward.id, 'Wayfinding')
     const cookie = await cookieFor(steward.id)
-    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/workflows`, 'Workflows'], [`/w/${ws.id}/workflows/new`, 'Workflows'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/features`, 'Features'], [`/w/${ws.id}/features/orbit.console`, 'Features'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
+    for (const [path, here] of [[`/w/${ws.id}`, 'Home'], [`/w/${ws.id}/workflows`, 'Workflows'], [`/w/${ws.id}/workflows/new`, 'Workflows'], [`/w/${ws.id}/definitions`, 'Definitions'], [`/w/${ws.id}/definitions/new`, 'Definitions'], [`/w/${ws.id}/features`, 'Features'], [`/w/${ws.id}/features/orbit.console`, 'Features'], [`/w/${ws.id}/knowledge`, 'Knowledge'], [`/w/${ws.id}/knowledge/new`, 'Knowledge'], [`/w/${ws.id}/people`, 'People'], [`/w/${ws.id}/settings`, 'Settings']] as const) {
       const res = await page(path, cookie)
       expect(res.status, path).toBe(200)
       const found = navs(res.text)
@@ -880,6 +880,7 @@ describe('workspace navigation', () => {
         { href: `/w/${ws.id}/workflows`, label: 'Workflows', current: here === 'Workflows' },
         { href: `/w/${ws.id}/definitions`, label: 'Definitions', current: here === 'Definitions' },
         { href: `/w/${ws.id}/features`, label: 'Features', current: here === 'Features' },
+        { href: `/w/${ws.id}/knowledge`, label: 'Knowledge', current: here === 'Knowledge' },
         { href: `/w/${ws.id}/people`, label: 'People', current: here === 'People' },
         { href: `/w/${ws.id}/settings`, label: 'Settings', current: here === 'Settings' },
       ]
@@ -891,7 +892,7 @@ describe('workspace navigation', () => {
       expect(found[1], path).toEqual(places)
       expect(res.text, path).not.toContain('Back to Wayfinding') // the navigation replaces the Back links
       // The rail is icon only: each place's name is its tooltip too, the same words, in the same order.
-      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'Features', 'People', 'Settings'])
+      expect(railTooltips(res.text), path).toEqual([...(back ? [back.label] : []), 'Home', 'Workflows', 'Definitions', 'Features', 'Knowledge', 'People', 'Settings'])
       const pageBack = res.text.replace(/<nav[\s\S]*?<\/nav>/g, '').match(/<a[^>]*data-page-back[^>]*>/g) ?? []
       expect(pageBack, path).toHaveLength(back ? 1 : 0)
       if (back) {
@@ -928,8 +929,8 @@ describe('workspace navigation', () => {
     await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws.id}, 'member')`
     const res = await page(`/w/${ws.id}/settings`, await cookieFor(member.id))
     for (const links of navs(res.text)) {
-      expect(links.map((l) => l.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'People', 'About'])
-      expect(links[5]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
+      expect(links.map((l) => l.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'Knowledge', 'People', 'About'])
+      expect(links[6]).toMatchObject({ href: `/w/${ws.id}/settings`, current: true })
     }
     expect(res.text).toMatch(/<h1[^>]*>About this workspace<\/h1>/)
   })

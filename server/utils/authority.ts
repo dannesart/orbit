@@ -106,6 +106,15 @@ export function mayEditWorkflowDraft(actor: Standing, createdBy: string): boolea
 }
 
 /**
+ * Whether `actor` may make Knowledge documents here and save new revisions of any of them: the owner
+ * and stewards. Every member may discover and read every document and every revision. Having written
+ * a document or a revision grants nothing more: a member who wrote one can't change it.
+ */
+export function mayEditKnowledge(actor: Standing): boolean {
+  return actor.owner || actor.role === 'admin'
+}
+
+/**
  * What a workspace may permit assistants to do, each named explicitly, with its class
  * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in the
  * policy CHECK: migrations 014, 016): no policy made before it covers it, so the owner decides whether
@@ -179,6 +188,8 @@ export const SQL_MAY = {
   createWorkflow: `(m.role IN ('admin', 'member'))`,
   /** Changing the draft of Workflow `wf` in `w` (mayEditWorkflowDraft). */
   editWorkflowDraft: `(${IS_OWNER} OR m.role = 'admin' OR wf.created_by = m.user_id)`,
+  /** Making a Knowledge document in `w`, or a new revision of one (mayEditKnowledge). */
+  editKnowledge: `(${IS_OWNER} OR m.role = 'admin')`,
   /** Changing `w`'s assistant policy (mayChangeAssistantPolicy). */
   changeAssistantPolicy: IS_OWNER,
 } as const

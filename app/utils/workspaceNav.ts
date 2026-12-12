@@ -1,5 +1,5 @@
 /** The places inside a workspace, in the order the navigation shows them. */
-export type Place = 'home' | 'workflows' | 'definitions' | 'features' | 'people' | 'settings'
+export type Place = 'home' | 'workflows' | 'definitions' | 'features' | 'knowledge' | 'people' | 'settings'
 
 export interface PlaceLink {
   key: Place
@@ -8,7 +8,7 @@ export interface PlaceLink {
 }
 
 /**
- * Home, the workspace's Workflows, the Definitions and Features they use, People and its settings. Settings is named for what you can
+ * Home, the workspace's Workflows, the Definitions and Features they use, its Knowledge, People and its settings. Settings is named for what you can
  * do there: "Settings" for the owner and stewards, "About" for members (it's read-only for them).
  */
 export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceLink[] {
@@ -18,6 +18,7 @@ export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceL
     { key: 'workflows', label: 'Workflows', to: `${base}/workflows` },
     { key: 'definitions', label: 'Definitions', to: `${base}/definitions` },
     { key: 'features', label: 'Features', to: `${base}/features` },
+    { key: 'knowledge', label: 'Knowledge', to: `${base}/knowledge` },
     { key: 'people', label: 'People', to: `${base}/people` },
     { key: 'settings', label: canManage ? 'Settings' : 'About', to: `${base}/settings` },
   ]
@@ -31,7 +32,7 @@ export interface WayBack {
 
 /**
  * The way back from a page below one of the workspace's places (a new or opened Definition, a new
- * Workflow, a Workflow's Designer, a Feature): to that place's Library. The places themselves have none: the
+ * Workflow, a Workflow's Designer, a Feature, a Knowledge document): to that place's Library. The places themselves have none: the
  * navigation already leads between them. Derived from the address alone, so the server renders it.
  */
 export function workspaceBack(path: string, workspaceId: string): WayBack | null {
@@ -40,16 +41,18 @@ export function workspaceBack(path: string, workspaceId: string): WayBack | null
   if (rest.startsWith('/workflows/')) return { to: `${base}/workflows`, label: 'Back to Workflows' }
   if (rest.startsWith('/definitions/')) return { to: `${base}/definitions`, label: 'Back to Definitions' }
   if (rest.startsWith('/features/')) return { to: `${base}/features`, label: 'Back to Features' }
+  if (rest.startsWith('/knowledge/')) return { to: `${base}/knowledge`, label: 'Back to Knowledge' }
   return null
 }
 
 /** Which place a path inside the workspace is; anything else in it counts as Home. */
 export function placeOf(path: string, workspaceId: string): Place {
   const rest = path.replace(/[?#].*$/, '').replace(/\/+$/, '').slice(`/w/${workspaceId}`.length)
-  // Each Library and everything in it: a Workflow, a Definition or a Feature, or a new one.
+  // Each Library and everything in it: a Workflow, a Definition, a Feature or a Knowledge document, or a new one.
   if (rest === '/workflows' || rest.startsWith('/workflows/')) return 'workflows'
   if (rest === '/definitions' || rest.startsWith('/definitions/')) return 'definitions'
   if (rest === '/features' || rest.startsWith('/features/')) return 'features'
+  if (rest === '/knowledge' || rest.startsWith('/knowledge/')) return 'knowledge'
   if (rest === '/people') return 'people'
   if (rest === '/settings') return 'settings'
   return 'home'

@@ -3,19 +3,20 @@ import { personalPlaceOf, personalPlaces, personalReturn, personalSettingsLink }
 import { placeOf, workspaceBack, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
-  it('lists Home, Workflows, Definitions, Features, People and Settings for the workspace, in that order', () => {
+  it('lists Home, Workflows, Definitions, Features, Knowledge, People and Settings for the workspace, in that order', () => {
     expect(workspacePlaces('abc', true)).toEqual([
       { key: 'home', label: 'Home', to: '/w/abc' },
       { key: 'workflows', label: 'Workflows', to: '/w/abc/workflows' },
       { key: 'definitions', label: 'Definitions', to: '/w/abc/definitions' },
       { key: 'features', label: 'Features', to: '/w/abc/features' },
+      { key: 'knowledge', label: 'Knowledge', to: '/w/abc/knowledge' },
       { key: 'people', label: 'People', to: '/w/abc/people' },
       { key: 'settings', label: 'Settings', to: '/w/abc/settings' },
     ])
   })
 
   it('calls Settings “About” for people who can only read it', () => {
-    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'People', 'About'])
+    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'Knowledge', 'People', 'About'])
   })
 })
 
@@ -44,6 +45,15 @@ describe('placeOf', () => {
     expect(placeOf('/w/abc/featuresx', 'abc')).toBe('home')
   })
 
+  it('treats the Knowledge Library and everything in it (a new document, one being read or edited) as Knowledge', () => {
+    expect(placeOf('/w/abc/knowledge', 'abc')).toBe('knowledge')
+    expect(placeOf('/w/abc/knowledge/', 'abc')).toBe('knowledge')
+    expect(placeOf('/w/abc/knowledge/new', 'abc')).toBe('knowledge')
+    expect(placeOf('/w/abc/knowledge/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01?revision=2', 'abc')).toBe('knowledge')
+    expect(placeOf('/w/abc/knowledge/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01/edit', 'abc')).toBe('knowledge')
+    expect(placeOf('/w/abc/knowledgex', 'abc')).toBe('home')
+  })
+
   it('treats the Workflows Library and everything in it (a new one, a Designer) as Workflows', () => {
     expect(placeOf('/w/abc/workflows', 'abc')).toBe('workflows')
     expect(placeOf('/w/abc/workflows/', 'abc')).toBe('workflows')
@@ -58,7 +68,9 @@ describe('placeOf', () => {
     expect(workspaceBack('/w/abc/workflows/new', 'abc')).toEqual({ to: '/w/abc/workflows', label: 'Back to Workflows' })
     expect(workspaceBack('/w/abc/workflows/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', 'abc')).toEqual({ to: '/w/abc/workflows', label: 'Back to Workflows' })
     expect(workspaceBack('/w/abc/features/orbit.console?version=1', 'abc')).toEqual({ to: '/w/abc/features', label: 'Back to Features' })
-    for (const path of ['/w/abc', '/w/abc/workflows', '/w/abc/workflows/', '/w/abc/definitions?created=x', '/w/abc/features', '/w/abc/people', '/w/abc/settings?section=assistants', '/w/abc/workflowsx/new']) {
+    expect(workspaceBack('/w/abc/knowledge/new', 'abc')).toEqual({ to: '/w/abc/knowledge', label: 'Back to Knowledge' })
+    expect(workspaceBack('/w/abc/knowledge/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01/edit', 'abc')).toEqual({ to: '/w/abc/knowledge', label: 'Back to Knowledge' })
+    for (const path of ['/w/abc', '/w/abc/workflows', '/w/abc/workflows/', '/w/abc/definitions?created=x', '/w/abc/features', '/w/abc/knowledge', '/w/abc/people', '/w/abc/settings?section=assistants', '/w/abc/workflowsx/new']) {
       expect(workspaceBack(path, 'abc'), path).toBeNull()
     }
   })

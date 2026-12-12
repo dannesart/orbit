@@ -1,0 +1,56 @@
+// The Knowledge Library's places, states and words, apart from its pages so they can be tested without
+// a browser, as app/workflows/library.ts is for Workflows. What a workspace's Knowledge is, and who may
+// write it, is always the server's answer (server/utils/knowledge.ts).
+import type { KnowledgeAuthor, KnowledgeLibrary } from '~~/server/utils/knowledge'
+
+export const knowledgePath = (workspaceId: string) => `/w/${workspaceId}/knowledge`
+export const newDocumentPath = (workspaceId: string) => `/w/${workspaceId}/knowledge/new`
+export const documentPath = (workspaceId: string, documentId: string) => `/w/${workspaceId}/knowledge/${documentId}`
+export const editDocumentPath = (workspaceId: string, documentId: string) => `${documentPath(workspaceId, documentId)}/edit`
+/** One revision on the document's own page (the current one has no `?revision`). */
+export const revisionPath = (workspaceId: string, documentId: string, revision: number) => `${documentPath(workspaceId, documentId)}?revision=${revision}`
+/** The key the Library's list is fetched (and refreshed) under. */
+export const knowledgeKey = (workspaceId: string) => `knowledge:${workspaceId}`
+/** The key one document is fetched under (its current revision, or the one asked for). */
+export const documentKey = (workspaceId: string, documentId: string, revision: number | null = null) =>
+  `knowledge:${workspaceId}:${documentId}:${revision ?? 'current'}`
+
+/** The revision asked for in the address (?revision=2), or null: none asked for, or not a revision number. */
+export function askedRevision(query: unknown): number | null {
+  const text = Array.isArray(query) ? query[0] : query
+  return typeof text === 'string' && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null
+}
+
+/**
+ * What the Library shows: still loading, the request failed, there are none, or the list. An empty
+ * list is only ever the server's answer, never what a failed or unfinished request looks like.
+ */
+export type KnowledgeState = 'loading' | 'failed' | 'empty' | 'listed'
+export function knowledgeState(pending: boolean, error: unknown, data: KnowledgeLibrary | null | undefined): KnowledgeState {
+  if (error) return 'failed'
+  if (!data) return pending ? 'loading' : 'failed'
+  return data.total ? 'listed' : 'empty'
+}
+
+/** Cards in a grid, or compact rows: remembered per browser, apart from the other Libraries' choices. */
+export type KnowledgeView = 'grid' | 'list'
+export const KNOWLEDGE_VIEW_KEY = 'orbit:knowledge-view'
+export const knowledgeViewOf = (stored: unknown): KnowledgeView => (stored === 'list' ? 'list' : 'grid')
+
+/** "1 document", "3 documents". */
+export const documentCount = (n: number) => (n === 1 ? '1 document' : `${n} documents`)
+
+/** Who saved something, for people: "you", their name, or someone no longer here. */
+export const authorWords = (a: KnowledgeAuthor) => (a.you ? 'you' : a.name ?? 'a former member')
+
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })
+/** "11 Dec 2026", the same on the server and in every browser. */
+export const dayOf = (iso: string) => DAY.format(new Date(iso))
+/** "11 Dec 2026, 21:30 UTC". */
+export const momentOf = (iso: string) => `${DAY.format(new Date(iso))}, ${TIME.format(new Date(iso))} UTC`
+
+/** "Revision 3 · Updated 11 Dec 2026 by Alex". */
+export function revisionLine(revision: number, at: string, by: KnowledgeAuthor): string {
+  return `Revision ${revision} · ${revision === 1 ? 'Written' : 'Updated'} ${dayOf(at)} by ${authorWords(by)}`
+}
