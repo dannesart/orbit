@@ -1,11 +1,11 @@
-// Mappings, as pure domain (shared/features/mappings.ts, featureConfiguration.ts, mappingDrafts.ts): the
+// Mappings, as pure domain (shared/features/mappings.ts, featureImplementations.ts, mappingDrafts.ts): the
 // expression model and its checks against exact contracts, ported from the approved experiment's nested
 // checker (d166c65) and tested here in production's terms; Transform v1's operations held to its
 // pinned specification; and a draft's shape and assessment, the one the server applies with.
 import { describe, expect, it } from 'vitest'
 import { type DefinitionRef, type DefinitionVersion, type Field, type Resolve, deepFreeze, refOf, sameDefinition } from '../shared/features/definitions'
 import { resolveFeature } from '../shared/features/featureCatalogue'
-import { FEATURE_CONFIGURATIONS, mappingConfigurationFor } from '../shared/features/featureConfiguration'
+import { FEATURE_IMPLEMENTATIONS, mappingImplementationFor } from '../shared/features/featureImplementations'
 import { type MappingDraft, MAPPING_PROPERTIES_MAX, assessMappingDraft, mayApply, parseMappingDraft, sameMappingDraft } from '../shared/features/mappingDrafts'
 import { type Expression, type MappingProperty, checkMapping, operationIn, sameMappingProperties } from '../shared/features/mappings'
 import { describeMappingIssue, locationWords } from '../shared/features/mappingWords'
@@ -42,7 +42,7 @@ const BADGE = version(4, 1, 'Badge', [
 const ALL = [ADDRESS, ADDRESS_2, POSTAL, PERSON, BADGE]
 const resolve: Resolve = (ref) => ALL.find((d) => sameDefinition(d, ref)) ?? null
 
-const TRANSFORM = mappingConfigurationFor({ id: 'orbit.transform', version: 1 })!
+const TRANSFORM = mappingImplementationFor({ id: 'orbit.transform', version: 1 })!
 const operations = TRANSFORM.operations
 const lit = (value: string | number | boolean): Expression => ({ kind: 'literal', value })
 const prop = (name: string): Expression => ({ kind: 'property', name })
@@ -236,10 +236,10 @@ describe('Transform v1’s operations are its specification’s', () => {
   })
 
   it('is registered only for a version configured by a Mapping, by its exact identity', () => {
-    expect(FEATURE_CONFIGURATIONS.map((c) => `${c.feature.id}@${c.feature.version}`)).toEqual(['orbit.transform@1'])
-    expect(mappingConfigurationFor({ id: 'orbit.console', version: 1 })).toBeNull()
+    expect(FEATURE_IMPLEMENTATIONS.map((c) => `${c.feature.id}@${c.feature.version}`)).toEqual(['orbit.transform@1'])
+    expect(mappingImplementationFor({ id: 'orbit.console', version: 1 })).toBeNull()
     for (const ref of [{ id: 'orbit.transform', version: 2 }, { id: 'orbit.transform', version: '1' }, { id: 'Orbit.Transform', version: 1 }]) {
-      expect(mappingConfigurationFor(ref), JSON.stringify(ref)).toBeNull()
+      expect(mappingImplementationFor(ref), JSON.stringify(ref)).toBeNull()
     }
     expect(Object.getPrototypeOf(operations)).toBeNull()
     expect(Object.isFrozen(operations) && Object.isFrozen(operations.trim) && Object.isFrozen(operations.trim!.params)).toBe(true)
@@ -260,7 +260,7 @@ describe('Comparing Mappings: order is presentation, everything else is meaning'
 const ref = (d: DefinitionVersion): DefinitionRef => refOf(d)
 const draft = (change: Partial<MappingDraft> = {}): MappingDraft => ({ input: ref(PERSON), output: ref(BADGE), properties: VALID, aside: [], ...change })
 const NONE = { latest: null, applied: null }
-const assess = (d: MappingDraft, existing: Parameters<typeof assessMappingDraft>[1]['existing'] = NONE, r: Resolve = resolve) => assessMappingDraft(d, { configuration: TRANSFORM, resolve: r, existing })
+const assess = (d: MappingDraft, existing: Parameters<typeof assessMappingDraft>[1]['existing'] = NONE, r: Resolve = resolve) => assessMappingDraft(d, { implementation: TRANSFORM, resolve: r, existing })
 
 describe('A draft as sent', () => {
   it('keeps unfinished work, within bounds; refuses anything that isn’t a draft', () => {

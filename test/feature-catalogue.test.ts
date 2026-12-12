@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  FEATURES, type Feature, featureById, featureKey, latestVersion, offeredVersions, resolvableWords, resolveFeature,
+  FEATURES, type Feature, type FeatureVersion, featureById, featureKey, latestVersion, offeredVersions, resolvableWords, resolveFeature,
 } from '../shared/features/featureCatalogue'
 import { parseGraph } from '../shared/features/workflowGraph'
 import { STEP_CHOICES, featureSpecPath } from '../app/workflows/steps'
@@ -23,9 +23,23 @@ describe('Orbit’s Feature catalogue', () => {
   it('pins every published version’s specification: changing one means a new version', () => {
     // A failure here means a published version's specification changed. Don't update the pin:
     // publish the change as a new version instead, and leave this one exactly as it is.
-    expect(Object.fromEntries(versions().map(({ version }) => [featureKey(version), sha(version)]))).toEqual({
-      'orbit.console@1': '8fdde5ecce7765f7',
-      'orbit.transform@1': '792ac366004d43c6',
+    // The pin covers the specification only, every field of it: implementation availability is a
+    // separate fact that changes as Orbit builds things (pinned on its own, below). These pins were
+    // taken from the specifications exactly as published: the same versions whose whole records were
+    // pinned before as 8fdde5ecce7765f7 and 792ac366004d43c6.
+    const specificationOf = ({ implementation: _implementation, ...specification }: FeatureVersion) => specification
+    expect(Object.fromEntries(versions().map(({ version }) => [featureKey(version), sha(specificationOf(version))]))).toEqual({
+      'orbit.console@1': '3b04219e9898e704',
+      'orbit.transform@1': '05017fca161a3a93',
+    })
+  })
+
+  it('states what Orbit can do with each version today, apart from its specification', () => {
+    // Implementation availability changes only when the implementation exists and is tested (features.md):
+    // Transform's configuration becomes available only when the whole Mapping configuration journey works.
+    expect(Object.fromEntries(versions().map(({ version }) => [featureKey(version), version.implementation]))).toEqual({
+      'orbit.console@1': { configuration: 'none-needed', execution: 'not-built' },
+      'orbit.transform@1': { configuration: 'not-built', execution: 'not-built' },
     })
   })
 

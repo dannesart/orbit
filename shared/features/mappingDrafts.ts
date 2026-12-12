@@ -21,7 +21,7 @@ import {
 } from './definitions'
 import { describeDefinitionIssue, refWords } from './definitionWords'
 import { type FeatureRef, featureKey } from './featureCatalogue'
-import type { MappingConfiguration } from './featureConfiguration'
+import type { MappingImplementation } from './featureImplementations'
 import { type MappingIssue, type MappingProblemLocation, type MappingProperty, checkMapping, sameMappingProperties } from './mappings'
 import { describeMappingIssue } from './mappingWords'
 
@@ -155,7 +155,7 @@ const UNRESOLVED: ReadonlySet<string> = new Set(['unresolved_path', 'unresolved_
 const categoryOf = (issue: MappingIssue): MappingProblemCategory => (UNFINISHED.has(issue.problem) ? 'unfinished' : UNRESOLVED.has(issue.problem) ? 'unresolved' : 'invalid')
 
 /**
- * Whether a draft may be applied by the step's Feature version (`configuration`), and why not: its
+ * Whether a draft may be applied by the step's Feature version (`implementation`), and why not: its
  * contracts resolved exactly here (`resolve`: this workspace's own versions only; `label` names them),
  * every reference they reach included (checkContract), then its properties checked against exactly
  * those contracts with that version's operations (checkMapping). Properties set aside are never
@@ -164,7 +164,7 @@ const categoryOf = (issue: MappingIssue): MappingProblemCategory => (UNFINISHED.
  */
 export function assessMappingDraft(
   draft: MappingDraft,
-  context: { configuration: MappingConfiguration; resolve: Resolve; label?: (ref: DefinitionRef) => string; existing: ExistingMappings },
+  context: { implementation: MappingImplementation; resolve: Resolve; label?: (ref: DefinitionRef) => string; existing: ExistingMappings },
 ): MappingAssessment {
   const label = context.label ?? refWords
   const problems: MappingProblem[] = []
@@ -185,11 +185,11 @@ export function assessMappingDraft(
   const input = contract(draft.input, 'reads')
   const output = contract(draft.output, 'builds')
   if (input && output) {
-    for (const issue of checkMapping(draft.properties, input, output, { operations: context.configuration.operations, resolve: context.resolve })) {
+    for (const issue of checkMapping(draft.properties, input, output, { operations: context.implementation.operations, resolve: context.resolve })) {
       problems.push({ category: categoryOf(issue), code: issue.problem, at: issue.at, words: describeMappingIssue(issue) })
     }
   }
-  const plan = input && output ? planFor(refOf(input), refOf(output), draft.properties, context.configuration.feature, context.existing) : null
+  const plan = input && output ? planFor(refOf(input), refOf(output), draft.properties, context.implementation.feature, context.existing) : null
   const has = (c: MappingProblemCategory) => problems.some((p) => p.category === c)
   const state: MappingAssessmentState = has('unresolved') ? 'unresolved' : has('invalid') ? 'invalid' : has('unfinished') ? 'incomplete'
     : plan && (plan.createsVersion || plan.changesApplied) ? 'applicable' : 'unchanged'

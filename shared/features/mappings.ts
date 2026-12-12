@@ -7,7 +7,7 @@ import {
  * Mappings: how one exact Definition version becomes another, as a configured Feature (Orbit.Transform)
  * builds it. Shared Mapping infrastructure: the expression model, and the checks of a Mapping against
  * its exact contracts. What a Feature version adds (the operations it owns) is that version's own and
- * is always passed in (featureConfiguration.ts); nothing here names a Feature. The domain:
+ * is always passed in (featureImplementations.ts); nothing here names a Feature. The domain:
  * docs/domain/mappings.md.
  *
  * Ported from the approved Orbit Studio experiment (d166c65, shared/features/mappings.ts): its nested

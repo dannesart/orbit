@@ -94,7 +94,13 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
   - the Feature Library;
   - assistants, through the Read Features capability ([assistant-authority.md](assistant-authority.md)). Its two tools map the registration as it is, by exact identity, and keep no description of their own ([`server/assistant/feature-tools.ts`](../../server/assistant/feature-tools.ts)).
 - **Pinned specifications.** Regression tests pin each published version's specification ([`test/feature-catalogue.test.ts`](../../test/feature-catalogue.test.ts)). That catches an edit, though source code can't make one impossible. A failing pin means publishing a new version, never updating the pin.
-- **Configuration registrations** ([`shared/features/featureConfiguration.ts`](../../shared/features/featureConfiguration.ts)): what a version is configured with, under its exact identity. Transform v1 is registered with its five operations' types, which its pinned specification describes in words. A test holds the two together, so there is still one source of what each operation is. The Mapping model and its checks are shared infrastructure, outside any Feature ([mappings.md](mappings.md)).
+  - The pin covers every field of the specification, and only the specification.
+  - Implementation availability is a separate fact, pinned by its own test. It changes as Orbit builds things, never as a new version.
+- **Implementations** ([`shared/features/featureImplementations.ts`](../../shared/features/featureImplementations.ts)): what Orbit has built to fulfil an exact published version, under that version's identity.
+  - Today that's Transform v1's operation signatures: the types of the five operations its specification lists.
+  - They fulfil the specification without becoming a second one. A test holds them to it: the same operations, in order, with the same arity and results.
+  - The Mapping checker uses them now, and the evaluator will use the same signatures later.
+  - The Mapping model and its checks are shared infrastructure, outside any Feature ([mappings.md](mappings.md)).
 - **The one Feature-specific thing outside the catalogue** is each Feature's glyph drawing (`StepIcon.vue`). The catalogue names the glyph. The drawing is presentation, not a rule.
 
 ## Applying it as configuration and execution arrive

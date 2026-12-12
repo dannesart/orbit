@@ -20,6 +20,8 @@ Names are matched exactly, case included, and never split or corrected: a proper
 
 **Operations.** Each Transform version owns exactly the operations its specification lists ([features.md](features.md)). Transform v1 owns five: `trim`, `join`, `firstCharacter`, `uppercase` and `lowercase`. Any other operation is refused, whichever version owns it. There is no arbitrary code.
 
+The specification is the one authority on what each operation is. The operations' signatures (their types) belong to the version's implementation, which fulfils that specification. The Mapping checker and, later, the evaluator use the same signatures.
+
 ## Values, absence and completeness
 
 - **Absent, empty text, an empty object, false and zero are all different.** Only a missing property is absence. Nothing ever fills one in.
@@ -35,7 +37,7 @@ Names are matched exactly, case included, and never split or corrected: a proper
 ## Ownership, drafts and versions
 
 - **A Mapping belongs to the Transform step that applies it.** Each step has one configuration: its draft, its Mappings, and the version it has applied.
-- **A Mapping's identity names its contracts.** A step has one Mapping per pair of exact contracts.
+- **The exact contract pair identifies a Mapping within its step.** A step has one Mapping per pair of exact contracts: the Definition version it reads and the one it builds.
   - Its versions are always read against exactly those contracts.
   - Changing what a step reads or builds is therefore another Mapping, starting at version 1. An existing Mapping's expressions are never reinterpreted against other contracts.
   - Going back to a pair applied before returns to that Mapping.
@@ -72,8 +74,8 @@ One assessment says whether a draft may be applied, and why not. Each state come
 - **The model**: [`shared/features/mappings.ts`](../../shared/features/mappings.ts) holds the expression model and its checks against exact contracts.
   - It was ported from the approved experiment's nested checker (d166c65). That is exactly what Transform v1 specifies.
   - The experiment's flat checker, for its earlier provisional versions, and its evaluation were not ported.
-- **Transform v1's operations** are registered by type in [`shared/features/featureConfiguration.ts`](../../shared/features/featureConfiguration.ts), under its exact identity.
-  - The published specification describes them for people and is pinned. A test holds the registration to it: the same operations, in order, with matching arity and results.
+- **Transform v1's operation signatures** are part of its implementation, in [`shared/features/featureImplementations.ts`](../../shared/features/featureImplementations.ts), under its exact identity.
+  - The published specification is the only authority on what each operation is, and it is pinned. A test holds the signatures to it: the same operations, in order, with matching arity and results.
 - **Drafts and assessment**: [`shared/features/mappingDrafts.ts`](../../shared/features/mappingDrafts.ts). It is shared, so the server and, later, Mapping Studio assess identically.
 - **Storage**: migration 019.
   - `orbit.transform_configurations`: one per step. It holds the draft by revision and what the step has applied.
@@ -88,6 +90,8 @@ One assessment says whether a draft may be applied, and why not. Each state come
 ## Not covered yet
 
 - **Mapping Studio**, the editing experience. Until it exists, Transform's configuration availability stays `not-built`.
-- **Running a Mapping**: evaluation, the execution boundary and run evidence. These are server-only.
-- Publishing a Workflow with its steps' applied Mapping versions.
+- **Running a Mapping** (Mission 9): evaluation, the execution boundary and run evidence. These are server-only.
+  - The approved experiment's evaluator (d166c65, `shared/features/mappings.ts`, `evaluate` and `evaluatePresent`) is preserved there for reuse.
+  - It takes exactly the operation signatures above, plus each operation's behaviour.
+- Executable Workflow publication, with its steps' applied Mapping versions (Mission 9).
 - Assistant access to Mappings.

@@ -1,6 +1,6 @@
 import type { DefinitionRef } from '#shared/features/definitions'
 import type { FeatureRef } from '#shared/features/featureCatalogue'
-import { type MappingConfiguration, mappingConfigurationFor } from '#shared/features/featureConfiguration'
+import { type MappingImplementation, mappingImplementationFor } from '#shared/features/featureImplementations'
 import {
   type ExistingMappings, type MappingAssessment, type MappingDraft, assessMappingDraft, emptyMappingDraft, mayApply, parseMappingDraft, sameMappingDraft,
 } from '#shared/features/mappingDrafts'
@@ -98,7 +98,7 @@ function parseBase(input: unknown, allowNone: boolean): { basedOn: number | null
   return { basedOn: input }
 }
 
-interface StepFound { createdBy: string; feature: FeatureRef; configuration: MappingConfiguration }
+interface StepFound { createdBy: string; feature: FeatureRef; implementation: MappingImplementation }
 
 /**
  * The step, from its Workflow's current draft: a Feature step whose exact version is configured by a
@@ -120,9 +120,9 @@ async function readStep(db: Queryable, workspaceId: string, workflowId: string, 
   const step = row.graph.steps.find((s) => s.id === stepId)
   if (!step) return { ok: false, reason: 'step_not_found' }
   if (step.kind !== 'feature') return { ok: false, reason: 'not_configurable' }
-  const configuration = mappingConfigurationFor(step.feature)
-  if (!configuration) return { ok: false, reason: 'not_configurable' }
-  return { createdBy: row.createdBy, feature: { id: step.feature.id, version: step.feature.version }, configuration }
+  const implementation = mappingImplementationFor(step.feature)
+  if (!implementation) return { ok: false, reason: 'not_configurable' }
+  return { createdBy: row.createdBy, feature: { id: step.feature.id, version: step.feature.version }, implementation }
 }
 
 /** The asking person's standing here (not locked), or null when they don't belong. */
@@ -219,7 +219,7 @@ async function readView(db: Queryable, actor: Standing, workspaceId: string, wor
   const mappings = row ? await readMappings(db, row.id, actor.userId) : []
   const refs = [draft.input, draft.output].filter((r): r is DefinitionRef => !!r)
   const { resolve, label } = await workspaceVersions(db, workspaceId, refs)
-  const assessment = assessMappingDraft(draft, { configuration: step.configuration, resolve, label, existing: existingFor(draft, mappings, row) })
+  const assessment = assessMappingDraft(draft, { implementation: step.implementation, resolve, label, existing: existingFor(draft, mappings, row) })
   const appliedMapping = row?.appliedMappingId ? mappings.find((m) => m.id === row.appliedMappingId) : undefined
   return {
     workflowId,
@@ -373,7 +373,7 @@ export async function applyMapping(
     if (plan.createsVersion) {
       const [made] = await tx<{ version: number }[]>`
         INSERT INTO orbit.mapping_versions (mapping_id, workspace_id, version, feature_id, feature_version, properties, applied_by)
-        SELECT mp.id, mp.workspace_id, ${plan.version}, ${step.configuration.feature.id}, ${step.configuration.feature.version}, ${tx.json(JSON.parse(JSON.stringify(draft.properties)))}, m.user_id
+        SELECT mp.id, mp.workspace_id, ${plan.version}, ${step.implementation.feature.id}, ${step.implementation.feature.version}, ${tx.json(JSON.parse(JSON.stringify(draft.properties)))}, m.user_id
         FROM orbit.mappings mp
         JOIN orbit.transform_configurations c ON c.id = mp.configuration_id AND c.workspace_id = mp.workspace_id
         JOIN orbit.workflows wf ON wf.id = c.workflow_id AND wf.workspace_id = c.workspace_id
