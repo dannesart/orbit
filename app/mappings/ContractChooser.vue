@@ -45,7 +45,8 @@ function confirm() {
 }
 const names = (list: readonly string[]) => (list.length <= 3 ? list.join(', ') : `${list.slice(0, 3).join(', ')} and ${list.length - 3} more`)
 function onClickOutside(event: MouseEvent) {
-  if (open.value && !root.value?.contains(event.target as Node)) close(false)
+  // The path as clicked: what was clicked may be gone by now (the panel's content changes as you choose).
+  if (open.value && root.value && !event.composedPath().includes(root.value)) close(false)
 }
 onMounted(() => document.addEventListener('click', onClickOutside))
 onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
@@ -83,7 +84,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
       <template v-if="pending">
         <p class="text-sm font-semibold text-slate-900">Use {{ catalogue.label(pending.ref) }}?</p>
         <p class="mt-1.5 text-sm text-slate-600" data-contract-moves>
-          {{ pending.setAside.length === 1 ? `${pending.setAside[0]} doesn’t fit it, so it’s set aside` : `${names(pending.setAside)} don’t fit it, so they’re set aside` }}: kept in the draft, listed under Builds, and back when something they fit is chosen again.
+          {{ pending.setAside.length === 1 ? `${pending.setAside[0]} doesn’t fit it, so it’s set aside: kept in the draft, listed under Builds, and back when something it fits is chosen again.` : `${names(pending.setAside)} don’t fit it, so they’re set aside: kept in the draft, listed under Builds, and back when something they fit is chosen again.` }}
           <template v-if="pending.restored.length"> {{ names(pending.restored) }} {{ pending.restored.length === 1 ? 'comes' : 'come' }} back.</template>
         </p>
         <div class="mt-3 flex items-center gap-3">

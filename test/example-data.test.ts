@@ -182,6 +182,9 @@ describe('Example data in the graph', () => {
     expect(incomingContract(g, ID(3))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // through a Console, unchanged
     expect(incomingContract(g, ID(4))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) })
     expect(incomingContract(g, ID(5))).toEqual({ kind: 'unknown', reason: 'configured', from: ID(4) }) // a Transform's output isn't known
+    // ...until it has applied a Mapping: then what that Mapping builds, as the server says.
+    const BADGE = { id: '00000000-0000-4000-8000-0000000000bb', version: 2 }
+    expect(incomingContract(g, ID(5), (id) => (id === ID(4) ? BADGE : null))).toEqual({ kind: 'known', definition: BADGE, from: ID(4) })
     const loose = addStep(addStep(emptyGraph(), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(7), { x: 0, y: 0 }), { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(8), { x: 300, y: 0 })
     const linked = connect(loose, { source: ID(7), target: ID(8) })
     if (!linked.ok) throw new Error('not linked')

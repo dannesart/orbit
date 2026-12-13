@@ -89,6 +89,16 @@ const shownOutputs = computed(() => findInTree(outputs.value, buildsQuery.value)
 const large = (n: number) => n > 12
 /** Built objects shown open in Builds (presentation only): the top-level ones to start with. */
 const expanded = ref<ReadonlySet<string>>(new Set(outputs.value.filter((n) => n.children.length).map((n) => pathKey(n.path))))
+/** An object built just now opens, so its properties are there to make; folding it is still the person's. */
+let built = new Set<string>(expanded.value)
+watch(outputs, (nodes) => {
+  const now = new Set<string>()
+  const walk = (list: typeof nodes) => list.forEach((n) => { if (n.children.length) { now.add(pathKey(n.path)); walk(n.children) } })
+  walk(nodes)
+  const fresh = [...now].filter((k) => !built.has(k))
+  built = now
+  if (fresh.length) expanded.value = new Set([...expanded.value, ...fresh])
+})
 function fold(key: string) {
   const next = new Set(expanded.value)
   if (!next.delete(key)) next.add(key)
@@ -130,10 +140,13 @@ const reading = computed(() => readsOf(node.value?.source))
 const highlight = computed(() => new Set(reading.value.map(pathKey)))
 const reveal = computed(() => revealFor(reading.value))
 // Opening with something to do: the first property that needs a value, ready to be made.
-onMounted(() => {
+function startWithFirstNeeded() {
   const first = outputs.value.find((n) => n.state === 'needed')
-  if (first && mayEdit.value && window.matchMedia('(min-width: 64rem)').matches) select(first.path)
-})
+  if (first && !selected.value && mayEdit.value && window.matchMedia('(min-width: 64rem)').matches) select(first.path)
+}
+onMounted(startWithFirstNeeded)
+// The same once what it builds is first chosen.
+watch(() => draft.value.output, (now, before) => { if (now && !before) nextTick(startWithFirstNeeded) })
 
 // --- Narrow screens: Builds or Reads, and the inspector as a sheet ---
 const pane = ref<'builds' | 'reads'>('builds')
@@ -178,8 +191,10 @@ function useVersion(m: MappingView, v: MappingVersionView) {
   if (!sameMappingDraft(next, draft.value)) change(next)
   lastUsed.value = v.version
   versionsOpen.value = false
+  clearTimeout(lastUsedTimer)
+  lastUsedTimer = setTimeout(() => (lastUsed.value = null), 8000)
 }
-watch(draft, () => { if (lastUsed.value !== null) setTimeout(() => (lastUsed.value = null), 6000) })
+let lastUsedTimer: ReturnType<typeof setTimeout> | undefined
 
 // --- How it stands ---
 const appliedMapping = computed(() => saved.value.applied)
@@ -202,7 +217,7 @@ function go(at: PropertyPath | null) {
   }
 }
 function onClickOutside(event: MouseEvent) {
-  if (detailsOpen.value && !detailsRoot.value?.contains(event.target as Node)) detailsOpen.value = false
+  if (detailsOpen.value && detailsRoot.value && !event.composedPath().includes(detailsRoot.value)) detailsOpen.value = false
 }
 
 // --- Saving, applying, and someone else saving meanwhile ---
@@ -263,19 +278,19 @@ onBeforeUnmount(() => {
 })
 
 const panel = 'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-3xl bg-white ring-1 ring-slate-200/80'
-const toneText = { quiet: 'text-slate-700', problem: 'text-red-700', ready: 'text-emerald-700' } as const
 const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 'bg-red-50 text-red-800 ring-red-200', ready: 'bg-emerald-50 text-emerald-800 ring-emerald-200' } as const
 </script>
 
 <template>
   <!-- The header: the way back, what's applied, how the draft stands, and what to do with it -->
   <header class="relative z-30 border-b border-slate-200/80 bg-white">
-    <div class="flex items-center gap-1.5 px-3 pt-2.5 sm:gap-2 sm:px-4">
+    <div class="flex flex-wrap items-center gap-1.5 px-3 pt-2.5 sm:flex-nowrap sm:gap-2 sm:px-4">
       <button type="button" class="btn-icon btn-compact shrink-0 rounded-full" aria-label="Back to the Designer" title="Back to the Designer" data-studio-back @click="emit('close')">
         <WorkspaceNavIcon name="back" class="size-5" />
       </button>
       <span class="mx-0.5 hidden h-6 w-px shrink-0 bg-slate-900/10 sm:block" aria-hidden="true" />
-      <div class="min-w-0 flex-1">
+      <!-- Phones: the title and how it stands get a line of their own, below the actions -->
+      <div class="min-w-0 flex-1 max-sm:order-last max-sm:basis-full max-sm:px-1">
         <h1 class="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900">
           <StepIcon name="transform" class="size-4 shrink-0 text-slate-500" />
           <span class="truncate">Mapping <span class="font-normal text-slate-400">·</span> {{ stepTitle }}</span>
@@ -291,6 +306,7 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
         </p>
       </div>
       <template v-if="mayEdit">
+        <span class="flex-1 sm:hidden" aria-hidden="true" />
         <button type="button" class="btn-icon btn-compact rounded-full" :disabled="!canUndo" aria-label="Undo" title="Undo (Ctrl+Z)" data-studio-undo @click="editor.undo()">
           <StepIcon name="undo" class="size-4" />
         </button>
@@ -302,8 +318,8 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
         <DefinitionsIcon name="list" class="size-4" />
       </button>
       <template v-if="mayEdit">
-        <button type="button" class="btn-secondary btn-compact max-sm:hidden" :disabled="!canSave" :aria-busy="saving" data-studio-save @click="save">
-          <Spinner v-if="saving" />Save draft
+        <button type="button" class="btn-secondary btn-compact" :disabled="!canSave" :aria-busy="saving" data-studio-save @click="save">
+          <Spinner v-if="saving" /><span class="sm:hidden">Save</span><span class="max-sm:hidden">Save draft</span>
         </button>
         <button type="button" class="btn-primary btn-compact" :disabled="!canApply" :aria-busy="applying" :title="canApply ? (dirty ? 'Save the draft, then apply it' : 'Apply the saved draft') : state.words" data-studio-apply @click="apply">
           <Spinner v-if="applying || (saving && canApply)" />Apply

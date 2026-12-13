@@ -12,7 +12,7 @@ export function literalWords(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no'
   if (typeof value === 'number') return String(value)
   if (typeof value !== 'string') return 'an unusable value'
-  if (value === '') return 'nothing'
+  if (value === '') return 'empty text'
   if (value === ' ') return 'a space'
   if (!value.trim()) return `${value.length} spaces`
   return `“${value}”`
