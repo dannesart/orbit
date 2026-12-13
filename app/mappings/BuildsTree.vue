@@ -1,0 +1,83 @@
+<!--
+  What the Mapping builds: the output contract, one level of it, with how each place is made. Every row
+  reads the same way: a quiet state mark (with its words for screen readers), the property, its type
+  (a reference by its exact version) and whether it's optional; below, how it's made, or that it needs
+  a value. The whole row selects the place for the inspector; a built object's own properties fold
+  away with their own control. States are the shared assessment's (trees.ts). Adapted from the
+  approved experiment's StudioOutputTree (d166c65).
+-->
+<script setup lang="ts">
+import type { DefinitionRef, PropertyPath } from '#shared/features/definitions'
+import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
+import NameText from '~/definitions/NameText.vue'
+import BuildsTree from './BuildsTree.vue'
+import { typeWords } from './context'
+import { PLACE_MARK } from './marks'
+import { type OutputNode, pathKey, samePath } from './trees'
+
+const props = withDefaults(defineProps<{
+  nodes: readonly OutputNode[]
+  label: (ref: DefinitionRef) => string
+  selected?: PropertyPath | null
+  /** Built objects shown open, by key. */
+  expanded: ReadonlySet<string>
+  openAll?: boolean
+  level?: number
+}>(), { selected: null, openAll: false, level: 1 })
+const emit = defineEmits<{ open: [path: PropertyPath]; fold: [key: string] }>()
+const isOpen = (n: OutputNode) => props.openAll || props.expanded.has(pathKey(n.path))
+const isSelected = (n: OutputNode) => samePath(props.selected, n.path)
+const howWords = (n: OutputNode) => (n.how.kind !== 'none' ? n.how.words : n.optional ? 'Left out' : 'Needs a value')
+const howDetail = (n: OutputNode) => (n.how.kind === 'value' ? n.how.detail : howWords(n))
+</script>
+
+<template>
+  <ul class="flex flex-col" :class="level === 1 ? 'divide-y divide-slate-100' : ''" :data-builds-level="level">
+    <li v-for="n in nodes" :key="n.name" :data-builds-node="n.path.join(' › ')" :data-state="n.state">
+      <div class="flex items-start">
+        <button
+          v-if="n.children.length"
+          type="button"
+          class="mt-2.5 grid size-5 shrink-0 place-items-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          :aria-expanded="isOpen(n)"
+          :aria-label="`${isOpen(n) ? 'Hide' : 'Show'} the properties built in ${n.name}`"
+          data-builds-fold
+          @click="emit('fold', pathKey(n.path))"
+        >
+          <DefinitionsIcon name="chevron" class="size-3 transition-transform" :class="{ 'rotate-90': isOpen(n) }" />
+        </button>
+        <span v-else class="w-5 shrink-0" aria-hidden="true" />
+        <button
+          type="button"
+          class="group flex min-w-0 flex-1 items-start gap-2.5 rounded-xl px-2 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-inset"
+          :class="isSelected(n) ? 'bg-accent-50 ring-1 ring-accent-200 ring-inset' : 'hover:bg-slate-50'"
+          :aria-pressed="isSelected(n)"
+          :aria-label="`${n.path.join(' › ')}, ${PLACE_MARK[n.state].words}: ${howDetail(n)}.${n.problems.length ? ` ${n.problems[0]}` : ''}`"
+          :data-builds-row="n.path.join(' › ')"
+          @click="emit('open', n.path)"
+        >
+          <span aria-hidden="true" class="mt-0.5 w-3 shrink-0 text-center text-xs font-semibold" :class="PLACE_MARK[n.state].tone">{{ PLACE_MARK[n.state].mark }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="max-w-full shrink-0 font-mono text-sm font-semibold [overflow-wrap:anywhere] text-slate-900"><NameText :name="n.name" /></span>
+              <span v-if="n.type === 'reference'" class="flex min-w-0 items-center gap-1 text-xs text-slate-500"><DefinitionsIcon name="reference" class="size-3 shrink-0 text-accent-500" />{{ label(n.definition!) }}</span>
+              <span v-else class="text-xs text-slate-400">{{ typeWords[n.type] }}</span>
+              <span v-if="n.optional" class="shrink-0 rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-medium text-slate-500">Optional</span>
+            </span>
+            <span class="mt-0.5 flex min-w-0 items-start gap-1.5 text-sm" :class="n.state === 'needed' ? 'text-amber-700' : n.how.kind === 'none' ? 'text-slate-500' : 'text-slate-700'">
+              <span v-if="n.how.kind === 'value'" aria-hidden="true" class="text-slate-400">←</span>
+              <DefinitionsIcon v-else-if="n.how.kind === 'build'" name="object" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
+              <DefinitionsIcon v-else-if="n.how.kind === 'copy'" name="reference" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
+              <span class="line-clamp-3 min-w-0 [overflow-wrap:anywhere]" :title="howDetail(n)">{{ howWords(n) }}</span>
+            </span>
+            <span v-if="n.problems.length" class="mt-1 block text-xs text-red-700">{{ n.problems[0] }}<template v-if="n.problems.length > 1"> (and {{ n.problems.length - 1 }} more)</template></span>
+          </span>
+          <DefinitionsIcon name="chevron" class="mt-1 size-3.5 shrink-0 text-slate-300 transition group-hover:text-slate-500" :class="{ 'text-accent-500': isSelected(n) }" />
+        </button>
+      </div>
+      <div v-if="n.children.length && isOpen(n)" class="mb-2 ml-[1.1rem] border-l-2 pl-2" :class="n.type === 'reference' ? 'border-dashed border-slate-200' : 'border-slate-100'">
+        <BuildsTree :nodes="n.children" :label="label" :selected="selected" :expanded="expanded" :open-all="openAll" :level="level + 1" @open="emit('open', $event)" @fold="emit('fold', $event)" />
+      </div>
+    </li>
+  </ul>
+</template>

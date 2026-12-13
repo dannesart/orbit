@@ -11,6 +11,7 @@ import type { DefinitionRef, Resolve } from '#shared/features/definitions'
 import { exampleReadiness } from '#shared/features/exampleData'
 import type { Appearance } from '../definitions/appearance'
 import { standingWords } from './exampleEditor'
+import type { MappingStanding } from '../mappings/standing'
 import { featurePath } from '../features/library'
 
 /** Example data's icon, or a Feature's glyph as its catalogue entry names it. */
@@ -53,6 +54,12 @@ export const iconOf = (step: WorkflowStep): StepIconName => (step.kind === 'exam
 /** A Feature step's version, as Orbit's catalogue specifies it (null for Example data, or one that doesn't resolve). */
 export const specOf = (step: WorkflowStep): FeatureVersion | null => (step.kind === 'feature' ? resolveFeature(step.feature)?.version ?? null : null)
 
+/** Whether a step is a Feature step configured by a Mapping that Orbit can make now (its implementation says so). */
+export const configuredByMapping = (step: WorkflowStep): boolean => {
+  const spec = specOf(step)
+  return !!spec && spec.contract.kind === 'configured' && spec.contract.by === 'mapping' && spec.implementation.configuration === 'available'
+}
+
 /** Where a Feature version's specification is, in the workspace's Feature Library: exactly that version. */
 export const featureSpecPath = (workspaceId: string, ref: FeatureRef) => featurePath(workspaceId, ref.id, ref.version)
 
@@ -73,6 +80,8 @@ export interface StepCardView {
   tone: 'quiet' | 'problem' | 'ready'
   /** The Definition version it works with, when it has one: named and shown as the Definition is. */
   contract: { label: string; appearance: Appearance | null } | null
+  /** A second, quieter line: a Mapping draft's changes, said apart from what's applied. */
+  detail?: string | null
 }
 
 /** How the Designer reads Definitions: the workspace's own catalogue (resolved exactly, named as published). */
@@ -80,6 +89,8 @@ export interface StepLook {
   resolve: Resolve
   label: (ref: DefinitionRef) => string
   appearance: (ref: DefinitionRef) => Appearance | null
+  /** How a step's Mapping stands (Transform steps whose configuration Orbit can make), from the server's summary. */
+  mapping?: (stepId: string) => MappingStanding | null
 }
 
 export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLook): StepCardView {
@@ -92,7 +103,15 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
     kind: step.kind === 'example' ? 'Start step' : `Feature v${step.feature.version}`,
     identity: step.kind === 'feature' ? featureKey(step.feature) : null,
   }
-  if (step.kind !== 'example') return { ...base, note: specOf(step)?.configuration === null ? 'Nothing to set up' : 'Not set up yet', tone: 'quiet', contract: null }
+  if (step.kind !== 'example') {
+    const spec = specOf(step)
+    const mapping = configuredByMapping(step) ? look?.mapping?.(step.id) : null
+    if (mapping) {
+      const builds = mapping.builds
+      return { ...base, note: mapping.note, tone: mapping.tone, detail: mapping.draft, contract: builds ? { label: look!.label(builds), appearance: look!.appearance(builds) } : null }
+    }
+    return { ...base, note: spec?.configuration === null ? 'Nothing to set up' : 'Not set up yet', tone: 'quiet', contract: null }
+  }
   if (!step.example) return { ...base, note: 'Choose a Definition', tone: 'quiet', contract: null }
   const definition = step.example.definition
   const standing = look ? standingWords(exampleReadiness(step.example, look.resolve)) : { label: 'Loading its Definition…', tone: 'quiet' as const }
