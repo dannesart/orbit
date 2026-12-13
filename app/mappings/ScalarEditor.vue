@@ -45,7 +45,7 @@ const fixed = () => set({ kind: 'literal', value: props.type === 'number' ? 0 : 
 
 const id = Symbol('scalar')
 let remove = () => {}
-onMounted(() => { if (ctx.editable.value) remove = addTarget(ctx.targets, { id, need: props.type, what: props.label, pick: (path) => set(inputPiece(path)) }) })
+onMounted(() => { if (ctx.editable.value) remove = addTarget(ctx.targets, { id, need: props.type, what: props.label, pick: (path) => set(inputPiece(path)), guaranteed }) })
 onBeforeUnmount(() => remove())
 </script>
 

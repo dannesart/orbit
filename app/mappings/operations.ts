@@ -17,14 +17,24 @@ export interface OperationWords {
   readonly description: string
   /** How a summary says it, after the value it applies to: "first character". */
   readonly summary: string
+  /** Its icon (ModifierIcon), when it has one of its own. */
+  readonly icon?: 'trim' | 'first' | 'upper' | 'lower'
+  /**
+   * A small, fixed illustration of what it does: written here, never worked out. Not a preview and not
+   * an evaluation (Mission 8 runs nothing): the same words every time, for every value.
+   */
+  readonly example?: { readonly before: string; readonly after: string }
 }
 
-/** Words for Transform v1's operations, in the order the editor offers them. Descriptions are its specification's. */
+/**
+ * Words for Transform v1's operations, in the order the editor offers them. In the editor they're
+ * "modifiers", so they're never confused with a Workflow's steps; what they are doesn't change.
+ */
 const WORDS: Readonly<Record<string, OperationWords>> = Object.freeze({
-  trim: { name: 'Remove surrounding spaces', description: 'Removes whitespace from both ends.', summary: 'spaces removed' },
-  firstCharacter: { name: 'First character', description: 'Keeps only the first character, or empty text for empty text.', summary: 'first character' },
-  uppercase: { name: 'Uppercase', description: 'Makes every letter upper case.', summary: 'uppercase' },
-  lowercase: { name: 'Lowercase', description: 'Makes every letter lower case.', summary: 'lowercase' },
+  trim: { name: 'Remove surrounding spaces', description: 'Removes spaces at the start and the end.', summary: 'spaces removed', icon: 'trim', example: { before: '  Daniel  ', after: 'Daniel' } },
+  firstCharacter: { name: 'First character', description: 'Keeps only the first character.', summary: 'first character', icon: 'first', example: { before: 'Daniel', after: 'D' } },
+  uppercase: { name: 'Uppercase', description: 'Makes every letter a capital.', summary: 'uppercase', icon: 'upper', example: { before: 'Daniel', after: 'DANIEL' } },
+  lowercase: { name: 'Lowercase', description: 'Makes every letter small.', summary: 'lowercase', icon: 'lower', example: { before: 'Daniel', after: 'daniel' } },
 })
 const ORDER = Object.keys(WORDS)
 

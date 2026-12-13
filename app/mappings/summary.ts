@@ -94,6 +94,6 @@ export function compactSource(source: Expression | Argument, operations: Operati
   const detail = describeSource(source, operations)
   const c = compositionOf(source, operations)
   if (c.other || (c.steps < 3 && c.values + c.texts < 4)) return { words: detail, detail }
-  const words = [counted(c.values, 'value', 'values'), ...(c.texts ? [counted(c.texts, 'fixed text', 'fixed texts')] : []), ...(c.steps ? [counted(c.steps, 'step', 'steps')] : [])].join(' · ')
+  const words = [counted(c.values, 'value', 'values'), ...(c.texts ? [counted(c.texts, 'fixed text', 'fixed texts')] : []), ...(c.steps ? [counted(c.steps, 'modifier', 'modifiers')] : [])].join(' · ')
   return { words, detail }
 }

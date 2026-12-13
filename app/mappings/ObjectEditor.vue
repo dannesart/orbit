@@ -155,8 +155,8 @@ const ways = computed((): { way: 'out' | 'build' | 'copy'; words: string }[] => 
       </ul>
 
       <!-- Its properties, as its contract has them: a row each; selecting one opens it here -->
-      <div v-if="built && fields" class="mt-5">
-        <p class="mb-2 text-xs font-medium text-slate-500">Its properties</p>
+      <div v-if="built && fields && (rows.length || extras.length)" class="mt-5">
+        <p class="mb-2 text-xs font-medium text-slate-500">{{ rows.length ? 'Its properties' : 'Also made here' }}</p>
         <ul class="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-2xl ring-1 ring-slate-200/80" data-object-rows>
           <li v-for="r in rows" :key="r.name">
             <button
@@ -184,8 +184,9 @@ const ways = computed((): { way: 'out' | 'build' | 'copy'; words: string }[] => 
             <button v-if="ctx.editable.value" type="button" class="link shrink-0 text-xs" @click="removeExtra(x.name)">Remove</button>
           </li>
         </ul>
-        <p v-if="!built.properties.length && fields.every((f) => f.optional === true)" class="mt-2 text-xs text-slate-500">Nothing in it yet: it’s made empty, which its contract allows.</p>
       </div>
+      <p v-if="built && fields && !built.properties.length && fields.every((f) => f.optional === true)" class="mt-2 text-xs text-slate-500">Nothing in it yet: it’s made empty, which its contract allows.</p>
+      <p v-else-if="built && fields?.length && !rows.length" class="mt-2 text-xs text-slate-500" data-object-inside>Its properties are listed beneath it.</p>
       <p v-else-if="built && !fields && reference" class="mt-2 text-sm text-amber-800">{{ ctx.label(reference) }} can’t be found here.</p>
     </template>
   </div>

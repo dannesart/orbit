@@ -1,14 +1,14 @@
 <!--
   How a text property is made: chosen value first (a value of the input, fixed text, or values combined
   in order), then steps. Nothing made yet: the choices are shown at once. While this is open, choosing a
-  value in the input browser uses it here: as the value (its steps kept), or as the next part of a
+  value in the panel beside the output uses it here: as the value (its steps kept), or as the next part of a
   combination. Adapted from the approved experiment's ValueSlot (d166c65).
 -->
 <script setup lang="ts">
 import type { PropertyPath } from '#shared/features/definitions'
 import type { Expression } from '#shared/features/mappings'
 import AdvancedSource from './AdvancedSource.vue'
-import { STUDIO, addTarget } from './context'
+import { GUARANTEED, STUDIO, addTarget } from './context'
 import PieceEditor from './PieceEditor.vue'
 import { type Located, type Piece, combineWith, fromPiece, inputPiece, replaceValue, toPiece } from './pieces'
 import ValuePicker from './ValuePicker.vue'
@@ -16,6 +16,7 @@ import ValuePicker from './ValuePicker.vue'
 const props = defineProps<{ source: Expression | null; label: string; issues: readonly (Located & { words: string })[] }>()
 const emit = defineEmits<{ set: [next: Expression | null, typing?: boolean] }>()
 const ctx = inject(STUDIO)!
+const guaranteed = inject(GUARANTEED, ref<readonly PropertyPath[]>([]))
 const piece = computed(() => (props.source ? toPiece(props.source, ctx.operations) : null))
 const set = (next: Piece, typing = false) => emit('set', fromPiece(next), typing)
 const single = computed(() => piece.value?.kind === 'input' || piece.value?.kind === 'text')
@@ -26,7 +27,7 @@ function addPart(next: Piece) {
   if (piece.value) set(combineWith(piece.value, next))
 }
 
-// Choosing in the input browser while nothing else is choosing: the value (its steps kept), or the next part.
+// Choosing in the panel beside the output while nothing else is choosing: the value (its steps kept), or the next part.
 const id = Symbol('text')
 let remove = () => {}
 function register() {
@@ -35,6 +36,7 @@ function register() {
     id,
     need: 'string',
     what: props.label,
+    guaranteed,
     pick: (path: PropertyPath) => {
       const p = piece.value
       if (p?.kind === 'combine') set({ ...p, parts: [...p.parts, inputPiece(path)] })

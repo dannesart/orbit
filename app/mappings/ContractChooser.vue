@@ -18,6 +18,8 @@ const props = defineProps<{
   editable: boolean
   /** Said in a word inline, rather than as a tile (what it reads, beside what it builds). */
   compact?: boolean
+  /** As the heading of what it builds: its tile, name and version, large. */
+  large?: boolean
   /** What arrives at the step: marked in the list (reads). */
   arriving?: DefinitionRef | null
   /** What choosing `ref` would set aside and bring back (switching.ts), before anything moves. */
@@ -72,6 +74,28 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
     >
       <span class="truncate">{{ current ? words : 'Choose what it reads' }}</span>
       <DefinitionsIcon v-if="editable" name="down" class="size-3 shrink-0 text-slate-400" />
+    </button>
+    <!-- What's being built, as the heading of what it builds -->
+    <button
+      v-else-if="large && current"
+      ref="trigger"
+      type="button"
+      class="group flex max-w-full min-w-0 items-center gap-3 rounded-2xl py-1 pr-2 pl-1 text-left transition hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-default disabled:hover:bg-transparent"
+      :disabled="!editable"
+      :aria-expanded="open"
+      :aria-label="`${title}: ${words}${editable ? '. Change' : ''}`"
+      :data-contract-trigger="role"
+      @click="open ? close() : (open = true)"
+    >
+      <DefinitionTile :appearance="catalogue.find(current.id)?.appearance ?? null" size="md" />
+      <span class="min-w-0">
+        <span class="block text-xs font-medium text-slate-500">Building</span>
+        <span class="flex min-w-0 items-baseline gap-2">
+          <span class="truncate text-xl font-semibold tracking-tight text-slate-900">{{ catalogue.resolve(current)?.name ?? words }}</span>
+          <span class="shrink-0 text-sm text-slate-500">v{{ current.version }}</span>
+        </span>
+      </span>
+      <DefinitionsIcon v-if="editable" name="down" class="size-4 shrink-0 text-slate-400 transition group-hover:text-slate-600" />
     </button>
     <button
       v-else

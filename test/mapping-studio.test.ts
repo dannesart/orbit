@@ -9,7 +9,7 @@ import { type MappingDraft, assessMappingDraft, existingMappings } from '../shar
 import { type Expression, type MappingProperty, objectPaths, readablePaths, sourceType } from '../shared/features/mappings'
 import type { TransformConfigurationView } from '../server/utils/mappings'
 import { createMappingEditor } from '../app/mappings/mappingEditor'
-import { canCombine, stepsFor } from '../app/mappings/operations'
+import { canCombine, operationWords, stepsFor } from '../app/mappings/operations'
 import { type Piece, fromPiece, ownIssues, partPaths, stepIssues, toPiece } from '../app/mappings/pieces'
 import { scopeAt, setPlace } from '../app/mappings/scope'
 import { mappingStanding } from '../app/mappings/standing'
@@ -101,6 +101,19 @@ describe('pieces: a way of looking at a source, exactly reversible', () => {
     expect(stepsFor(operations, 'number')).toEqual([])
     expect(stepsFor(operations, 'invalid')).toEqual([])
     expect(canCombine(operations)).toBe(true)
+  })
+
+  it('offers each modifier with an icon, a few words and a small fixed example that says truly what it does', () => {
+    // The examples are written in advance (never worked out in the Studio); this keeps them honest.
+    const does: Record<string, (s: string) => string> = { trim: (s) => s.trim(), firstCharacter: (s) => [...s.normalize('NFC')][0] ?? '', uppercase: (s) => s.toUpperCase(), lowercase: (s) => s.toLowerCase() }
+    for (const fn of stepsFor(operations, 'string')) {
+      const words = operationWords(fn)
+      expect(words.icon, fn).toBeTruthy()
+      expect(words.description, fn).toMatch(/\.$/)
+      expect(does[fn]!(words.example!.before), fn).toBe(words.example!.after)
+    }
+    expect(operationWords('somethingNew')).toEqual({ name: 'somethingNew', description: 'The somethingNew operation.', summary: 'somethingNew' })
+    expect(describeSource(call('lowercase', call('trim', prop('firstName'))), operations)).toBe('firstName (spaces removed, lowercase)')
   })
 
   it('places each problem on the part or step it’s about', () => {

@@ -5,15 +5,16 @@
              applied, said apart from how the draft stands, always; Undo and Redo; the applied
              versions; the draft's state in a word, with what's left on demand; Save draft and Apply.
     Start    while nothing says what it builds: one question, "What are you building?" (BuildQuestion).
-    Builds   once it does, what it's building comes first: the output and its properties (BuildsTree),
-             with what it reads beside it in a word, and anything set aside or extra.
-    Editor   how the selected property is made (PlaceInspector), with the input's values that fit
-             offered right there; or the applied versions (VersionsPanel). All of what it reads is a
-             press away (InputBrowser), beside it on wide screens and over it on narrow ones.
+    Builds   once it does, what it's building is the main surface: the output and its properties
+             (BuildsTree), each opening in place to how it's made (PlaceInspector, the existing
+             editors), and anything set aside or extra.
+    Source   beside it, supporting it: what it reads (SourcePanel), following what's being edited:
+             the values that fit first, then all of the input, searchable. Or the applied versions
+             (VersionsPanel). On narrow screens it opens over the output when asked for.
 
-  Guidance never leads: the first property still to do is selected to start with, and "Next to do" is
-  offered, but any property can be chosen at any time, and nothing moves after a value is chosen (steps
-  may come next). Every state is the shared assessment's (mappingEditor.ts); every change is one Undo
+  Guidance never leads: the first property still to do is opened to start with, and "Next to do" is
+  offered, but any property can be opened at any time, and nothing moves after a value is chosen
+  (modifiers may come next). Every state is the shared assessment's (mappingEditor.ts); every change is one Undo
   step; nothing is saved until Save draft or Apply, and unsaved work is protected like any other
   (leaving, reloading, closing the tab, signing out, and closing the Studio all ask first).
 -->
@@ -32,10 +33,9 @@ import BuildQuestion from './BuildQuestion.vue'
 import BuildsTree from './BuildsTree.vue'
 import { type PickTarget, STUDIO, type StudioContext } from './context'
 import ContractChooser from './ContractChooser.vue'
-import InputBrowser from './InputBrowser.vue'
 import { createMappingEditor } from './mappingEditor'
-import { PLACE_MARK } from './marks'
 import PlaceInspector from './PlaceInspector.vue'
+import SourcePanel from './SourcePanel.vue'
 import { setPlace } from './scope'
 import { countsOf, draftWords } from './standing'
 import { describeSource } from './summary'
@@ -83,6 +83,7 @@ const pathWords = (p: PropertyPath) => p.join(' › ')
 const change = (next: MappingDraft, coalesce?: string) => editor.edit(next, coalesce)
 const targets = shallowRef<readonly PickTarget[]>([])
 const selected = ref<PropertyPath | null>(null)
+/** On narrow screens, what it reads is shown over the output when asked for (beside it, it's always there). */
 const browsing = ref(false)
 const context: StudioContext = {
   operations, resolve, label, input, output,
@@ -123,7 +124,6 @@ function fold(key: string) {
 
 // --- The selected property ---
 const node = computed(() => (selected.value ? findNode(outputs.value, selected.value) : null))
-const inspectorOpen = computed(() => !!node.value && !!output.value)
 const next = computed(() => nextToDo(outputs.value, selected.value))
 function select(path: PropertyPath) {
   versionsOpen.value = false
@@ -131,18 +131,17 @@ function select(path: PropertyPath) {
   const missing = ancestorsOf(path).filter((k) => !expanded.value.has(k))
   if (missing.length) expanded.value = new Set([...expanded.value, ...missing])
   nextTick(() => {
-    document.querySelector<HTMLElement>('[data-place-body]')?.scrollTo({ top: 0 })
-    document.querySelector<HTMLElement>(`[data-builds-row="${CSS.escape(path.join(' › '))}"]`)?.scrollIntoView({ block: 'nearest' })
+    document.querySelector<HTMLElement>(`[data-builds-row="${CSS.escape(path.join(' › '))}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   })
 }
+/** Pressing a property opens it in place; pressing it again closes it. */
 function open(path: PropertyPath) {
-  if (samePath(selected.value, path) && !wide()) return closeInspector()
+  if (samePath(selected.value, path)) return closeInspector()
   select(path)
 }
 function closeInspector() {
   const at = selected.value
   selected.value = null
-  browsing.value = false
   if (at) nextTick(() => document.querySelector<HTMLElement>(`[data-builds-row="${CSS.escape(at.join(' › '))}"]`)?.focus())
 }
 // A place that's no longer part of the output gives way to the nearest object around it that is.
@@ -153,16 +152,14 @@ watch(outputs, (nodes) => {
   while (up.length && !findNode(nodes, up)) up = up.slice(0, -1)
   selected.value = up.length ? up : null
 })
-/** What the selected property uses in the input: highlighted when all of it is browsed. */
+/** What the selected property uses in the input: highlighted beside it. */
 const reading = computed(() => readsOf(node.value?.source))
 const highlight = computed(() => new Set(reading.value.map(pathKey)))
 const reveal = computed(() => revealFor(reading.value))
-const wide = () => window.matchMedia('(min-width: 64rem)').matches
-// Opening with something to do: the first property still to do, ready to be made (never on a phone,
-// where the editor would cover what it builds).
+// Opening with something to do: the first property still to do, open and ready to be made.
 function startWithFirstToDo() {
   const first = nextToDo(outputs.value, null)
-  if (first && !selected.value && mayEdit.value && wide()) select(first.path)
+  if (first && !selected.value && mayEdit.value) select(first.path)
 }
 onMounted(startWithFirstToDo)
 // The same once what it builds is chosen (from "What are you building?").
@@ -212,6 +209,10 @@ function useVersion(m: MappingView, v: MappingVersionView) {
   lastUsedTimer = setTimeout(() => (lastUsed.value = null), 8000)
 }
 let lastUsedTimer: ReturnType<typeof setTimeout> | undefined
+// The applied versions are shown where what it reads is: opening them on a narrow screen shows that panel.
+watch(versionsOpen, (open) => { browsing.value = open })
+// On a narrow screen, a value used from what it reads (or any change) closes it, so what changed is in view.
+watch(() => draft.value, () => { browsing.value = false })
 
 // --- How it stands: said once, in the header ---
 const appliedMapping = computed(() => saved.value.applied)
@@ -294,7 +295,6 @@ onBeforeUnmount(() => {
 })
 
 const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 'bg-red-50 text-red-800 ring-red-200', ready: 'bg-emerald-50 text-emerald-800 ring-emerald-200' } as const
-const sheet = 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:max-h-[85dvh] max-lg:rounded-b-none max-lg:shadow-overlay'
 </script>
 
 <template>
@@ -401,39 +401,35 @@ const sheet = 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:
 
   <div
     v-else
-    class="grid min-h-0 flex-1 lg:grid-cols-[minmax(19rem,25rem)_minmax(0,1fr)]"
-    :class="{ 'xl:grid-cols-[minmax(19rem,25rem)_minmax(0,1fr)_minmax(18rem,24rem)]': browsing }"
+    class="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)]"
     data-studio-body
   >
-    <!-- What it builds: the output, first -->
-    <section class="flex min-h-0 min-w-0 flex-col border-slate-200/80 bg-white lg:border-r" aria-labelledby="studio-builds" data-studio-builds>
-      <div class="flex flex-col gap-2 border-b border-slate-100 px-4 pt-4 pb-3">
-        <h2 id="studio-builds" class="sr-only">What it builds</h2>
-        <ContractChooser role="builds" :current="draft.output" :catalogue="catalogue" :editable="mayEdit" :preview="(r) => previewSwitch({ input: draft.input, output: r })" @choose="chooseOutput" />
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500" data-studio-reads>
-          <span>from</span>
-          <ContractChooser role="reads" compact :current="draft.input" :catalogue="catalogue" :editable="mayEdit" :arriving="incoming" :preview="(r) => previewSwitch({ input: r, output: draft.output })" @choose="chooseInput" />
-          <button v-if="input" type="button" class="link text-xs" :aria-pressed="browsing" data-studio-browse @click="browsing = !browsing">{{ browsing ? 'Hide what it reads' : 'Browse' }}</button>
+    <!-- What it builds: the main surface -->
+    <section class="min-h-0 min-w-0 overflow-y-auto" aria-labelledby="studio-builds" data-studio-builds>
+      <div class="mx-auto w-full max-w-4xl px-3 pt-5 pb-16 sm:px-6 lg:pt-8">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+          <h2 id="studio-builds" class="sr-only">What it builds</h2>
+          <ContractChooser role="builds" large :current="draft.output" :catalogue="catalogue" :editable="mayEdit" :preview="(r) => previewSwitch({ input: draft.input, output: r })" @choose="chooseOutput" />
+          <span class="flex-1" aria-hidden="true" />
+          <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 sm:hidden" :class="toneChip[state.tone]" data-studio-state-phone>{{ state.words }}</span>
+          <button type="button" class="btn-secondary btn-compact lg:hidden" data-studio-browse @click="browsing = true">
+            {{ draft.input ? `From ${label(draft.input)}` : 'What it reads' }}
+          </button>
         </div>
-        <p v-if="arriving && mayEdit" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600" data-studio-arriving>
-          <span>{{ label(arriving) }} arrives here<template v-if="from"> from {{ from }}</template></span>
-          <template v-if="confirmingArriving">
-            <span class="text-amber-800">Reading it sets aside {{ arrivingMoves!.setAside.join(', ') }}.</span>
-            <button type="button" class="link text-xs" data-arriving-confirm @click="useArriving">Read it anyway</button>
-            <button type="button" class="link text-xs text-slate-500" @click="confirmingArriving = false">Keep {{ draft.input ? label(draft.input) : 'as it is' }}</button>
-          </template>
-          <button v-else type="button" class="link text-xs" data-arriving-use @click="useArriving">Read it instead</button>
-        </p>
-        <p class="sm:hidden"><span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1" :class="toneChip[state.tone]" data-studio-state-phone>{{ state.words }}</span></p>
-      </div>
-      <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        <input v-if="outputs.length > 12" v-model="buildsQuery" type="search" class="field-sm mx-1 mb-2 w-[calc(100%-0.5rem)]" placeholder="Find a property" aria-label="Find a property in what it builds" autocomplete="off" spellcheck="false">
-        <BuildsTree :nodes="shownOutputs" :label="label" :selected="selected" :expanded="expanded" :open-all="!!buildsQuery" @open="open" @fold="fold" />
+
+        <input v-if="outputs.length > 12" v-model="buildsQuery" type="search" class="field-sm mt-4" placeholder="Find a property" aria-label="Find a property in what it builds" autocomplete="off" spellcheck="false">
+        <div class="mt-4">
+          <BuildsTree :nodes="shownOutputs" :label="label" :selected="selected" :expanded="expanded" :open-all="!!buildsQuery" @open="open" @fold="fold">
+            <template #editor="{ node: n }">
+              <PlaceInspector v-if="output" :path="n.path" :node="n" :properties="draft.properties" :output="output" :next="next" @close="closeInspector" />
+            </template>
+          </BuildsTree>
+        </div>
         <p v-if="buildsQuery && !shownOutputs.length" class="px-2 text-sm text-slate-500">Nothing in the output by that name.</p>
-        <p v-if="!output" class="px-2 py-1 text-sm text-red-700">t’t be found here.</p>
+        <p v-if="!output" class="px-2 py-1 text-sm text-red-700">{{ label(draft.output!) }} can’t be found here.</p>
 
         <!-- Made, but not part of what it builds -->
-        <div v-if="extras.length" class="mx-1 mt-3 rounded-2xl bg-amber-50/70 p-3 text-sm" data-studio-extras>
+        <div v-if="extras.length" class="mt-6 rounded-2xl bg-amber-50/70 p-4 text-sm" data-studio-extras>
           <p class="font-medium text-slate-900">Not part of {{ label(draft.output!) }}</p>
           <ul class="mt-1.5 flex flex-col gap-1.5">
             <li v-for="x in extras" :key="x.name" class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -444,7 +440,7 @@ const sheet = 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:
         </div>
 
         <!-- Set aside: kept exactly, never assessed or applied -->
-        <div v-if="draft.aside.length" class="mx-1 mt-3 rounded-2xl bg-slate-50 p-3" data-studio-aside>
+        <div v-if="draft.aside.length" class="mt-6 rounded-2xl bg-white/70 p-4 ring-1 ring-slate-200/70" data-studio-aside>
           <button type="button" class="flex w-full items-center gap-2 text-left text-sm font-medium text-slate-900" :aria-expanded="asideOpen" @click="asideOpen = !asideOpen">
             <DefinitionsIcon name="chevron" class="size-3 text-slate-400 transition-transform" :class="{ 'rotate-90': asideOpen }" />
             Set aside ({{ draft.aside.length }})
@@ -466,33 +462,30 @@ const sheet = 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:
       </div>
     </section>
 
-    <!-- How the selected property is made, or the applied versions: a sheet on narrow screens -->
-    <div class="min-h-0 min-w-0 lg:flex lg:flex-col lg:p-4 xl:p-6">
-      <section
-        v-if="versionsOpen || inspectorOpen"
-        :class="['mx-auto flex min-h-0 w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white ring-1 ring-slate-200/80', sheet]"
-        data-studio-side
-      >
-        <VersionsPanel v-if="versionsOpen" :mappings="saved.mappings" :applied="saved.applied" @use="useVersion" @close="versionsOpen = false" />
-        <PlaceInspector v-else-if="node && output && selected" :path="selected" :node="node" :properties="draft.properties" :output="output" :next="next" @close="closeInspector" />
-      </section>
-      <section v-else class="mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center max-lg:hidden" data-studio-side="empty">
-        <p class="text-sm font-medium text-slate-900">{{ next ? 'Choose a property to make it' : 'Everything it needs is made' }}</p>
-        <p class="mt-1 text-sm text-slate-500">{{ next ? 'Its editor opens here: where its value comes from, or how it’s built.' : 'Choose any property to see or change how it’s made.' }}</p>
-        <button v-if="next && mayEdit" type="button" class="btn-secondary btn-compact mt-4" data-studio-start @click="select(next.path)">Start with <span class="font-mono">{{ next.path.join(' › ') }}</span></button>
-        <ul class="mt-6 grid gap-1 text-left text-xs text-slate-500">
-          <li v-for="(m, k) in PLACE_MARK" :key="k" class="flex items-center gap-2"><span class="w-3 text-center font-semibold" :class="m.tone" aria-hidden="true">{{ m.mark }}</span>{{ m.words }}</li>
-        </ul>
-      </section>
-    </div>
-
-    <!-- All of what it reads, on demand: beside the editor on wide screens, over it on narrower ones -->
+    <!-- What it builds from, supporting it: beside it on wide screens, over it on narrow ones when asked for -->
     <aside
-      v-if="browsing"
-      class="flex min-h-0 min-w-0 flex-col bg-white max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-[60] max-xl:w-[min(24rem,100vw)] max-xl:shadow-overlay xl:border-l xl:border-slate-200/80"
-      data-studio-input
+      class="flex min-h-0 min-w-0 flex-col border-slate-200/80 bg-white lg:border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-[60] max-lg:w-[min(26rem,100vw)] max-lg:shadow-overlay"
+      :class="{ 'max-lg:hidden': !browsing }"
+      data-studio-source
     >
-      <InputBrowser :input="draft.input" :found="!!input" :nodes="inputs" :label="label" :highlight="highlight" :reveal="reveal" :target="target" @close="browsing = false" />
+      <VersionsPanel v-if="versionsOpen" :mappings="saved.mappings" :applied="saved.applied" @use="useVersion" @close="versionsOpen = false" />
+      <SourcePanel v-else :nodes="inputs" :label="label" :highlight="highlight" :reveal="reveal" :target="target" :selected="selected ? selected.join(' › ') : null" closable @close="browsing = false">
+        <template #header>
+          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1" data-studio-reads>
+            <ContractChooser role="reads" compact :current="draft.input" :catalogue="catalogue" :editable="mayEdit" :arriving="incoming" :preview="(r) => previewSwitch({ input: r, output: draft.output })" @choose="chooseInput" />
+            <span v-if="!arriving && from && draft.input" class="text-xs text-slate-500">arrives from {{ from }}</span>
+          </div>
+          <p v-if="arriving && mayEdit" class="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600" data-studio-arriving>
+            <span>{{ label(arriving) }} arrives here<template v-if="from"> from {{ from }}</template></span>
+            <template v-if="confirmingArriving">
+              <span class="text-amber-800">Reading it sets aside {{ arrivingMoves!.setAside.join(', ') }}.</span>
+              <button type="button" class="link text-xs" data-arriving-confirm @click="useArriving">Read it anyway</button>
+              <button type="button" class="link text-xs text-slate-500" @click="confirmingArriving = false">Keep {{ draft.input ? label(draft.input) : 'as it is' }}</button>
+            </template>
+            <button v-else type="button" class="link text-xs" data-arriving-use @click="useArriving">Read it instead</button>
+          </p>
+        </template>
+      </SourcePanel>
     </aside>
   </div>
 

@@ -2,8 +2,8 @@
   Choosing a value, value first: the input's values that fit here (at any depth, each by its path,
   with what may make it missing), fixed text, or (for text) values combined in order. Adapted from the
   approved experiment's ValuePicker (d166c65), without example values: Mission 8 shows structure,
-  never data. An inline list rather than a floating menu, so it works the same with a mouse, a
-  keyboard, a screen reader and a thumb.
+  never data. On wide screens the values that fit are offered in the panel beside the output (it
+  follows this picker); on narrow ones they're listed here, inline, for a thumb.
 
   Only what can be used is offered; when nothing in the input fits, it says so in terms of what the
   step's Feature version does, and offers what does work. All of the input is always a press away
@@ -36,7 +36,7 @@ const root = useTemplateRef<HTMLElement>('root')
 onMounted(() => { if (!props.flat) root.value?.querySelector<HTMLElement>('input, button:not([disabled])')?.focus({ preventScroll: true }) })
 const id = Symbol('picker')
 let remove = () => {}
-onMounted(() => { remove = addTarget(ctx.targets, { id, need: props.need, what: props.what, pick: (path) => emit('pick', inputPiece(path)) }) })
+onMounted(() => { remove = addTarget(ctx.targets, { id, need: props.need, what: props.what, pick: (path) => emit('pick', inputPiece(path)), guaranteed }) })
 onBeforeUnmount(() => remove())
 
 const option = 'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left text-sm ring-1 ring-slate-200 transition hover:bg-accent-50 hover:ring-accent-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
@@ -49,10 +49,15 @@ const text = computed(() => !props.need || props.need === 'string')
   <div ref="root" :class="flat ? '' : 'rounded-2xl bg-white p-3 ring-1 ring-accent-200 shadow-sm'" role="group" :aria-label="heading ?? `Choose a value for ${what}`" data-value-picker @keydown.escape.stop="cancellable && emit('cancel')">
     <p class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium text-slate-500">
       <span>{{ heading ?? 'From the input' }}</span>
-      <button v-if="ctx.input.value" type="button" class="link text-xs font-normal" data-picker-browse @click="ctx.browse()">Browse all of {{ inputName }}</button>
+      <button v-if="ctx.input.value" type="button" class="link text-xs font-normal lg:hidden" data-picker-browse @click="ctx.browse()">All of {{ inputName }}</button>
     </p>
-    <input v-if="values.length > 8" v-model="query" type="search" class="field-sm mt-2" placeholder="Find a value" :aria-label="`Find a value for ${what}`" autocomplete="off" spellcheck="false" data-picker-search>
-    <ul v-if="values.length" class="mt-2 flex flex-col gap-1.5 overflow-y-auto p-0.5" :class="flat ? 'max-h-[50dvh]' : 'max-h-72'" data-picker-values>
+    <!-- Wide screens: the values that fit are in the panel beside the output, for exactly this -->
+    <p v-if="values.length" class="mt-1.5 hidden items-center gap-1.5 text-sm text-slate-700 lg:flex" data-picker-panel-hint>
+      {{ values.length === 1 ? `One value of ${inputName} fits: it’s on the right` : `${values.length} values of ${inputName} fit: choose one on the right` }}
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4 shrink-0 text-accent-500" aria-hidden="true"><path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5" /></svg>
+    </p>
+    <input v-if="values.length > 8" v-model="query" type="search" class="field-sm mt-2 lg:hidden" placeholder="Find a value" :aria-label="`Find a value for ${what}`" autocomplete="off" spellcheck="false" data-picker-search>
+    <ul v-if="values.length" class="mt-2 flex flex-col gap-1.5 overflow-y-auto p-0.5 lg:hidden" :class="flat ? 'max-h-[50dvh]' : 'max-h-72'" data-picker-values>
       <li v-for="v in shown" :key="key(v.path)">
         <button
           type="button"

@@ -1,7 +1,7 @@
 // What Mapping Studio's editors share while one Mapping is open: its contracts, the step's Transform
 // version's operations, the shared assessment's problems, and the one way to change a place. Also
-// what a value is being chosen for right now (a pick target), so a value can be chosen straight from
-// the input browser as well as from the values offered in the property editor.
+// what a value is being chosen for right now (a pick target), so the supporting panel beside the
+// output (SourcePanel) can offer the input's values for exactly that.
 import type { ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue'
 import type { DefinitionRef, DefinitionVersion, FieldType, PropertyPath, Resolve } from '#shared/features/definitions'
 import type { MappingProblem } from '#shared/features/mappingDrafts'
@@ -15,6 +15,8 @@ export interface PickTarget {
   /** What it's for, in words: "displayName", "displayName, part 2". */
   readonly what: string
   readonly pick: (path: PropertyPath) => void
+  /** The source objects known to be present there (what may be missing is said from them). */
+  readonly guaranteed?: Readonly<Ref<readonly PropertyPath[]>>
 }
 
 export interface StudioContext {
@@ -32,7 +34,7 @@ export interface StudioContext {
   readonly select: (path: PropertyPath) => void
   /** The step's Feature version in words ("Transform v1"): what can and can't be done is its. */
   readonly feature: string
-  /** Opens all of what it reads (the input browser) beside the property editor. */
+  /** Brings the supporting panel (what it reads) into view: beside the output, or over it on narrow screens. */
   readonly browse: () => void
   /** What a value is being chosen for now: the last one registered wins. */
   readonly targets: ShallowRef<readonly PickTarget[]>
