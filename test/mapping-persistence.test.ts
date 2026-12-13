@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
-import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
+import { createDefinition, createDefinitionVersion, listCatalogue } from '../server/utils/definitions'
 import { applyMapping, getTransformConfiguration, getWorkflowMappingSummaries, saveMappingDraft } from '../server/utils/mappings'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -160,6 +160,26 @@ describe('Saving a draft', () => {
     expect(await w.save(w.maker, 1, { properties: [] })).toMatchObject({ ok: true })
     expect(await w.apply(w.other, 2)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await w.save(w.maker, null, {}, w.consoleStep)).toEqual({ ok: false, reason: 'not_configurable' })
+  })
+
+  it('lets the maker, a member, configure and apply the Mapping, but never create a Definition for it: that stays the owner’s and stewards’', async () => {
+    const w = await world()
+    // What Mapping Studio is told: may edit the Mapping, may not create Definitions ("Create a Definition" isn't offered).
+    expect(await w.read(w.maker)).toMatchObject({ ok: true, configuration: { mayEdit: true } })
+    expect(await listCatalogue(w.db, w.maker.id, w.ws)).toMatchObject({ mayCreate: false })
+    expect(await listCatalogue(w.db, w.owner.id, w.ws)).toMatchObject({ mayCreate: true })
+    expect(await listCatalogue(w.db, w.steward.id, w.ws)).toMatchObject({ mayCreate: true })
+    // And what the server does, whatever a client offers.
+    const fields = [{ name: 'name', type: 'string' }]
+    expect(await createDefinition(w.db, w.maker.id, w.ws, 'Employee', fields)).toEqual({ ok: false, reason: 'forbidden' })
+    expect((await listCatalogue(w.db, w.maker.id, w.ws))!.definitions.map((d) => d.name)).toEqual(['Badge', 'Person'])
+    // Configuring and applying are theirs all the same.
+    expect(await w.save(w.maker, null)).toMatchObject({ ok: true, configuration: { draft: { revision: 1 } } })
+    expect(await w.apply(w.maker, 1)).toMatchObject({ ok: true, configuration: { applied: { version: 1 } } })
+    // A Definition a steward creates is theirs to build at once.
+    const made = await createDefinition(w.db, w.steward.id, w.ws, 'Employee', fields)
+    if (!made.ok) throw new Error(JSON.stringify(made))
+    expect(await w.save(w.maker, 1, { output: { id: made.definition.id, version: 1 }, properties: [P('name', prop('firstName'))] })).toMatchObject({ ok: true, configuration: { draft: { revision: 2 }, assessment: { state: 'applicable' } } })
   })
 })
 

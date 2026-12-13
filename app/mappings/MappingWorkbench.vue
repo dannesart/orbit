@@ -444,8 +444,10 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
   >
     <!-- What it builds: the main surface -->
     <section class="min-h-0 min-w-0 overflow-y-auto" aria-labelledby="studio-builds" data-studio-builds>
-      <div class="mx-auto w-full max-w-4xl px-3 pt-5 pb-16 sm:px-6 lg:pt-8">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+      <div class="mx-auto w-full max-w-4xl px-3 pt-4 pb-16 sm:px-6 lg:pt-8">
+        <!-- What it builds, as one surface: its heading, then its properties -->
+        <div class="card" data-studio-output>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-3 py-3 sm:px-5 sm:py-4">
           <h2 id="studio-builds" class="sr-only">What it builds</h2>
           <ContractChooser role="builds" large :current="draft.output" :catalogue="catalogue" :editable="mayEdit" :preview="(r) => previewSwitch({ input: draft.input, output: r })" @choose="chooseOutput" />
           <span class="flex-1" aria-hidden="true" />
@@ -455,8 +457,9 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
           </button>
         </div>
 
-        <input v-if="outputs.length > 12" v-model="buildsQuery" type="search" class="field-sm mt-4" placeholder="Find a property" aria-label="Find a property in what it builds" autocomplete="off" spellcheck="false">
-        <div class="mt-4">
+        <div class="px-2 py-1.5 sm:px-3">
+        <input v-if="outputs.length > 12" v-model="buildsQuery" type="search" class="field-sm my-2" placeholder="Find a property" aria-label="Find a property in what it builds" autocomplete="off" spellcheck="false">
+        <div>
           <BuildsTree :nodes="shownOutputs" :label="label" :selected="selected" :expanded="expanded" :open-all="!!buildsQuery" @open="open" @fold="fold">
             <template #editor="{ node: n }">
               <PlaceInspector v-if="output" :path="n.path" :node="n" :properties="draft.properties" :output="output" :next="next" @close="closeInspector" />
@@ -465,6 +468,8 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
         </div>
         <p v-if="buildsQuery && !shownOutputs.length" class="px-2 text-sm text-slate-500">Nothing in the output by that name.</p>
         <p v-if="!output" class="px-2 py-1 text-sm text-red-700">{{ label(draft.output!) }} can’t be found here.</p>
+        </div>
+        </div>
 
         <!-- Made, but not part of what it builds -->
         <div v-if="extras.length" class="mt-6 rounded-2xl bg-amber-50/70 p-4 text-sm" data-studio-extras>

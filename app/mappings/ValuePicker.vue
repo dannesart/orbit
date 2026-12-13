@@ -47,13 +47,13 @@ const text = computed(() => !props.need || props.need === 'string')
 
 <template>
   <div ref="root" :class="flat ? '' : 'rounded-2xl bg-white p-3 ring-1 ring-accent-200 shadow-sm'" role="group" :aria-label="heading ?? `Choose a value for ${what}`" data-value-picker @keydown.escape.stop="cancellable && emit('cancel')">
-    <p class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium text-slate-500">
+    <p class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium text-slate-500" :class="{ 'lg:hidden': values.length && !heading }">
       <span>{{ heading ?? 'From the input' }}</span>
       <button v-if="ctx.input.value" type="button" class="link text-xs font-normal lg:hidden" data-picker-browse @click="ctx.browse()">All of {{ inputName }}</button>
     </p>
     <!-- Wide screens: the values that fit are in the panel beside the output, for exactly this -->
-    <p v-if="values.length" class="mt-1.5 hidden items-center gap-1.5 text-sm text-slate-700 lg:flex" data-picker-panel-hint>
-      {{ values.length === 1 ? `One value of ${inputName} fits: it’s on the right` : `${values.length} values of ${inputName} fit: choose one on the right` }}
+    <p v-if="values.length" class="mt-1.5 hidden items-center gap-1.5 text-sm text-slate-600 lg:flex" data-picker-panel-hint>
+      {{ values.length === 1 ? 'One value fits: choose it on the right' : `${values.length} values fit: choose one on the right` }}
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4 shrink-0 text-accent-500" aria-hidden="true"><path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5" /></svg>
     </p>
     <input v-if="values.length > 8" v-model="query" type="search" class="field-sm mt-2 lg:hidden" placeholder="Find a value" :aria-label="`Find a value for ${what}`" autocomplete="off" spellcheck="false" data-picker-search>

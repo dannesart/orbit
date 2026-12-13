@@ -34,9 +34,10 @@ const howDetail = (n: OutputNode) => (n.how.kind === 'value' ? n.how.detail : ho
 </script>
 
 <template>
-  <ul class="flex flex-col" :class="level === 1 ? 'gap-1' : 'gap-1 pt-1'" :data-builds-level="level">
-    <li v-for="n in nodes" :key="n.name" :data-builds-node="n.path.join(' › ')" :data-state="n.state">
-      <div class="rounded-2xl transition" :class="isSelected(n) ? 'bg-white shadow-card ring-1 ring-accent-200' : ''">
+  <ul class="flex flex-col divide-y divide-slate-100" :data-builds-level="level">
+    <li v-for="n in nodes" :key="n.name" class="py-1" :data-builds-node="n.path.join(' › ')" :data-state="n.state">
+      <!-- The open property: an accent border, and the focus of the page -->
+      <div class="rounded-2xl transition" :class="isSelected(n) ? 'relative z-[1] bg-white shadow-[0_10px_30px_-14px_rgb(219_39_119/0.35)] ring-2 ring-accent-400' : ''" :data-builds-open="isSelected(n) || undefined">
         <div class="flex items-start">
           <button
             v-if="n.children.length"
@@ -53,7 +54,7 @@ const howDetail = (n: OutputNode) => (n.how.kind === 'value' ? n.how.detail : ho
           <button
             type="button"
             class="group flex min-w-0 flex-1 items-start gap-3 rounded-2xl px-3 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-inset"
-            :class="isSelected(n) ? '' : 'hover:bg-white hover:shadow-card'"
+            :class="isSelected(n) ? '' : 'hover:bg-slate-50'"
             :aria-expanded="isSelected(n)"
             :aria-label="`${n.path.join(' › ')}, ${PLACE_MARK[n.state].words}: ${howDetail(n)}.${n.problems.length ? ` ${n.problems[0]}` : ''}`"
             :data-builds-row="n.path.join(' › ')"
@@ -62,12 +63,12 @@ const howDetail = (n: OutputNode) => (n.how.kind === 'value' ? n.how.detail : ho
             <span aria-hidden="true" class="mt-0.5 w-3 shrink-0 text-center text-sm font-semibold" :class="PLACE_MARK[n.state].tone">{{ PLACE_MARK[n.state].mark }}</span>
             <span class="min-w-0 flex-1">
               <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span class="max-w-full shrink-0 font-mono text-[0.95rem] font-semibold [overflow-wrap:anywhere] text-slate-900"><NameText :name="n.name" /></span>
+                <span class="max-w-full shrink-0 font-mono text-[0.95rem] font-semibold [overflow-wrap:anywhere]" :class="isSelected(n) ? 'text-accent-700' : 'text-slate-900'"><NameText :name="n.name" /></span>
                 <span v-if="n.type === 'reference'" class="flex min-w-0 items-center gap-1 text-xs text-slate-500"><DefinitionsIcon name="reference" class="size-3 shrink-0 text-accent-500" />{{ label(n.definition!) }}</span>
                 <span v-else class="text-xs text-slate-400">{{ typeWords[n.type] }}</span>
                 <span v-if="n.optional" class="shrink-0 rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-medium text-slate-500">Optional</span>
               </span>
-              <span v-if="!isSelected(n)" class="mt-0.5 flex min-w-0 items-start gap-1.5 text-sm" :class="n.state === 'needed' ? 'text-amber-700' : n.how.kind === 'none' ? 'text-slate-500' : 'text-slate-700'">
+              <span v-if="!isSelected(n)" class="mt-0.5 flex min-w-0 items-start gap-1.5 text-sm" :class="n.how.kind === 'none' ? 'text-slate-500' : 'text-slate-700'">
                 <span v-if="n.how.kind === 'value'" aria-hidden="true" class="text-slate-400">←</span>
                 <DefinitionsIcon v-else-if="n.how.kind === 'build'" name="object" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
                 <DefinitionsIcon v-else-if="n.how.kind === 'copy'" name="reference" class="mt-0.5 size-3.5 shrink-0 text-slate-400" />
@@ -83,7 +84,7 @@ const howDetail = (n: OutputNode) => (n.how.kind === 'value' ? n.how.detail : ho
           <slot name="editor" :node="n" />
         </div>
       </div>
-      <div v-if="n.children.length && isOpen(n)" class="mb-1 ml-[1.1rem] border-l-2 pl-3" :class="n.type === 'reference' ? 'border-dashed border-slate-200' : 'border-slate-200/70'">
+      <div v-if="n.children.length && isOpen(n)" class="mt-1 ml-[1.1rem] border-l-2 pl-3" :class="n.type === 'reference' ? 'border-dashed border-slate-200' : 'border-slate-200/70'">
         <BuildsTree :nodes="n.children" :label="label" :selected="selected" :expanded="expanded" :open-all="openAll" :level="level + 1" @open="emit('open', $event)" @fold="emit('fold', $event)">
           <template #editor="s"><slot name="editor" v-bind="s" /></template>
         </BuildsTree>
