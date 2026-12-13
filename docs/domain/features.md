@@ -87,7 +87,7 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
   - full specifications;
   - their contract kinds;
   - whether each is offered;
-  - their implementation availability (neither runs; Transform can't be configured yet: its Mapping foundation exists, but not the editing journey).
+  - their implementation availability (neither runs; Transform v1 is configured in Mapping Studio: see [Mappings](mappings.md)).
 - **The catalogue's consumers:**
   - the server's draft parser, which accepts any resolvable version and refuses anything else, using the catalogue's own words;
   - the Designer (what can be added, what a step is called, what it would receive, what it needs);
@@ -113,4 +113,4 @@ Nothing below exists yet. Each part arrives with the version that needs it, neve
 
 ## Not covered here
 
-Provider installation, reusable Workflows, Mapping Studio, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.
+Provider installation, reusable Workflows, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.

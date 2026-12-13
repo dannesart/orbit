@@ -15,6 +15,7 @@ import { scopeAt, setPlace } from '../app/mappings/scope'
 import { mappingStanding } from '../app/mappings/standing'
 import { describeSource } from '../app/mappings/summary'
 import { asideReason, restore, switchContracts } from '../app/mappings/switching'
+import { stepCard } from '../app/workflows/steps'
 import { findInTree, inputTree, madeCount, outputTree, readsOf, revealFor } from '../app/mappings/trees'
 
 const W = '11111111-1111-4111-8111-111111111111'
@@ -312,6 +313,16 @@ describe('the editor', () => {
     e.edit({ ...complete, properties: [] })
     expect(e.draft.value).toBe(before)
     expect(e.canSave.value).toBe(false)
+  })
+})
+
+describe('the Transform step on the canvas', () => {
+  const T = id(5)
+  const graph = { steps: [{ id: T, kind: 'feature' as const, feature: { id: 'orbit.transform', version: 1 }, position: { x: 0, y: 0 } }], connections: [] }
+  const look = (mapping: ReturnType<typeof mappingStanding> | null) => ({ resolve, label, appearance: () => null, mapping: () => mapping })
+  it('shows its Mapping, applied and draft apart', () => {
+    const card = stepCard(graph, graph.steps[0]!, look(mappingStanding({ stepId: T, draft: { revision: 2, input: null, output: null }, applied: { input: refOf(PERSON), output: refOf(BADGE), version: 1 }, state: 'invalid', problems: { unfinished: 0, invalid: 1, unresolved: 0 } })))
+    expect(card).toMatchObject({ note: 'Mapping v1 applied', tone: 'ready', detail: 'Draft changes: 1 thing to fix', contract: { label: 'Badge · v1' } })
   })
 })
 

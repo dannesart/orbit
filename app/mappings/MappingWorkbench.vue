@@ -93,7 +93,7 @@ const expanded = ref<ReadonlySet<string>>(new Set(outputs.value.filter((n) => n.
 let built = new Set<string>(expanded.value)
 watch(outputs, (nodes) => {
   const now = new Set<string>()
-  const walk = (list: typeof nodes) => list.forEach((n) => { if (n.children.length) { now.add(pathKey(n.path)); walk(n.children) } })
+  const walk = (list: readonly (typeof nodes)[number][]) => list.forEach((n) => { if (n.children.length) { now.add(pathKey(n.path)); walk(n.children) } })
   walk(nodes)
   const fresh = [...now].filter((k) => !built.has(k))
   built = now

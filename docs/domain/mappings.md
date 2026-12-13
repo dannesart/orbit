@@ -76,7 +76,7 @@ One assessment says whether a draft may be applied, and why not. Each state come
   - The experiment's flat checker, for its earlier provisional versions, and its evaluation were not ported.
 - **Transform v1's operation signatures** are part of its implementation, in [`shared/features/featureImplementations.ts`](../../shared/features/featureImplementations.ts), under its exact identity.
   - The published specification is the only authority on what each operation is, and it is pinned. A test holds the signatures to it: the same operations, in order, with matching arity and results.
-- **Drafts and assessment**: [`shared/features/mappingDrafts.ts`](../../shared/features/mappingDrafts.ts). It is shared, so the server and, later, Mapping Studio assess identically.
+- **Drafts and assessment**: [`shared/features/mappingDrafts.ts`](../../shared/features/mappingDrafts.ts). It is shared, so the server and Mapping Studio assess identically.
 - **Storage**: migration 019.
   - `orbit.transform_configurations`: one per step. It holds the draft by revision and what the step has applied.
   - `orbit.mappings`: one per step and contract pair.
@@ -87,10 +87,27 @@ One assessment says whether a draft may be applied, and why not. Each state come
   - Each write runs in one transaction that locks the actor's standing, the step's Workflow draft and the step's configuration.
   - The permission is checked again inside every statement that writes.
 
+- **A Workflow at a glance**: `GET /api/workspaces/:id/workflows/:workflowId/mappings` gives each Transform step's standing for the Designer's canvas. It is derived on every read from exactly what the step's own Mapping endpoint reads, and assessed the same way. Nothing is kept apart from it.
+
+## Mapping Studio
+
+Mapping Studio is where a Transform step's Mapping is made: [`app/mappings/`](../../app/mappings/). It opens over the Designer from the step's inspector, under the page's own address (`?mapping=<step>`), so Back closes it. It works with the Workflow as saved: a new step is saved first.
+
+- **What it shows.** What the Mapping reads and what it builds, each an exact Definition version, side by side as trees, with the selected property's editor beside them. Values the selected property uses are highlighted in Reads.
+- **Applied and draft, always apart.** The header says what the step has applied ("In use: Mapping v2") and, separately, how the draft stands. An unfinished or wrong draft never makes the applied Mapping look any less applied.
+- **One assessment.** Every state it shows comes from the shared assessment of what's on screen, with the step's own Transform version and the workspace's Definitions. The server assesses again whenever it saves or applies, and decides.
+- **Editing.** A source is shown as readable pieces (`pieces.ts`): a value of the input, fixed text, values combined in order, steps from the version's own operations, objects built (always, or while a source object is present), copied whole (exactly the same Definition version only) or left out. The pieces turn back into exactly the same source, so nothing is simplified or lost. A source the pieces can't show is kept exactly as it is, said in words, and can only be cleared and rebuilt. While a value is being chosen, it can be chosen straight from Reads.
+- **Contracts never change silently.** A change that would set properties aside says which first. A property set aside is kept exactly, listed with why, never assessed or applied, and comes back when the contracts fit it again (`switching.ts`). A brand-new Mapping starts by reading what arrives at the step; a saved one is never changed by what arrives.
+- **Saving and applying.** Save draft keeps unfinished work. Apply saves first, then applies exactly that saved revision; if saving works and applying doesn't, the saved draft stays saved and the Studio says so. A save from an earlier revision than the latest is refused: nothing is merged, and the latest can be loaded instead.
+- **Undo** is local to the open Studio: every change, with a burst of typing in one box as one step. Nothing about it is kept or sent.
+- **Leaving** with unsaved changes asks first: closing the Studio, Back, leaving the page, reloading and signing out.
+- **Earlier versions** can be brought into the draft. Applying earlier content after a different version makes a new version, so the history of the decision stays true.
+
+Transform v1's configuration is available because this whole journey works. Nothing in Mapping Studio previews values: a preview needs the shared evaluator (Mission 9).
+
 ## Not covered yet
 
-- **Mapping Studio**, the editing experience. Until it exists, Transform's configuration availability stays `not-built`.
-- **Running a Mapping** (Mission 9): evaluation, the execution boundary and run evidence. These are server-only.
+- **Running a Mapping** (Mission 9): evaluation, previews of values, the execution boundary and run evidence.
   - The approved experiment's evaluator (d166c65, `shared/features/mappings.ts`, `evaluate` and `evaluatePresent`) is preserved there for reuse.
   - It takes exactly the operation signatures above, plus each operation's behaviour.
 - Executable Workflow publication, with its steps' applied Mapping versions (Mission 9).
