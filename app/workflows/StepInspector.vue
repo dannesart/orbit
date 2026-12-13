@@ -20,7 +20,8 @@ import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DefinitionPicker from './DefinitionPicker.vue'
 import { incomingContract } from './exampleEditor'
 import StepIcon from './StepIcon.vue'
-import { type StepLook, featureSpecPath, iconOf, specOf, stepCard, stepLinks } from './steps'
+import { type StepLook, configuredByMapping, featureSpecPath, iconOf, specOf, stepCard, stepLinks } from './steps'
+import type { MappingStanding } from '~/mappings/standing'
 
 const props = defineProps<{
   graph: WorkflowGraph
@@ -31,15 +32,22 @@ const props = defineProps<{
   catalogue: Catalogue | null
   catalogueFailed?: boolean
   look?: StepLook
+  /** How its Mapping stands, for a step configured by one (null while loading or unknown). */
+  mapping?: MappingStanding | null
+  /** Whether the step is in the Workflow's saved draft (Mapping Studio works with the saved Workflow). */
+  saved?: boolean
+  /** What a Transform step applied builds, by step: what it hands on. */
+  applied?: (stepId: string) => DefinitionRef | null
 }>()
-const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: []; choose: [ref: DefinitionRef]; editExample: [] }>()
+const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: []; choose: [ref: DefinitionRef]; editExample: []; openMapping: [] }>()
 
 const step = computed(() => props.graph.steps.find((s) => s.id === props.id)!)
 const card = computed(() => stepCard(props.graph, step.value, props.look))
 const example = computed(() => (step.value.kind === 'example' ? step.value.example : undefined))
 const picking = ref(false)
 watch(() => props.id, () => { picking.value = false })
-const incoming = computed(() => (step.value.kind === 'feature' ? incomingContract(props.graph, props.id) : null))
+const incoming = computed(() => (step.value.kind === 'feature' ? incomingContract(props.graph, props.id, props.applied) : null))
+const mapped = computed(() => configuredByMapping(step.value))
 const spec = computed(() => specOf(step.value))
 const specHref = computed(() => (step.value.kind === 'feature' ? featureSpecPath(props.workspaceId, step.value.feature) : null))
 const label = (ref: DefinitionRef) => props.catalogue?.label(ref) ?? `v${ref.version}`
@@ -110,6 +118,31 @@ function connectChosen() {
           <DefinitionPicker :catalogue="catalogue" :current="example?.definition ?? null" id-prefix="inspector" @choose="choose" @cancel="picking = false" />
         </template>
         <p v-else class="text-slate-600">No Definition has been chosen yet.</p>
+      </section>
+      <!-- A Transform step: its Mapping, applied and draft said apart, and the way into Mapping Studio -->
+      <section v-else-if="mapped" aria-label="Its Mapping" data-inspector-mapping>
+        <div class="rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200/70">
+          <p class="flex items-center gap-1.5 text-sm font-medium" :class="mapping?.tone === 'ready' ? 'text-emerald-700' : mapping?.tone === 'problem' ? 'text-amber-800' : 'text-slate-700'" data-inspector-mapping-note>
+            <svg v-if="mapping?.tone === 'ready'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="size-3.5 shrink-0" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>
+            {{ mapping ? mapping.note : 'Loading its Mapping…' }}
+          </p>
+          <p v-if="mapping?.builds" class="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-slate-600">
+            <span class="shrink-0 text-slate-500">Builds</span>
+            <DefinitionTile :appearance="appearanceOf(mapping.builds)" size="xs" />
+            <span class="truncate">{{ label(mapping.builds) }}</span>
+          </p>
+          <p v-if="mapping?.draft" class="mt-1 text-xs text-slate-500" data-inspector-mapping-draft>{{ mapping.draft }}</p>
+        </div>
+        <div class="mt-3">
+          <button v-if="saved !== false" type="button" class="btn-primary btn-compact" data-open-mapping @click="emit('openMapping')">
+            {{ !editable ? 'View Mapping' : mapping?.started ? 'Edit Mapping' : 'Set up Mapping' }}
+          </button>
+          <p v-else class="text-xs text-slate-600" data-mapping-save-first>Save the Workflow first: Mapping Studio works with the Workflow as saved, and this step is new.</p>
+        </div>
+        <p v-if="spec && specHref" class="mt-3">
+          <a :href="specHref" target="_blank" rel="noopener" class="link text-sm" data-feature-spec>How {{ spec.name }} v{{ spec.version }} works</a>
+          <span class="text-xs text-slate-500"> (opens in a new tab)</span>
+        </p>
       </section>
       <template v-else>
         <p class="text-slate-600" data-inspector-note>

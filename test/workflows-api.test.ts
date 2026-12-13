@@ -390,4 +390,22 @@ describe('A Transform step’s Mapping over HTTP', () => {
     expect((await api(m.base(), m.outsider)).status).toBe(404)
     expect((await api(m.base())).status).toBe(401)
   })
+
+  it('says how every Transform step’s Mapping stands, for the Designer, derived on each read', async () => {
+    const m = await setup()
+    const summaries = `/api/workspaces/${m.ws}/workflows/${m.wf.id}/mappings`
+    const before = await api(summaries, m.other)
+    expect(before.status).toBe(200)
+    expect(before.headers.get('cache-control')).toBe('private, no-store')
+    expect(await before.json()).toEqual({ steps: [{ stepId: m.step, draft: null, applied: null, state: 'incomplete', problems: { unfinished: 2, invalid: 0, unresolved: 0 } }] })
+    await m.put(m.member, m.mapping())
+    await m.apply(m.member, { basedOn: 1 })
+    await m.put(m.member, m.mapping({ basedOn: 1, properties: [] }))
+    expect(await (await api(summaries, m.other)).json()).toEqual({ steps: [{
+      stepId: m.step, draft: { revision: 2, input: m.input, output: m.output }, applied: { input: m.input, output: m.output, version: 1 },
+      state: 'incomplete', problems: { unfinished: 1, invalid: 0, unresolved: 0 },
+    }] })
+    expect((await api(summaries, m.outsider)).status).toBe(404)
+    expect((await api(summaries)).status).toBe(401)
+  })
 })

@@ -152,7 +152,31 @@ export interface ExistingMappings {
 
 const UNFINISHED: ReadonlySet<string> = new Set(['empty_name', 'missing_output_property', 'condition_not_chosen'])
 const UNRESOLVED: ReadonlySet<string> = new Set(['unresolved_path', 'unresolved_output'])
-const categoryOf = (issue: MappingIssue): MappingProblemCategory => (UNFINISHED.has(issue.problem) ? 'unfinished' : UNRESOLVED.has(issue.problem) ? 'unresolved' : 'invalid')
+/** A Mapping issue's category, by fact: unfinished work, something that can't be found here, or something wrong. */
+export const mappingIssueCategory = (issue: Pick<MappingIssue, 'problem'>): MappingProblemCategory => (UNFINISHED.has(issue.problem) ? 'unfinished' : UNRESOLVED.has(issue.problem) ? 'unresolved' : 'invalid')
+const categoryOf = mappingIssueCategory
+
+/** A step's Mappings as they're read: each by its exact contracts, with its versions (oldest first). */
+export interface StepMapping {
+  readonly id: string
+  readonly input: DefinitionRef
+  readonly output: DefinitionRef
+  readonly versions: readonly { readonly version: number; readonly properties: readonly MappingProperty[]; readonly feature: FeatureRef }[]
+}
+
+/**
+ * What exists for a draft's contracts, and what the step has applied, from the step's Mappings and its
+ * applied pointer as read: the one way the server and Mapping Studio both prepare an assessment.
+ */
+export function existingMappings(draft: Pick<MappingDraft, 'input' | 'output'>, mappings: readonly StepMapping[], applied: { mappingId: string; version: number } | null): ExistingMappings {
+  const pair = mappings.find((m) => sameRef(m.input, draft.input) && sameRef(m.output, draft.output))
+  const latest = pair?.versions.at(-1)
+  const appliedMapping = applied ? mappings.find((m) => m.id === applied.mappingId) : undefined
+  return {
+    latest: latest ? { version: latest.version, properties: latest.properties, feature: latest.feature } : null,
+    applied: appliedMapping && applied ? { input: appliedMapping.input, output: appliedMapping.output, version: applied.version } : null,
+  }
+}
 
 /**
  * Whether a draft may be applied by the step's Feature version (`implementation`), and why not: its

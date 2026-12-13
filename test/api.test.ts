@@ -959,7 +959,7 @@ describe('workspace navigation', () => {
     for (const op of ['trim', 'join', 'firstCharacter', 'uppercase', 'lowercase']) expect(spec).toContain(`>${op}<`)
     const today = spec.match(/data-feature-availability[\s\S]*?<\/section>/)![0]
     expect([...today.matchAll(/data-availability="(\w+)" data-state="(\w+)"/g)].map(([, k, v]) => `${k}:${v}`))
-      .toEqual(['specified:yes', 'offered:yes', 'configuration:no', 'execution:no'])
+      .toEqual(['specified:yes', 'offered:yes', 'configuration:yes', 'execution:no']) // configured in Mapping Studio; never run
     expect(today).toContain('Nothing here is the result of a run.')
     expect((await page(`/w/${ws.id}/features/orbit.console`, cookie)).text).toMatch(/data-availability="configuration" data-state="none"/)
     expect((await page(`/w/${ws.id}/features/orbit.console?version=2`, cookie)).text).toContain('There’s no version 2')

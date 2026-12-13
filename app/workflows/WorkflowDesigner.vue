@@ -40,6 +40,10 @@ import StepInspector from './StepInspector.vue'
 import { type StepChoice, type StepLook, newStepId, placeNewStep } from './steps'
 import WorkflowCanvas from './WorkflowCanvas.vue'
 import WorkflowTile from './WorkflowTile.vue'
+import type { MappingStepSummary } from '~~/server/utils/mappings'
+import MappingStudio from '~/mappings/MappingStudio.vue'
+import { mappingStanding } from '~/mappings/standing'
+import { incomingContract } from './exampleEditor'
 
 const props = defineProps<{ workflow: WorkflowDetail; workspace: { id: string; name: string } }>()
 
@@ -170,15 +174,56 @@ function finishRemove(id: string) {
   selected.value = null
 }
 // --- Example data: this workspace's Definitions, and the step's configuration ---
-const { data: catalogueAnswer, error: catalogueError } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspace.id}/definitions/catalogue`, {
+const { data: catalogueAnswer, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspace.id}/definitions/catalogue`, {
   key: catalogueKey(props.workspace.id),
   lazy: true,
 })
 const catalogue = computed(() => (catalogueAnswer.value ? definitionCatalogue(props.workspace.id, catalogueAnswer.value) : null))
+// --- Transform steps' Mappings: how each stands (the server's summary), and Mapping Studio ---
+const { data: mappingAnswer, error: mappingError, refresh: refreshMappings } = useFetch<{ steps: MappingStepSummary[] }>(() => `${url}/mappings`, {
+  key: `workflow-mappings:${props.workflow.id}`,
+  lazy: true,
+  getCachedData: () => undefined,
+})
+const summaryOf = (stepId: string) => mappingAnswer.value?.steps.find((s) => s.stepId === stepId) ?? null
+const standingOf = (stepId: string) => {
+  if (!mappingAnswer.value) return mappingError.value ? { note: 'Its Mapping couldn’t be loaded', tone: 'problem' as const, draft: null, builds: null, started: true } : null
+  return mappingStanding(summaryOf(stepId))
+}
+/** What a Transform step builds once it has applied a Mapping: what it hands on. */
+const appliedOutput = (stepId: string) => summaryOf(stepId)?.applied?.output ?? null
 const look = computed<StepLook | undefined>(() => {
   const c = catalogue.value
-  return c ? { resolve: c.resolve, label: c.label, appearance: (ref) => c.find(ref.id)?.appearance ?? null } : undefined
+  return c ? { resolve: c.resolve, label: c.label, appearance: (ref) => c.find(ref.id)?.appearance ?? null, mapping: standingOf } : undefined
 })
+const route = useRoute()
+const router = useRouter()
+/** The step whose Mapping is open in Mapping Studio: the page's address says (?mapping=), so Back closes it. */
+const mappingStep = computed(() => (typeof route.query.mapping === 'string' ? route.query.mapping : null))
+const mappingTitle = computed(() => (mappingStep.value && graph.value.steps.some((s) => s.id === mappingStep.value) ? stepLabel(graph.value, mappingStep.value) : 'Transform'))
+const mappingIncoming = computed(() => {
+  if (!mappingStep.value || !graph.value.steps.some((s) => s.id === mappingStep.value)) return null
+  const incoming = incomingContract(graph.value, mappingStep.value, appliedOutput)
+  return incoming.kind === 'known' ? incoming.definition : null
+})
+/** The step what arrives at the Mapping's step comes from, by its title (context in Mapping Studio). */
+const mappingFrom = computed(() => {
+  if (!mappingStep.value || !graph.value.steps.some((s) => s.id === mappingStep.value)) return null
+  const incoming = incomingContract(graph.value, mappingStep.value, appliedOutput)
+  return incoming.kind !== 'none' && 'from' in incoming && incoming.from ? stepLabel(graph.value, incoming.from) : null
+})
+/** Whether a step is in the Workflow's draft as saved (Mapping Studio works with the saved Workflow). */
+const isSaved = (stepId: string) => saved.value.draft.graph.steps.some((s) => s.id === stepId)
+function openMapping() {
+  if (selected.value) router.push({ query: { ...route.query, mapping: selected.value } })
+}
+function closeMapping() {
+  const { mapping: _closed, ...rest } = route.query
+  const here = router.resolve({ query: rest }).fullPath
+  // Opened from here: back to where it was opened. Opened by its address: to the Designer.
+  if (import.meta.client && window.history.state?.back === here) router.back()
+  else router.replace({ query: rest })
+}
 /** The selected Example data step's information is open (a panel the page's, never draft content). */
 const exampleOpen = ref(false)
 watch(selected, () => { exampleOpen.value = false })
@@ -225,6 +270,8 @@ async function loadLatest() {
 
 <template>
   <div class="designer relative h-dvh overflow-clip bg-slate-50" data-workflow-designer>
+    <!-- While Mapping Studio is open, the Designer stays exactly as it is, out of reach beneath it. -->
+    <div class="contents" :inert="!!mappingStep">
     <!-- Orbit's distant orbits, far behind the canvas; they never move. -->
     <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
       <div class="size-[56rem] rounded-full border border-accent-100/60" />
@@ -285,12 +332,16 @@ async function loadLatest() {
       :catalogue="catalogue"
       :catalogue-failed="!!catalogueError"
       :look="look"
+      :mapping="selected ? standingOf(selected) : null"
+      :saved="selected ? isSaved(selected) : true"
+      :applied="appliedOutput"
       @close="selected = null"
       @choose="chooseDefinition"
       @edit-example="exampleOpen = true"
       @connect="onConnect({ source: selected!, target: $event })"
       @disconnect="onDisconnect([$event])"
       @remove="askRemove(selected!)"
+      @open-mapping="openMapping"
     />
 
     <!-- The toolbar: the way back, the Workflow and how its draft stands, Details, and Save draft. -->
@@ -464,6 +515,26 @@ async function loadLatest() {
       confirm="Load the latest"
       @stay="confirmingLatest = false"
       @discard="loadLatest"
+    />
+    </div>
+
+    <MappingStudio
+      v-if="mappingStep"
+      :key="mappingStep"
+      :workspace-id="workspace.id"
+      :workflow-id="workflow.id"
+      :step-id="mappingStep"
+      :workflow-title="title"
+      :step-title="mappingTitle"
+      :from="mappingFrom"
+      :workspace-name="workspace.name"
+      :may-create-definitions="!!catalogueAnswer?.mayCreate"
+      :refresh-catalogue="() => refreshCatalogue()"
+      :catalogue="catalogue"
+      :catalogue-failed="!!catalogueError"
+      :incoming="mappingIncoming"
+      @close="closeMapping"
+      @changed="refreshMappings()"
     />
   </div>
 </template>

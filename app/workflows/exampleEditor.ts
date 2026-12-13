@@ -169,9 +169,10 @@ export const placeWords = (path: PropertyPath) => propertyPathWords(path)
 
 /**
  * What a step would receive, by intention, from what connects to it: the exact Definition version an
- * Example data step is configured with, passed on unchanged through pass-through Features (Console).
- * Nothing here says that anything has run or been received; what a configured Feature (Transform)
- * makes isn't known until it's configured.
+ * Example data step is configured with, passed on unchanged through pass-through Features (Console),
+ * or what a configured Feature (Transform) builds once it has applied a configuration (applied, from
+ * the server: its applied Mapping's output). Nothing here says that anything has run or been received;
+ * what a configured Feature makes isn't known until it has applied one.
  */
 export type Incoming =
   | { kind: 'none' }
@@ -179,7 +180,7 @@ export type Incoming =
   | { kind: 'unknown'; reason: 'unconfigured_example' | 'nothing_before' }
   /** `from`: the configured Feature's step, whose output isn't known yet. */
   | { kind: 'unknown'; reason: 'configured'; from: string }
-export function incomingContract(graph: WorkflowGraph, stepId: string, seen = new Set<string>()): Incoming {
+export function incomingContract(graph: WorkflowGraph, stepId: string, applied?: (stepId: string) => DefinitionRef | null, seen = new Set<string>()): Incoming {
   const into = graph.connections.find((c) => c.target === stepId)
   if (!into || seen.has(stepId)) return { kind: 'none' }
   seen.add(stepId)
@@ -187,7 +188,10 @@ export function incomingContract(graph: WorkflowGraph, stepId: string, seen = ne
   if (!from) return { kind: 'none' }
   if (from.kind === 'example') return from.example ? { kind: 'known', definition: from.example.definition, from: from.id } : { kind: 'unknown', reason: 'unconfigured_example' }
   // Its contract kind decides, never its name: only a pass-through Feature hands on what reaches it, unchanged.
-  if (resolveFeature(from.feature)?.version.contract.kind !== 'pass-through') return { kind: 'unknown', reason: 'configured', from: from.id }
-  const before = incomingContract(graph, from.id, seen)
+  if (resolveFeature(from.feature)?.version.contract.kind !== 'pass-through') {
+    const built = applied?.(from.id)
+    return built ? { kind: 'known', definition: built, from: from.id } : { kind: 'unknown', reason: 'configured', from: from.id }
+  }
+  const before = incomingContract(graph, from.id, applied, seen)
   return before.kind === 'none' ? { kind: 'unknown', reason: 'nothing_before' } : before
 }

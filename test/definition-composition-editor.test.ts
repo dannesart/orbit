@@ -179,7 +179,12 @@ describe('The builder and pages', () => {
     const newPage = source('app/pages/w/[id]/definitions/new.vue')
     expect(newPage).toContain('definitions/catalogue')
     expect(newPage).toContain(':catalogue="catalogue"')
-    expect(newPage).toContain('context: () => catalogue.value.context')
+    expect(newPage).toContain('<DefinitionCreator')
+    const creator = source('app/definitions/DefinitionCreator.vue')
+    expect(creator).toContain(':catalogue="catalogue"')
+    expect(creator).toContain('context: () => props.catalogue.context')
+    // Mapping Studio makes a Definition the same way, never another.
+    expect(source('app/mappings/CreateDefinition.vue')).toContain('<DefinitionCreator')
     const draft = source('app/definitions/NextVersion.vue')
     expect(draft).toContain(':catalogue="catalogue"')
     expect(draft).toContain('context: () => props.catalogue.context')

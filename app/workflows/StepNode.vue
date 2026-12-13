@@ -50,6 +50,7 @@ defineProps<{ view: StepCardView; selected: boolean; start: boolean; handsOn: bo
       <svg v-else-if="view.tone === 'problem'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" class="size-3.5 shrink-0" aria-hidden="true"><circle cx="8" cy="8" r="5.75" /><path d="M8 5v3.5M8 10.75v.01" /></svg>
       <span class="min-w-0 truncate">{{ view.note }}</span>
     </p>
+    <p v-if="view.detail" class="mt-0.5 truncate text-[11px] text-slate-500" data-step-detail>{{ view.detail }}</p>
     <div class="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2">
       <span class="min-w-0 flex-1 truncate text-[11px] leading-tight text-slate-400" data-step-meta>{{ view.identity ? `${view.kind} · ${view.identity}` : view.kind }}</span>
     </div>

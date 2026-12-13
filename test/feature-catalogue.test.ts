@@ -39,7 +39,7 @@ describe('Orbit’s Feature catalogue', () => {
     // Transform's configuration becomes available only when the whole Mapping configuration journey works.
     expect(Object.fromEntries(versions().map(({ version }) => [featureKey(version), version.implementation]))).toEqual({
       'orbit.console@1': { configuration: 'none-needed', execution: 'not-built' },
-      'orbit.transform@1': { configuration: 'not-built', execution: 'not-built' },
+      'orbit.transform@1': { configuration: 'available', execution: 'not-built' }, // configured in Mapping Studio (M8.2); never run yet
     })
   })
 
@@ -94,12 +94,13 @@ describe('specification and implementation are told apart', () => {
       // Nothing to configure exactly when the specification has no configuration.
       expect(version.implementation.configuration === 'none-needed', featureKey(version)).toBe(version.configuration === null)
     }
-    expect(resolveFeature({ id: 'orbit.transform', version: 1 })!.version.implementation.configuration).toBe('not-built')
+    // Transform v1 is configured in Mapping Studio, with the whole journey built (M8.2); it still doesn't run.
+    expect(resolveFeature({ id: 'orbit.transform', version: 1 })!.version.implementation.configuration).toBe('available')
   })
 
   it('says each fact on its own: specified, offered, configurable, runnable', () => {
     const transform = availabilityOf(resolveFeature({ id: 'orbit.transform', version: 1 })!.version)
-    expect(transform.map((a) => [a.label, a.short, a.state])).toEqual([['Specified', 'Yes', 'yes'], ['Selectable', 'Yes', 'yes'], ['Configurable', 'Not yet', 'no'], ['Executable', 'Not yet', 'no']])
+    expect(transform.map((a) => [a.label, a.short, a.state])).toEqual([['Specified', 'Yes', 'yes'], ['Selectable', 'Yes', 'yes'], ['Configurable', 'Yes', 'yes'], ['Executable', 'Not yet', 'no']])
     expect(transform.find((a) => a.key === 'execution')!.text).toContain('Doesn’t run in Orbit yet')
     const console1 = availabilityOf(resolveFeature({ id: 'orbit.console', version: 1 })!.version)
     expect(console1.find((a) => a.key === 'configuration')).toMatchObject({ state: 'none', text: 'Nothing to configure.' })

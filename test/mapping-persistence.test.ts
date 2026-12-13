@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
-import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
-import { applyMapping, getTransformConfiguration, saveMappingDraft } from '../server/utils/mappings'
+import { createDefinition, createDefinitionVersion, listCatalogue } from '../server/utils/definitions'
+import { applyMapping, getTransformConfiguration, getWorkflowMappingSummaries, saveMappingDraft } from '../server/utils/mappings'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import type { MappingProperty } from '../shared/features/mappings'
@@ -98,6 +98,37 @@ describe('Reading a step’s Mapping', () => {
   })
 })
 
+describe('A Workflow’s Mappings at a glance', () => {
+  it('derives each Transform step’s standing from its saved draft and what it has applied, assessed the same way, for any member', async () => {
+    const w = await world()
+    const summaries = () => getWorkflowMappingSummaries(sql(), w.other.id, w.ws, w.workflow)
+    // Nothing saved: listed (a Transform step), assessed as an empty draft. The Console step isn't listed.
+    expect(await summaries()).toEqual({ ok: true, steps: [{ stepId: w.transform, draft: null, applied: null, state: 'incomplete', problems: { unfinished: 2, invalid: 0, unresolved: 0 } }] })
+    await w.save(w.maker, null)
+    await w.apply(w.maker, 1)
+    await w.save(w.maker, 1, { properties: [P('initials', call('reverse', prop('firstName')))] })
+    const read = await w.read(w.other)
+    const summary = await summaries()
+    expect(summary).toEqual({ ok: true, steps: [{
+      stepId: w.transform,
+      draft: { revision: 2, input: w.person1, output: w.badge1 },
+      applied: { input: w.person1, output: w.badge1, version: 1 },
+      state: 'invalid',
+      problems: { unfinished: 0, invalid: 1, unresolved: 0 },
+    }] })
+    // The same assessment the step's own read gives.
+    expect(read.ok && read.configuration.assessment.state).toBe('invalid')
+  })
+
+  it('is for members of the Workflow’s workspace only', async () => {
+    const w = await world()
+    expect(await getWorkflowMappingSummaries(sql(), w.outsider.id, w.ws, w.workflow)).toEqual({ ok: false, reason: 'not_found' })
+    const elsewhere = await world()
+    expect(await getWorkflowMappingSummaries(sql(), elsewhere.owner.id, elsewhere.ws, w.workflow)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await getWorkflowMappingSummaries(sql(), w.owner.id, w.ws, 'not-an-id')).toEqual({ ok: false, reason: 'not_found' })
+  })
+})
+
 describe('Saving a draft', () => {
   it('keeps unfinished work by revision: the first from nothing, each next from the latest; never over someone else’s', async () => {
     const w = await world()
@@ -129,6 +160,26 @@ describe('Saving a draft', () => {
     expect(await w.save(w.maker, 1, { properties: [] })).toMatchObject({ ok: true })
     expect(await w.apply(w.other, 2)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await w.save(w.maker, null, {}, w.consoleStep)).toEqual({ ok: false, reason: 'not_configurable' })
+  })
+
+  it('lets the maker, a member, configure and apply the Mapping, but never create a Definition for it: that stays the owner’s and stewards’', async () => {
+    const w = await world()
+    // What Mapping Studio is told: may edit the Mapping, may not create Definitions ("Create a Definition" isn't offered).
+    expect(await w.read(w.maker)).toMatchObject({ ok: true, configuration: { mayEdit: true } })
+    expect(await listCatalogue(w.db, w.maker.id, w.ws)).toMatchObject({ mayCreate: false })
+    expect(await listCatalogue(w.db, w.owner.id, w.ws)).toMatchObject({ mayCreate: true })
+    expect(await listCatalogue(w.db, w.steward.id, w.ws)).toMatchObject({ mayCreate: true })
+    // And what the server does, whatever a client offers.
+    const fields = [{ name: 'name', type: 'string' }]
+    expect(await createDefinition(w.db, w.maker.id, w.ws, 'Employee', fields)).toEqual({ ok: false, reason: 'forbidden' })
+    expect((await listCatalogue(w.db, w.maker.id, w.ws))!.definitions.map((d) => d.name)).toEqual(['Badge', 'Person'])
+    // Configuring and applying are theirs all the same.
+    expect(await w.save(w.maker, null)).toMatchObject({ ok: true, configuration: { draft: { revision: 1 } } })
+    expect(await w.apply(w.maker, 1)).toMatchObject({ ok: true, configuration: { applied: { version: 1 } } })
+    // A Definition a steward creates is theirs to build at once.
+    const made = await createDefinition(w.db, w.steward.id, w.ws, 'Employee', fields)
+    if (!made.ok) throw new Error(JSON.stringify(made))
+    expect(await w.save(w.maker, 1, { output: { id: made.definition.id, version: 1 }, properties: [P('name', prop('firstName'))] })).toMatchObject({ ok: true, configuration: { draft: { revision: 2 }, assessment: { state: 'applicable' } } })
   })
 })
 
