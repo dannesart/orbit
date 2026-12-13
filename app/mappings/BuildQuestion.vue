@@ -8,6 +8,7 @@
 <script setup lang="ts">
 import type { DefinitionRef } from '#shared/features/definitions'
 import type { Catalogue } from '~/definitions/catalogue'
+import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import ContractChooser from './ContractChooser.vue'
 import DefinitionChoice from './DefinitionChoice.vue'
 
@@ -18,9 +19,11 @@ const props = defineProps<{
   /** The step what arrives comes from, by its title. */
   from: string | null
   editable: boolean
+  /** Whether the person may create Definitions here (the owner and stewards). */
+  mayCreate: boolean
   previewInput: (ref: DefinitionRef) => { setAside: readonly string[]; restored: readonly string[] }
 }>()
-const emit = defineEmits<{ build: [ref: DefinitionRef]; read: [ref: DefinitionRef] }>()
+const emit = defineEmits<{ build: [ref: DefinitionRef]; read: [ref: DefinitionRef]; create: [] }>()
 const heading = useTemplateRef<HTMLElement>('heading')
 onMounted(() => heading.value?.focus({ preventScroll: true }))
 const readsArriving = computed(() => !!props.input && !!props.arriving && props.input.id === props.arriving.id && props.input.version === props.arriving.version)
@@ -45,6 +48,23 @@ const readsArriving = computed(() => !!props.input && !!props.arriving && props.
 
       <section v-if="editable" class="mt-6 rounded-3xl bg-white p-2 ring-1 ring-slate-200/80 sm:p-3" aria-label="What it builds">
         <DefinitionChoice :catalogue="catalogue" :arriving="arriving" verb="Build" id-prefix="mapping-question" @choose="emit('build', $event)" />
+        <!-- Nothing here is what it builds: a new, shared Definition (owner and stewards only) -->
+        <button
+          v-if="mayCreate"
+          type="button"
+          class="mt-1 flex w-full items-center gap-3 rounded-2xl border-t border-slate-100 px-2.5 py-3 text-left transition hover:bg-accent-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+          data-create-definition-start
+          @click="emit('create')"
+        >
+          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600" aria-hidden="true"><DefinitionsIcon name="plus" class="size-4" /></span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-medium text-slate-900">Create a Definition</span>
+            <span class="block text-xs text-slate-500">A new Definition for the whole workspace, from scratch or from a copy of one here.</span>
+          </span>
+        </button>
+        <p v-else class="mt-1 border-t border-slate-100 px-2.5 pt-3 pb-2 text-sm text-slate-600" data-create-definition-ask>
+          Not here? Only the workspace’s owner and stewards create Definitions. Ask one of them to create it in the Definition Library, then choose it here.
+        </p>
       </section>
     </div>
   </div>

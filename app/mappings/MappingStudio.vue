@@ -21,6 +21,11 @@ const props = defineProps<{
   stepTitle: string
   /** The step what arrives comes from, by its title. */
   from: string | null
+  workspaceName: string
+  /** Whether the person may make Definitions here (the catalogue's mayCreate: the owner and stewards). */
+  mayCreateDefinitions: boolean
+  /** Loads the workspace's Definitions again (after one is made here). */
+  refreshCatalogue: () => Promise<unknown>
   catalogue: Catalogue | null
   catalogueFailed: boolean
   /** What arrives at the step, when it's known (a brand-new Mapping starts by reading it). */
@@ -60,6 +65,10 @@ onMounted(() => heading.value?.focus())
       :url="url"
       :incoming="incoming"
       :from="from"
+      :workspace-id="workspaceId"
+      :workspace-name="workspaceName"
+      :may-create-definitions="mayCreateDefinitions"
+      :refresh-catalogue="refreshCatalogue"
       @close="emit('close')"
       @changed="emit('changed')"
     />

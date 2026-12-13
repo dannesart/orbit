@@ -35,7 +35,7 @@ const chip = 'rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition foc
 <template>
   <div class="min-w-0" data-definition-choice>
     <p v-if="!catalogue.blocks.length" class="text-sm text-slate-600" data-choice-empty>
-      There are no Definitions in this workspace yet. Publish one in the Definition Library, then come back.
+      There are no Definitions in this workspace yet.
     </p>
     <template v-else>
       <input

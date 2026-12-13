@@ -19,7 +19,7 @@
   (leaving, reloading, closing the tab, signing out, and closing the Studio all ask first).
 -->
 <script setup lang="ts">
-import type { DefinitionRef, PropertyPath } from '#shared/features/definitions'
+import type { DefinitionRef, PropertyPath, Resolve } from '#shared/features/definitions'
 import { resolveFeature } from '#shared/features/featureCatalogue'
 import { mappingImplementationFor } from '#shared/features/featureImplementations'
 import { type MappingDraft, sameMappingDraft } from '#shared/features/mappingDrafts'
@@ -30,6 +30,7 @@ import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
 import StepIcon from '~/workflows/StepIcon.vue'
 import BuildQuestion from './BuildQuestion.vue'
+import CreateDefinition from './CreateDefinition.vue'
 import BuildsTree from './BuildsTree.vue'
 import { type PickTarget, STUDIO, type StudioContext } from './context'
 import ContractChooser from './ContractChooser.vue'
@@ -52,12 +53,20 @@ const props = defineProps<{
   incoming: DefinitionRef | null
   /** The step what arrives comes from, by its title. */
   from: string | null
+  workspaceId: string
+  workspaceName: string
+  /** Whether the person may create Definitions here (the owner and stewards). */
+  mayCreateDefinitions: boolean
+  /** Loads the workspace's Definitions again: the catalogue is the Designer's, and this follows it. */
+  refreshCatalogue: () => Promise<unknown>
 }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
 const implementation = mappingImplementationFor(props.view.feature)!
 const operations = implementation.operations
-const { resolve, label } = props.catalogue
+// Through the catalogue as it is now: one created here is known as soon as it's loaded again.
+const resolve: Resolve = (ref) => props.catalogue.resolve(ref)
+const label = (ref: DefinitionRef) => props.catalogue.label(ref)
 const featureWords = (() => {
   const f = resolveFeature(props.view.feature)
   return f ? `${f.feature.name} v${f.version.version}` : 'This step'
@@ -256,8 +265,24 @@ async function loadLatest() {
   }
 }
 
+// --- Create a Definition: an action of its own, never part of the draft ---
+const creating = ref(false)
+const creatingRef = useTemplateRef<InstanceType<typeof CreateDefinition>>('creatingRef')
+const discardingNew = ref(false)
+function stopCreating(sure = false) {
+  if (!sure && creatingRef.value?.dirty) return (discardingNew.value = true)
+  discardingNew.value = false
+  creating.value = false
+}
+/** Made: the catalogue is loaded again, then this step builds exactly it (one change: Undo takes the choice back, never the Definition). */
+async function created(ref: DefinitionRef) {
+  await props.refreshCatalogue()
+  creating.value = false
+  chooseOutput(ref)
+}
+
 // --- Leaving: unsaved work asks first, wherever it's left for ---
-const guard = createLeaveGuard(() => ({ dirty: mayEdit.value && unsaved.value, saving: busy.value, saved: false }))
+const guard = createLeaveGuard(() => ({ dirty: mayEdit.value && (unsaved.value || !!creatingRef.value?.dirty), saving: busy.value || !!creatingRef.value?.saving, saved: false }))
 const { asking, held } = guard
 onBeforeRouteUpdate((to) => (to.query.mapping === props.view.stepId ? true : guard.beforeLeave()))
 onBeforeRouteLeave(guard.beforeLeave)
@@ -387,16 +412,29 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
   </header>
 
   <!-- Nothing says what it builds yet: one question -->
+  <CreateDefinition
+    v-if="creating && !draft.output"
+    ref="creatingRef"
+    :workspace-id="workspaceId"
+    :workspace-name="workspaceName"
+    :catalogue="catalogue"
+    :arriving="incoming"
+    :held="held"
+    @created="created"
+    @cancel="stopCreating()"
+  />
   <BuildQuestion
-    v-if="!draft.output"
+    v-else-if="!draft.output"
     :catalogue="catalogue"
     :input="draft.input"
     :arriving="incoming"
     :from="from"
     :editable="mayEdit"
+    :may-create="mayCreateDefinitions"
     :preview-input="(r) => previewSwitch({ input: r, output: draft.output })"
     @build="chooseOutput"
     @read="chooseInput"
+    @create="creating = true"
   />
 
   <div
@@ -496,6 +534,14 @@ const toneChip = { quiet: 'bg-amber-50 text-amber-800 ring-amber-200', problem: 
     confirm="Discard changes"
     @stay="guard.answer(false)"
     @discard="guard.answer(true)"
+  />
+  <DiscardDialog
+    :open="discardingNew"
+    title="Discard this new Definition?"
+    text="Nothing of it has been created yet. Nothing else changes."
+    confirm="Discard it"
+    @stay="discardingNew = false"
+    @discard="stopCreating(true)"
   />
   <DiscardDialog
     :open="confirmingLatest"

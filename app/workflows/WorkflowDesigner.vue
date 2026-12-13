@@ -174,7 +174,7 @@ function finishRemove(id: string) {
   selected.value = null
 }
 // --- Example data: this workspace's Definitions, and the step's configuration ---
-const { data: catalogueAnswer, error: catalogueError } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspace.id}/definitions/catalogue`, {
+const { data: catalogueAnswer, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspace.id}/definitions/catalogue`, {
   key: catalogueKey(props.workspace.id),
   lazy: true,
 })
@@ -527,6 +527,9 @@ async function loadLatest() {
       :workflow-title="title"
       :step-title="mappingTitle"
       :from="mappingFrom"
+      :workspace-name="workspace.name"
+      :may-create-definitions="!!catalogueAnswer?.mayCreate"
+      :refresh-catalogue="() => refreshCatalogue()"
       :catalogue="catalogue"
       :catalogue-failed="!!catalogueError"
       :incoming="mappingIncoming"
