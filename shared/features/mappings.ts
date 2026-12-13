@@ -267,6 +267,58 @@ export function resolveCopySource(input: DefinitionVersion, from: unknown, resol
   return { problem: 'malformed_copy' }
 }
 
+/**
+ * Every value a source may read in a contract, at any depth (inside local objects and referenced
+ * Definitions, resolved exactly), with the optional properties along each path. From the contract
+ * alone, never from data: what an editor offers, each exactly as resolvePath would resolve it.
+ */
+export function readablePaths(input: DefinitionVersion, resolve?: Resolve): ReadablePath[] {
+  const out: ReadablePath[] = []
+  const walk = (fields: readonly Field[], owner: string | null, at: PropertyPath, optional: readonly PropertyPath[], level: number) => {
+    if (level > MAX_OBJECT_LEVELS) return
+    for (const f of fields) {
+      const here = [...at, f.name]
+      const absent = f.optional === true ? [...optional, here] : optional
+      if (f.type === 'object') walk(f.fields, owner, here, absent, level + 1)
+      else if (f.type === 'reference') {
+        const found = resolveReference(f.definition, owner, resolve)
+        if (!('problem' in found)) walk(found.version.fields, found.version.workspaceId, here, absent, level + 1)
+      } else out.push({ path: here, type: f.type, optional: absent })
+    }
+  }
+  walk(input.fields, input.workspaceId, [], [], 1)
+  return out
+}
+
+/** A source object in a contract: a local object, or a referenced Definition (with its exact version). */
+export interface ObjectPath {
+  readonly path: PropertyPath
+  readonly definition?: DefinitionRef
+  readonly optional: readonly PropertyPath[]
+}
+
+/** Every source object in a contract, at any depth, with the optional properties along each path: what a presence condition or a copy may name. */
+export function objectPaths(input: DefinitionVersion, resolve?: Resolve): ObjectPath[] {
+  const out: ObjectPath[] = []
+  const walk = (fields: readonly Field[], owner: string | null, at: PropertyPath, optional: readonly PropertyPath[], level: number) => {
+    if (level > MAX_OBJECT_LEVELS) return
+    for (const f of fields) {
+      const here = [...at, f.name]
+      const absent = f.optional === true ? [...optional, here] : optional
+      if (f.type === 'object') {
+        out.push({ path: here, optional: absent })
+        walk(f.fields, owner, here, absent, level + 1)
+      } else if (f.type === 'reference') {
+        out.push({ path: here, definition: refOf(f.definition), optional: absent })
+        const found = resolveReference(f.definition, owner, resolve)
+        if (!('problem' in found)) walk(found.version.fields, found.version.workspaceId, here, absent, level + 1)
+      }
+    }
+  }
+  walk(input.fields, input.workspaceId, [], [], 1)
+  return out
+}
+
 /** Whether `prefix` is `path` or one of the properties on its way. */
 const isPrefix = (prefix: PropertyPath, path: PropertyPath) => prefix.length <= path.length && prefix.every((n, i) => n === path[i])
 /** The optional properties a presence guarantee doesn't cover: those not on the path of an object known to be present. */
@@ -340,6 +392,16 @@ function checkArgument(arg: unknown, input: DefinitionVersion, path: SourcePath,
       return { type: issues.length ? 'invalid' : signature.returns, issues, reads }
     }
   }
+}
+
+/**
+ * What a value source makes, exactly as checkMapping types it: a field type, a list of text, or
+ * 'invalid' when the check finds a problem in it. For an editor deciding what to offer next (an
+ * operation takes text, so it's offered on text); never a check of its own.
+ */
+export function sourceType(source: unknown, input: DefinitionVersion, options: CheckOptions): ArgumentType | 'invalid' {
+  if (isConstruction(source) || isCopy(source)) return 'invalid'
+  return checkArgument(source, input, [''], options.operations, options.resolve).type
 }
 
 export interface CheckOptions {

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
 import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
-import { applyMapping, getTransformConfiguration, saveMappingDraft } from '../server/utils/mappings'
+import { applyMapping, getTransformConfiguration, getWorkflowMappingSummaries, saveMappingDraft } from '../server/utils/mappings'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import type { MappingProperty } from '../shared/features/mappings'
@@ -95,6 +95,37 @@ describe('Reading a step’s Mapping', () => {
     expect(await w.read(w.outsider)).toEqual({ ok: false, reason: 'not_found' })
     const elsewhere = await world()
     expect(await getTransformConfiguration(sql(), elsewhere.owner.id, elsewhere.ws, w.workflow, w.transform)).toEqual({ ok: false, reason: 'not_found' })
+  })
+})
+
+describe('A Workflow’s Mappings at a glance', () => {
+  it('derives each Transform step’s standing from its saved draft and what it has applied, assessed the same way, for any member', async () => {
+    const w = await world()
+    const summaries = () => getWorkflowMappingSummaries(sql(), w.other.id, w.ws, w.workflow)
+    // Nothing saved: listed (a Transform step), assessed as an empty draft. The Console step isn't listed.
+    expect(await summaries()).toEqual({ ok: true, steps: [{ stepId: w.transform, draft: null, applied: null, state: 'incomplete', problems: { unfinished: 2, invalid: 0, unresolved: 0 } }] })
+    await w.save(w.maker, null)
+    await w.apply(w.maker, 1)
+    await w.save(w.maker, 1, { properties: [P('initials', call('reverse', prop('firstName')))] })
+    const read = await w.read(w.other)
+    const summary = await summaries()
+    expect(summary).toEqual({ ok: true, steps: [{
+      stepId: w.transform,
+      draft: { revision: 2, input: w.person1, output: w.badge1 },
+      applied: { input: w.person1, output: w.badge1, version: 1 },
+      state: 'invalid',
+      problems: { unfinished: 0, invalid: 1, unresolved: 0 },
+    }] })
+    // The same assessment the step's own read gives.
+    expect(read.ok && read.configuration.assessment.state).toBe('invalid')
+  })
+
+  it('is for members of the Workflow’s workspace only', async () => {
+    const w = await world()
+    expect(await getWorkflowMappingSummaries(sql(), w.outsider.id, w.ws, w.workflow)).toEqual({ ok: false, reason: 'not_found' })
+    const elsewhere = await world()
+    expect(await getWorkflowMappingSummaries(sql(), elsewhere.owner.id, elsewhere.ws, w.workflow)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await getWorkflowMappingSummaries(sql(), w.owner.id, w.ws, 'not-an-id')).toEqual({ ok: false, reason: 'not_found' })
   })
 })
 
