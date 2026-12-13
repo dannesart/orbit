@@ -4,7 +4,7 @@
   press away; what the selected property already uses is highlighted. Below, always: all of what it
   reads, searchable, in Definition Studio's tree language (ReadsTree), with "Use" on values that fit.
   What it reads, and what arrives at the step, are at its top (the `header` slot). The values that fit
-  carry the open property's accent, so the two read as one; all of the input is folded while they're
+  sit under the open property's name, on a quiet tint; all of the input is folded while they're
   offered (a press opens it).
 -->
 <script setup lang="ts">
@@ -67,8 +67,8 @@ const key = (p: readonly string[]) => JSON.stringify(p)
 
     <div class="min-h-0 flex-1 overflow-y-auto">
       <!-- For what's being chosen now: the values that fit, first -->
-      <!-- Tied to the open property by its accent: what it is, then what fits it -->
-      <div v-if="target && ctx.input.value" class="m-3 rounded-2xl bg-accent-50/50 p-2 ring-2 ring-accent-400" data-source-for>
+      <!-- For the open property: its name, then what fits it (a quiet tint: the open property stays the focus) -->
+      <div v-if="target && ctx.input.value" class="m-3 rounded-2xl bg-accent-50/50 p-2" data-source-for>
         <p class="flex flex-wrap items-baseline gap-x-1.5 px-1.5 pt-0.5 text-xs text-slate-500">
           <span class="font-mono text-sm font-semibold text-accent-700">{{ target.what }}</span>
           <span v-if="target.need">{{ typeWords[target.need] }}</span>
