@@ -183,6 +183,28 @@ export function madeCount(nodes: readonly OutputNode[]) {
   return { made: required.filter((n) => n.state === 'made').length, required: required.length }
 }
 
+/**
+ * The places still to do, in the order the output has them (depth first): each that needs a value or
+ * has a problem of its own. What's left out, or only partly made because of what's inside it, isn't
+ * one: the places inside it are.
+ */
+export function toDo(nodes: readonly OutputNode[]): OutputNode[] {
+  return nodes.flatMap((n) => [...(n.state === 'needed' || n.state === 'problem' ? [n] : []), ...toDo(n.children)])
+}
+
+/** The next place to do after `at` (in the output's order, coming round to the start), or null when there's none but it. */
+export function nextToDo(nodes: readonly OutputNode[], at: PropertyPath | null): OutputNode | null {
+  const list = toDo(nodes)
+  if (!at) return list[0] ?? null
+  const all: OutputNode[] = []
+  const walk = (ns: readonly OutputNode[]) => ns.forEach((n) => { all.push(n); walk(n.children) })
+  walk(nodes)
+  const here = all.findIndex((n) => samePath(n.path, at))
+  const after = list.find((n) => all.indexOf(n) > here)
+  const next = after ?? list[0] ?? null
+  return next && !samePath(next.path, at) ? next : null
+}
+
 /** Whether a place's name or path matches a search ("address › street", "address.street"). */
 const matches = (path: PropertyPath, q: string) =>
   path.at(-1)!.toLowerCase().includes(q) || path.join(' › ').toLowerCase().includes(q) || path.join('.').toLowerCase().includes(q)

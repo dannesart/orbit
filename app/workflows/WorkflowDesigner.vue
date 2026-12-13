@@ -206,6 +206,12 @@ const mappingIncoming = computed(() => {
   const incoming = incomingContract(graph.value, mappingStep.value, appliedOutput)
   return incoming.kind === 'known' ? incoming.definition : null
 })
+/** The step what arrives at the Mapping's step comes from, by its title (context in Mapping Studio). */
+const mappingFrom = computed(() => {
+  if (!mappingStep.value || !graph.value.steps.some((s) => s.id === mappingStep.value)) return null
+  const incoming = incomingContract(graph.value, mappingStep.value, appliedOutput)
+  return incoming.kind !== 'none' && 'from' in incoming && incoming.from ? stepLabel(graph.value, incoming.from) : null
+})
 /** Whether a step is in the Workflow's draft as saved (Mapping Studio works with the saved Workflow). */
 const isSaved = (stepId: string) => saved.value.draft.graph.steps.some((s) => s.id === stepId)
 function openMapping() {
@@ -518,7 +524,9 @@ async function loadLatest() {
       :workspace-id="workspace.id"
       :workflow-id="workflow.id"
       :step-id="mappingStep"
+      :workflow-title="title"
       :step-title="mappingTitle"
+      :from="mappingFrom"
       :catalogue="catalogue"
       :catalogue-failed="!!catalogueError"
       :incoming="mappingIncoming"

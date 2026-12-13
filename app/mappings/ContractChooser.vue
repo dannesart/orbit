@@ -1,6 +1,6 @@
 <!--
   What a Mapping reads, or what it builds: an exact Definition version of this workspace, shown as the
-  Library shows it, and chosen with the Designer's own Definition picker. Changing it is never silent:
+  Library shows it, and chosen with its exact version in one step (DefinitionChoice). Changing it is never silent:
   when the change would set properties aside, the chooser says which first, in place, and nothing moves
   until "Use it" (Undo still brings everything back). A change that moves nothing happens at once.
 -->
@@ -9,13 +9,17 @@ import type { DefinitionRef } from '#shared/features/definitions'
 import type { Catalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
-import DefinitionPicker from '~/workflows/DefinitionPicker.vue'
+import DefinitionChoice from './DefinitionChoice.vue'
 
 const props = defineProps<{
   role: 'reads' | 'builds'
   current: DefinitionRef | null
   catalogue: Catalogue
   editable: boolean
+  /** Said in a word inline, rather than as a tile (what it reads, beside what it builds). */
+  compact?: boolean
+  /** What arrives at the step: marked in the list (reads). */
+  arriving?: DefinitionRef | null
   /** What choosing `ref` would set aside and bring back (switching.ts), before anything moves. */
   preview: (ref: DefinitionRef) => { setAside: readonly string[]; restored: readonly string[] }
 }>()
@@ -55,6 +59,22 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
 <template>
   <div ref="root" class="relative min-w-0" :data-contract="role">
     <button
+      v-if="compact"
+      ref="trigger"
+      type="button"
+      class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-medium transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-default disabled:hover:bg-transparent"
+      :class="current ? 'text-slate-700' : 'text-amber-700'"
+      :disabled="!editable"
+      :aria-expanded="open"
+      :aria-label="`${title}: ${current ? words : 'nothing chosen yet'}${editable ? '. Change' : ''}`"
+      :data-contract-trigger="role"
+      @click="open ? close() : (open = true)"
+    >
+      <span class="truncate">{{ current ? words : 'Choose what it reads' }}</span>
+      <DefinitionsIcon v-if="editable" name="down" class="size-3 shrink-0 text-slate-400" />
+    </button>
+    <button
+      v-else
       ref="trigger"
       type="button"
       class="flex max-w-full min-w-0 items-center gap-2 rounded-2xl bg-white py-1.5 pr-2.5 pl-1.5 text-left ring-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-default"
@@ -75,7 +95,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
     </button>
     <div
       v-if="open"
-      class="absolute top-full left-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] animate-rise rounded-3xl border border-slate-200/80 bg-white p-4 shadow-float"
+      class="absolute top-full left-0 z-50 mt-2 max-h-[min(32rem,70dvh)] w-[min(30rem,calc(100vw-2rem))] animate-rise overflow-y-auto rounded-3xl border border-slate-200/80 bg-white p-3 shadow-float"
       role="dialog"
       :aria-label="role === 'reads' ? 'Choose what it reads' : 'Choose what it builds'"
       data-contract-panel
@@ -84,7 +104,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
       <template v-if="pending">
         <p class="text-sm font-semibold text-slate-900">Use {{ catalogue.label(pending.ref) }}?</p>
         <p class="mt-1.5 text-sm text-slate-600" data-contract-moves>
-          {{ pending.setAside.length === 1 ? `${pending.setAside[0]} doesn’t fit it, so it’s set aside: kept in the draft, listed under Builds, and back when something it fits is chosen again.` : `${names(pending.setAside)} don’t fit it, so they’re set aside: kept in the draft, listed under Builds, and back when something they fit is chosen again.` }}
+          {{ pending.setAside.length === 1 ? `${pending.setAside[0]} doesn’t fit it, so it’s set aside: kept in the draft, listed with what it builds, and back when something it fits is chosen again.` : `${names(pending.setAside)} don’t fit it, so they’re set aside: kept in the draft, listed with what it builds, and back when something they fit is chosen again.` }}
           <template v-if="pending.restored.length"> {{ names(pending.restored) }} {{ pending.restored.length === 1 ? 'comes' : 'come' }} back.</template>
         </p>
         <div class="mt-3 flex items-center gap-3">
@@ -93,9 +113,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
         </div>
       </template>
       <template v-else>
-        <p class="mb-3 text-sm text-slate-600">{{ role === 'reads' ? 'The exact Definition version it reads.' : 'The exact Definition version it builds.' }}</p>
-        <DefinitionPicker :catalogue="catalogue" :current="current" :id-prefix="`mapping-${role}`" @choose="choose" @cancel="close()" />
-        <button v-if="!current" type="button" class="link mt-2 text-sm" @click="close()">Cancel</button>
+        <p class="mb-2 px-1 text-xs font-medium text-slate-500">{{ role === 'reads' ? 'What it reads' : 'What it builds' }}</p>
+        <DefinitionChoice :catalogue="catalogue" :current="current" :arriving="arriving" :id-prefix="`mapping-${role}`" @choose="(r) => (current && r.id === current.id && r.version === current.version ? close() : choose(r))" />
       </template>
     </div>
   </div>

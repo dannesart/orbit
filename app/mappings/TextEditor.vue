@@ -1,7 +1,7 @@
 <!--
   How a text property is made: chosen value first (a value of the input, fixed text, or values combined
   in order), then steps. Nothing made yet: the choices are shown at once. While this is open, choosing a
-  value in the Reads tree uses it here: as the value (its steps kept), or as the next part of a
+  value in the input browser uses it here: as the value (its steps kept), or as the next part of a
   combination. Adapted from the approved experiment's ValueSlot (d166c65).
 -->
 <script setup lang="ts">
@@ -26,7 +26,7 @@ function addPart(next: Piece) {
   if (piece.value) set(combineWith(piece.value, next))
 }
 
-// Choosing in the Reads tree while nothing else is choosing: the value (its steps kept), or the next part.
+// Choosing in the input browser while nothing else is choosing: the value (its steps kept), or the next part.
 const id = Symbol('text')
 let remove = () => {}
 function register() {
@@ -50,7 +50,7 @@ onBeforeUnmount(() => remove())
 <template>
   <div class="min-w-0" data-text-editor>
     <template v-if="!piece">
-      <ValuePicker v-if="ctx.editable.value" need="string" :what="label" heading="Make it from the input" :cancellable="false" @pick="set" />
+      <ValuePicker v-if="ctx.editable.value" flat need="string" :what="label" :cancellable="false" @pick="set" />
       <p v-else class="text-sm text-slate-500">Nothing makes it.</p>
     </template>
     <AdvancedSource v-else-if="piece.kind === 'advanced'" :expression="piece.expression" :problems="issues.map((i) => i.words)" clearable @clear="emit('set', null)" />

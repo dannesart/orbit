@@ -17,7 +17,10 @@ const props = defineProps<{
   workspaceId: string
   workflowId: string
   stepId: string
+  workflowTitle: string
   stepTitle: string
+  /** The step what arrives comes from, by its title. */
+  from: string | null
   catalogue: Catalogue | null
   catalogueFailed: boolean
   /** What arrives at the step, when it's known (a brand-new Mapping starts by reading it). */
@@ -47,23 +50,27 @@ onMounted(() => heading.value?.focus())
 </script>
 
 <template>
-  <div class="fixed inset-0 z-40 flex flex-col bg-slate-50" role="dialog" aria-modal="true" :aria-label="`Mapping Studio: ${stepTitle}`" data-mapping-studio>
+  <div class="fixed inset-0 z-40 flex flex-col bg-canvas" role="dialog" aria-modal="true" :aria-label="`Mapping Studio: ${stepTitle}`" data-mapping-studio>
     <MappingWorkbench
       v-if="view && catalogue"
       :view="view"
       :catalogue="catalogue"
+      :workflow-title="workflowTitle"
       :step-title="stepTitle"
       :url="url"
       :incoming="incoming"
+      :from="from"
       @close="emit('close')"
       @changed="emit('changed')"
     />
     <template v-else>
       <header class="flex items-center gap-2 border-b border-slate-200/80 bg-white px-3 py-2.5 sm:px-4">
-        <button type="button" class="btn-icon btn-compact rounded-full" aria-label="Back to the Designer" title="Back to the Designer" data-studio-back @click="emit('close')">
+        <button type="button" class="btn-icon btn-compact rounded-full text-accent-600 hover:bg-accent-50 hover:text-accent-700" :aria-label="`Back to ${workflowTitle}`" :title="`Back to ${workflowTitle}`" data-studio-back @click="emit('close')">
           <WorkspaceNavIcon name="back" class="size-5" />
         </button>
-        <h1 ref="heading" tabindex="-1" class="truncate text-sm font-semibold text-slate-900 outline-none">Mapping · {{ stepTitle }}</h1>
+        <span class="truncate text-sm text-slate-500">{{ workflowTitle }}</span>
+        <span class="text-slate-300" aria-hidden="true">›</span>
+        <h1 ref="heading" tabindex="-1" class="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900 outline-none"><StepIcon name="transform" class="size-4 shrink-0 text-slate-500" /><span class="truncate">{{ stepTitle }}</span></h1>
       </header>
       <main class="grid flex-1 place-items-center px-4">
         <div v-if="(loading || !catalogue) && !problem && !catalogueFailed" class="flex items-center gap-2 text-sm text-slate-500" role="status" data-studio-loading>
@@ -89,7 +96,7 @@ onMounted(() => heading.value?.focus())
             <p class="mt-1 text-sm text-slate-600">Nothing was changed. This is a problem reaching it.</p>
             <button type="button" class="link mt-3 text-sm" :disabled="loading" @click="load">{{ loading ? 'Trying again…' : 'Try again' }}</button>
           </template>
-          <p class="mt-3 text-sm"><button type="button" class="link" @click="emit('close')">‹ Back to the Designer</button></p>
+          <p class="mt-3 text-sm"><button type="button" class="link" @click="emit('close')">‹ Back to {{ workflowTitle }}</button></p>
         </div>
       </main>
     </template>

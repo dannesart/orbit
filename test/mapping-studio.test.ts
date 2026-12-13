@@ -16,7 +16,7 @@ import { mappingStanding } from '../app/mappings/standing'
 import { describeSource } from '../app/mappings/summary'
 import { asideReason, restore, switchContracts } from '../app/mappings/switching'
 import { stepCard } from '../app/workflows/steps'
-import { findInTree, inputTree, madeCount, outputTree, readsOf, revealFor } from '../app/mappings/trees'
+import { findInTree, inputTree, madeCount, nextToDo, outputTree, readsOf, revealFor, toDo } from '../app/mappings/trees'
 
 const W = '11111111-1111-4111-8111-111111111111'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -166,6 +166,17 @@ describe('the trees', () => {
     expect(madeCount(tree)).toEqual({ made: 1, required: 3 })
     expect(readsOf(properties[2]!.source)).toEqual([['home', 'street']])
     expect([...revealFor([['home', 'street']])]).toEqual([JSON.stringify(['home'])])
+
+    // What's still to do, in the output's order: offered as "Next to do", never taken for the person.
+    expect(toDo(tree).map((n) => n.path.join('.'))).toEqual(['age', 'office.street', 'office.city'])
+    expect(nextToDo(tree, null)?.path).toEqual(['age'])
+    expect(nextToDo(tree, ['displayName'])?.path).toEqual(['age'])
+    expect(nextToDo(tree, ['age'])?.path).toEqual(['office', 'street'])
+    expect(nextToDo(tree, ['office'])?.path).toEqual(['office', 'street'])
+    expect(nextToDo(tree, ['office', 'city'])?.path).toEqual(['age']) // round to the start
+    const one = tree.filter((n) => n.name !== 'office' && n.name !== 'age')
+    expect(nextToDo(one, ['displayName'])).toBeNull()
+    expect(nextToDo(tree.filter((n) => n.name === 'age'), ['age'])).toBeNull() // only the one it's at
   })
 
   it('types a source exactly as the shared check does', () => {

@@ -1,7 +1,7 @@
 // What Mapping Studio's editors share while one Mapping is open: its contracts, the step's Transform
 // version's operations, the shared assessment's problems, and the one way to change a place. Also
 // what a value is being chosen for right now (a pick target), so a value can be chosen straight from
-// the Reads tree, which is always in view, as well as from a list in the inspector.
+// the input browser as well as from the values offered in the property editor.
 import type { ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue'
 import type { DefinitionRef, DefinitionVersion, FieldType, PropertyPath, Resolve } from '#shared/features/definitions'
 import type { MappingProblem } from '#shared/features/mappingDrafts'
@@ -30,6 +30,10 @@ export interface StudioContext {
   readonly set: (path: PropertyPath, next: Expression | null, typing?: boolean) => void
   /** Selects an output place in the inspector. */
   readonly select: (path: PropertyPath) => void
+  /** The step's Feature version in words ("Transform v1"): what can and can't be done is its. */
+  readonly feature: string
+  /** Opens all of what it reads (the input browser) beside the property editor. */
+  readonly browse: () => void
   /** What a value is being chosen for now: the last one registered wins. */
   readonly targets: ShallowRef<readonly PickTarget[]>
 }

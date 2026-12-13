@@ -1,5 +1,5 @@
 <!--
-  The selected output place, beside the trees: where it is (the objects it's inside, each selectable),
+  The selected output place, beside what it builds: where it is (the objects it's inside, each selectable),
   what it is, and how it's made. Exactly that place, at any depth, always as part of its top-level
   property (scope.ts): its editor is given what makes it, its field and what's known to be present
   around it, and what it sets goes back through the objects around it. Adapted from the approved
@@ -19,7 +19,7 @@ import { scopeAt } from './scope'
 import TextEditor from './TextEditor.vue'
 import { type OutputNode, samePath } from './trees'
 
-const props = defineProps<{ path: PropertyPath; node: OutputNode; properties: readonly MappingProperty[]; output: DefinitionVersion }>()
+const props = defineProps<{ path: PropertyPath; node: OutputNode; properties: readonly MappingProperty[]; output: DefinitionVersion; next: OutputNode | null }>()
 const emit = defineEmits<{ close: [] }>()
 const ctx = inject(STUDIO)!
 
@@ -68,7 +68,7 @@ const parent = computed(() => crumbs.value.at(-1) ?? null)
         </p>
       </div>
       <button v-if="node.source && ctx.editable.value" type="button" class="link mt-0.5 shrink-0 text-xs text-slate-500" :aria-label="`Clear how ${where} is made`" data-place-clear @click="set(null)">Clear</button>
-      <button type="button" class="btn-icon btn-sm shrink-0 rounded-full" aria-label="Close" data-place-close @click="emit('close')">
+      <button type="button" class="btn-icon btn-sm shrink-0 rounded-full lg:hidden" aria-label="Close" data-place-close @click="emit('close')">
         <StepIcon name="close" class="size-4" />
       </button>
     </header>
@@ -80,12 +80,20 @@ const parent = computed(() => crumbs.value.at(-1) ?? null)
         <button type="button" class="link mt-2 text-sm" @click="ctx.select(blocked.at)">Go to {{ blocked.at.at(-1) }}</button>
       </div>
       <template v-else-if="place">
-        <p class="mb-3 text-xs font-medium text-slate-500">{{ kind === 'object' ? 'How it’s made' : 'Where its value comes from' }}</p>
+        <p v-if="kind === 'object'" class="mb-3 text-xs font-medium text-slate-500">How it’s made</p>
         <ObjectEditor v-if="kind === 'object'" :key="where" :source="place.source" :field="place.field" :path="path" :issues="issues" :rows="node.children" :extras="node.extras" @set="set" @select="ctx.select" />
         <TextEditor v-else-if="kind === 'string'" :key="where" :source="place.source" :label="where" :issues="issues" @set="set" />
         <ScalarEditor v-else-if="kind === 'number' || kind === 'boolean'" :key="where" :source="place.source" :type="kind" :label="where" :issues="issues" @set="set" />
         <p v-if="!place.source && node.optional && kind !== 'object'" class="mt-3 text-xs text-slate-500">Optional: left out until something makes it.</p>
       </template>
     </div>
+    <!-- When there's more to do: a way to it, never taken for the person -->
+    <footer v-if="next && ctx.editable.value" class="flex items-center justify-end border-t border-slate-100 px-5 py-2.5">
+      <button type="button" class="group inline-flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500" :aria-label="`Next to do: ${next.path.join(' › ')}`" data-place-next @click="ctx.select(next.path)">
+        Next to do
+        <span class="min-w-0 truncate font-mono font-medium text-slate-700 group-hover:text-slate-900">{{ next.path.join(' › ') }}</span>
+        <DefinitionsIcon name="chevron" class="size-3 shrink-0" />
+      </button>
+    </footer>
   </section>
 </template>
