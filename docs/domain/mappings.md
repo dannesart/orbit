@@ -111,8 +111,6 @@ Transform v1's configuration is available because this whole journey works. Noth
 
 ## Not covered yet
 
-- **Running a Mapping** (Mission 9): evaluation, previews of values, the execution boundary and run evidence.
-  - The approved experiment's evaluator (d166c65, `shared/features/mappings.ts`, `evaluate` and `evaluatePresent`) is preserved there for reuse.
-  - It takes exactly the operation signatures above, plus each operation's behaviour.
+- **Previews of values** in Mapping Studio. A Mapping now runs in an Execution ([executions.md](executions.md)): the step's applied version, on the server, through the execution boundary, with the approved experiment's evaluator (d166c65) and Transform v1's operation behaviour (`server/execution/`). A preview would use the same evaluator; it isn't built.
 - Executable Workflow publication, with its steps' applied Mapping versions (Mission 9).
 - Assistant access to Mappings.

@@ -409,3 +409,41 @@ describe('A Transform step’s Mapping over HTTP', () => {
     expect((await api(summaries)).status).toBe(401)
   })
 })
+
+describe('Running a Workflow over HTTP', () => {
+  it('answers a run with what the Console showed, never cached; reading the run later never has it', async () => {
+    const w = await world()
+    const person = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'name', type: 'string' }])
+    if (!person.ok) throw new Error('not made')
+    const workflow = await made(w, w.member)
+    const [example, consoleStep] = [randomUUID(), randomUUID()]
+    const graph = {
+      steps: [
+        { id: example, kind: 'example', position: { x: 0, y: 0 }, example: { definition: { id: person.definition.id, version: 1 }, values: { name: 'Zelda Quill 7719' } } },
+        { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 200, y: 0 } },
+      ],
+      connections: [{ source: example, target: consoleStep }],
+    }
+    expect((await save(w.ws, workflow.id, w.member, draft({ graph }))).status).toBe(200)
+
+    const runs = `/api/workspaces/${w.ws}/executions`
+    const res = await api(runs, w.other, { method: 'POST', body: body({ workflowId: workflow.id }) })
+    expect(res.status).toBe(201)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    const answer = await res.json()
+    expect(answer.execution.outcome).toBe('succeeded')
+    expect(answer.shown).toEqual([{ stepId: consoleStep, data: { name: 'Zelda Quill 7719' } }])
+
+    for (const path of [runs, `${runs}/${answer.execution.id}`]) {
+      const later = await api(path, w.member)
+      expect(later.status).toBe(200)
+      expect(later.headers.get('cache-control')).toBe('private, no-store')
+      expect(await later.text()).not.toContain('Zelda')
+    }
+    // Refusals are never cached either, and say nothing ran.
+    const refused = await api(runs, w.outsider, { method: 'POST', body: body({ workflowId: workflow.id }) })
+    expect(refused.status).toBe(404)
+    expect(refused.headers.get('cache-control')).toBe('private, no-store')
+    expect((await api(runs, undefined, { method: 'POST', body: body({ workflowId: workflow.id }) })).status).toBe(401)
+  })
+})

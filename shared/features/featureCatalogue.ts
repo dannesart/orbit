@@ -215,7 +215,7 @@ const consoleV1: FeatureVersion = {
     },
   ],
   offered: true,
-  implementation: { configuration: 'none-needed', execution: 'not-built' },
+  implementation: { configuration: 'none-needed', execution: 'available' },
 }
 
 const transformV1: FeatureVersion = {
@@ -296,7 +296,7 @@ const transformV1: FeatureVersion = {
     },
   ],
   offered: true,
-  implementation: { configuration: 'available', execution: 'not-built' },
+  implementation: { configuration: 'available', execution: 'available' },
 }
 
 const freeze = <T>(value: T): T => {

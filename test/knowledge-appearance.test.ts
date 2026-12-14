@@ -91,8 +91,8 @@ describe('A document’s appearance', () => {
     await expect(w.db`UPDATE orbit.knowledge_documents SET created_by = ${w.member.id} WHERE id = ${doc.id}`).rejects.toThrow()
   })
 
-  it('migration 021 is additive: on a database at 019 with documents, it gives every one the neutral book and changes nothing else', async () => {
-    const old = await startTestDatabase({ upTo: '019_mappings.sql' })
+  it('migration 021 is additive: on a database at 020 with documents, it gives every one the neutral book and changes nothing else', async () => {
+    const old = await startTestDatabase({ upTo: '020_executions.sql' })
     try {
       const db = old.sql
       const owner = await person('Olive', db)

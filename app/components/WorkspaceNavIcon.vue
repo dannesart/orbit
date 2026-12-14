@@ -1,12 +1,12 @@
 <!--
   The workspace navigation's icons, in the style of Orbit's menu icons (16×16, 1.5 stroke).
-  Home is a small orbit with its moon; Workflows is one step handing on to the next; Definitions is a card listing what something contains (the
+  Home is a small orbit with its moon; Workflows is one step handing on to the next; Executions is a run, set going; Definitions is a card listing what something contains (the
   Definitions Library's own icon); Features is a part, a capability that fits into a flow; Knowledge is an open book; Settings and About are the icons the workspace menu used.
   The personal area's: Profile is a person; Assistants is a small bot. Back is the way out of an area (PlaceNav's `back`).
   Decorative: the navigation always shows the label beside it.
 -->
 <script lang="ts">
-export type NavIconName = 'home' | 'workflows' | 'definitions' | 'features' | 'knowledge' | 'people' | 'settings' | 'about' | 'profile' | 'assistants' | 'back'
+export type NavIconName = 'home' | 'workflows' | 'executions' | 'definitions' | 'features' | 'knowledge' | 'people' | 'settings' | 'about' | 'profile' | 'assistants' | 'back'
 </script>
 
 <script setup lang="ts">
@@ -24,6 +24,10 @@ defineProps<{ name: NavIconName }>()
       <rect x="1.75" y="2.75" width="5" height="4" rx="1.25" />
       <rect x="9.25" y="9.25" width="5" height="4" rx="1.25" />
       <path d="M6.75 4.75h2.5a2 2 0 0 1 2 2v2.5" />
+    </template>
+    <template v-else-if="name === 'executions'">
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.75 5.6v4.8L10.6 8Z" fill="currentColor" stroke-width="1.25" />
     </template>
     <template v-else-if="name === 'definitions'">
       <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" />

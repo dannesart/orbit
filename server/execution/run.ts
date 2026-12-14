@@ -1,0 +1,202 @@
+// Running a Workflow's frozen composition, start to end: Orbit's execution boundary around every step
+// (the approved experiment's invoke, d166c65 shared/features/features.ts, on production's model).
+// Pure and in memory: nothing here reads or writes storage, and nothing leaves Orbit. What it's given
+// was read in one snapshot by the caller (server/utils/executions.ts), which records what it returns.
+//
+// Around every Feature step, the boundary does what the Feature never does:
+//   1. resolves what it's handed, exactly, in this workspace (the one resolver it's given), and checks
+//      the whole contract resolves (checkContract);
+//   2. validates the data against that exact Definition version, whoever made it;
+//   3. for a Feature configured by a Mapping: the step's applied Mapping version (never a draft) must
+//      read exactly that Definition version, and the version running it must accept the Mapping;
+//   4. runs it on a private frozen copy; then checks what came back: a pass-through hands on exactly
+//      what it received, a Mapping's output satisfies exactly the Definition version it builds.
+// Each step ends exactly one way, and only as the boundary saw it:
+//   succeeded       it ran, and what it handed on satisfies its contract
+//   not_attempted   it never ran (nothing it could do happened): refused before running, or never
+//                   reached because the step before it handed nothing on
+//   failed          it ran, and threw or broke its contract; its result went nowhere
+// Evidence is references, kinds and locations only, never the data itself: what a Console showed is
+// returned beside the evidence for the person who ran it, never inside it.
+import type { Data, DefinitionIssue, DefinitionRef, Issue, PropertyPath, Resolve } from '#shared/features/definitions'
+import { checkContract, frozenCopy, kindOf, refOf, sameData, sameDefinition, validate } from '#shared/features/definitions'
+import { type ExampleConfig, exampleReadiness } from '#shared/features/exampleData'
+import type { FeatureRef } from '#shared/features/featureCatalogue'
+import { type MappingIssue, type MappingProperty, checkMapping } from '#shared/features/mappings'
+import { executionFor } from './features'
+
+/** One step of the frozen composition, in the order the run takes them. */
+export interface FrozenStep {
+  readonly id: string
+  readonly kind: 'example' | 'feature'
+  /** What it was called when it ran. */
+  readonly title: string
+  readonly feature?: FeatureRef
+  /** Example data: the exact Definition version it says its information is. */
+  readonly example?: DefinitionRef | null
+  /** A step configured by a Mapping: the version it had applied when it ran (null: none). Drafts never run. */
+  readonly mapping?: AppliedMapping | null
+}
+
+export interface AppliedMapping {
+  readonly mappingId: string
+  readonly version: number
+  readonly input: DefinitionRef
+  readonly output: DefinitionRef
+}
+
+export type StepOutcome =
+  | { readonly kind: 'succeeded' }
+  | { readonly kind: 'not_attempted'; readonly reason: 'not_reached' }
+  | { readonly kind: 'not_attempted'; readonly reason: 'not_configured' | 'not_executable' | 'not_found' }
+  | { readonly kind: 'not_attempted'; readonly reason: 'invalid_input'; readonly issues: readonly Issue[] }
+  | { readonly kind: 'not_attempted'; readonly reason: 'contract_mismatch'; readonly expected: DefinitionRef; readonly actual: DefinitionRef }
+  | { readonly kind: 'not_attempted'; readonly reason: 'invalid_mapping'; readonly issues: readonly MappingIssue[] }
+  | { readonly kind: 'not_attempted'; readonly reason: 'invalid_contract'; readonly definition: DefinitionRef; readonly issues: readonly DefinitionIssue[] }
+  /** Only the error's kind: a message can quote the data that caused it. */
+  | { readonly kind: 'failed'; readonly reason: 'threw'; readonly error: string }
+  | { readonly kind: 'failed'; readonly reason: 'invalid_output'; readonly issues: readonly Issue[] }
+  | { readonly kind: 'failed'; readonly reason: 'pass_through_broken' }
+
+/** What happened at one step: references, kinds and locations, never data. */
+export interface StepEvidence {
+  readonly stepId: string
+  readonly outcome: StepOutcome
+  /** The exact Definition version it was actually handed (absent: nothing reached it). */
+  readonly input?: DefinitionRef
+  /**
+   * The exact Definition version it actually handed on: only when it succeeded. Never what it was
+   * expected or declared to hand on (that's the frozen composition's: `example`, `mapping.output`).
+   */
+  readonly output?: DefinitionRef
+  /** Which properties what it handed on has, by path (names only: its Definition's, never values). */
+  readonly present?: readonly PropertyPath[]
+}
+
+/** What a run needs besides its composition, read with it in one snapshot. */
+export interface RunInputs {
+  /** Exactly this workspace's Definition versions (the one resolver). */
+  readonly resolve: Resolve
+  /** The start step's information, as saved. Used to run, never recorded. */
+  readonly example: ExampleConfig | undefined
+  /** An applied Mapping version's properties (immutable), by its identity. */
+  readonly properties: (mapping: AppliedMapping) => readonly MappingProperty[] | null
+}
+
+export interface RunResult {
+  readonly outcome: 'succeeded' | 'failed'
+  readonly steps: readonly StepEvidence[]
+  /** What each Console showed, for the person who ran it: never recorded. */
+  readonly shown: readonly { readonly stepId: string; readonly data: Data }[]
+}
+
+interface Handed { readonly definition: DefinitionRef; readonly data: Data }
+
+/** Every property path the data has, objects and values alike (validated data: names are its Definition's). */
+export function presentPaths(data: Data, at: PropertyPath = []): PropertyPath[] {
+  return Object.keys(data).sort().flatMap((name) => {
+    const path = [...at, name]
+    const value = data[name]
+    return kindOf(value) === 'object' ? [path, ...presentPaths(value as Data, path)] : [path]
+  })
+}
+
+const errorKind = (error: unknown) => (error instanceof Error ? error.name : 'Error')
+
+/** The start: the Example data step's information, exactly as its Definition version describes it, or why not. */
+function start(step: FrozenStep, inputs: RunInputs): { evidence: StepEvidence; handed?: Handed } {
+  const readiness = exampleReadiness(inputs.example, inputs.resolve)
+  switch (readiness.state) {
+    case 'unconfigured': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_configured' } } }
+    case 'unavailable': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_found' } } }
+    // Nothing was handed on, so no `output`: which version it declares is the composition's (`example`), never evidence.
+    case 'incomplete': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'invalid_input', issues: readiness.issues } } }
+    case 'ready': {
+      const data = frozenCopy(readiness.data)
+      const definition = refOf(readiness.definition)
+      return { evidence: { stepId: step.id, outcome: { kind: 'succeeded' }, output: definition, present: presentPaths(data) }, handed: { definition, data } }
+    }
+  }
+}
+
+/** One Feature step, through the boundary. */
+function invoke(step: FrozenStep, handed: Handed, inputs: RunInputs, shown: RunResult['shown'][number][]): { evidence: StepEvidence; handed?: Handed } {
+  const base = { stepId: step.id, input: refOf(handed.definition) }
+  const end = (outcome: StepOutcome) => ({ evidence: { ...base, outcome } })
+  const implementation = step.feature ? executionFor(step.feature) : null
+  if (!implementation) return end({ kind: 'not_attempted', reason: 'not_executable' })
+
+  // 1. What it's handed resolves here, exactly, as a whole contract.
+  const inputDefinition = inputs.resolve(handed.definition)
+  if (!inputDefinition) return end({ kind: 'not_attempted', reason: 'not_found' })
+  const inputContract = checkContract(inputDefinition, inputs.resolve)
+  if (inputContract.length) return end({ kind: 'not_attempted', reason: 'invalid_contract', definition: refOf(inputDefinition), issues: inputContract })
+  // 2. It is what it claims to be, whoever made it.
+  const inputIssues = validate(inputDefinition, handed.data, inputs.resolve)
+  if (inputIssues.length) return end({ kind: 'not_attempted', reason: 'invalid_input', issues: inputIssues })
+  const data = frozenCopy(handed.data)
+
+  if (implementation.kind === 'pass-through') {
+    const seen: Data[] = []
+    let returned: unknown
+    try {
+      returned = implementation.run(data, { inspect: (d) => seen.push(frozenCopy(d)) })
+    } catch (error) {
+      return end({ kind: 'failed', reason: 'threw', error: errorKind(error) })
+    }
+    // 4. Pass-through means exactly that: the same data, with the same Definition version.
+    if (!sameData(returned, data)) return end({ kind: 'failed', reason: 'pass_through_broken' })
+    for (const d of seen) shown.push({ stepId: step.id, data: d })
+    return { evidence: { ...base, outcome: { kind: 'succeeded' }, output: refOf(handed.definition), present: presentPaths(data) }, handed: { definition: refOf(handed.definition), data } }
+  }
+
+  // 3. A Mapping step runs only its applied version: with none, there's nothing to run.
+  const mapping = step.mapping ?? null
+  if (!mapping) return end({ kind: 'not_attempted', reason: 'not_configured' })
+  const properties = inputs.properties(mapping)
+  const outputDefinition = inputs.resolve(mapping.output)
+  if (!properties || !inputs.resolve(mapping.input) || !outputDefinition) return end({ kind: 'not_attempted', reason: 'not_found' })
+  // Exact identity: alike isn't enough.
+  if (!sameDefinition(mapping.input, handed.definition)) return end({ kind: 'not_attempted', reason: 'contract_mismatch', expected: refOf(mapping.input), actual: refOf(handed.definition) })
+  const outputContract = checkContract(outputDefinition, inputs.resolve)
+  if (outputContract.length) return end({ kind: 'not_attempted', reason: 'invalid_contract', definition: refOf(outputDefinition), issues: outputContract })
+  const mappingIssues = checkMapping(properties, inputDefinition, outputDefinition, { operations: implementation.operations, resolve: inputs.resolve })
+  if (mappingIssues.length) return end({ kind: 'not_attempted', reason: 'invalid_mapping', issues: mappingIssues })
+
+  let produced: unknown
+  try {
+    produced = implementation.run(data, frozenCopy(properties))
+  } catch (error) {
+    return end({ kind: 'failed', reason: 'threw', error: errorKind(error) })
+  }
+  // 4. Nothing leaves unless it satisfies the output contract.
+  const outputIssues = validate(outputDefinition, produced, inputs.resolve)
+  if (outputIssues.length) return end({ kind: 'failed', reason: 'invalid_output', issues: outputIssues })
+  const made = frozenCopy(produced as Data)
+  return { evidence: { ...base, outcome: { kind: 'succeeded' }, output: refOf(outputDefinition), present: presentPaths(made) }, handed: { definition: refOf(outputDefinition), data: made } }
+}
+
+/**
+ * Runs the composition's steps in order: the start, then each Feature step on what the one before it
+ * handed on. Once a step hands nothing on, every step after it is not reached. Succeeded only when
+ * every step did.
+ */
+export function runComposition(steps: readonly FrozenStep[], inputs: RunInputs): RunResult {
+  const evidence: StepEvidence[] = []
+  const shown: RunResult['shown'][number][] = []
+  let handed: Handed | undefined
+  let stopped = false
+  for (const step of steps) {
+    if (stopped) {
+      evidence.push({ stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_reached' } })
+      continue
+    }
+    const result = step.kind === 'example'
+      ? start(step, inputs)
+      : handed ? invoke(step, handed, inputs, shown) : { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_reached' } } as StepEvidence }
+    evidence.push(result.evidence)
+    handed = result.handed
+    if (!handed) stopped = true
+  }
+  return { outcome: evidence.every((e) => e.outcome.kind === 'succeeded') ? 'succeeded' : 'failed', steps: evidence, shown }
+}

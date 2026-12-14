@@ -4,6 +4,7 @@ import {
   FEATURES, type Feature, type FeatureVersion, featureById, featureKey, latestVersion, offeredVersions, resolvableWords, resolveFeature,
 } from '../shared/features/featureCatalogue'
 import { parseGraph } from '../shared/features/workflowGraph'
+import { executionFor, executionProblems } from '../server/execution/features'
 import { STEP_CHOICES, featureSpecPath } from '../app/workflows/steps'
 import { availabilityOf, contractKindWords, featurePath, featuresViewOf, searchFeatures, versionRange } from '../app/features/library'
 
@@ -38,8 +39,8 @@ describe('Orbit’s Feature catalogue', () => {
     // Implementation availability changes only when the implementation exists and is tested (features.md):
     // Transform's configuration becomes available only when the whole Mapping configuration journey works.
     expect(Object.fromEntries(versions().map(({ version }) => [featureKey(version), version.implementation]))).toEqual({
-      'orbit.console@1': { configuration: 'none-needed', execution: 'not-built' },
-      'orbit.transform@1': { configuration: 'available', execution: 'not-built' }, // configured in Mapping Studio (M8.2); never run yet
+      'orbit.console@1': { configuration: 'none-needed', execution: 'available' }, // runs (M9.1)
+      'orbit.transform@1': { configuration: 'available', execution: 'available' }, // configured in Mapping Studio (M8.2); runs (M9.1)
     })
   })
 
@@ -89,19 +90,21 @@ describe('Orbit’s Feature catalogue', () => {
 
 describe('specification and implementation are told apart', () => {
   it('never claims that anything runs or can be configured when it can’t', () => {
+    // Runs exactly when its server implementation exists, under its exact identity (server/execution/features.ts).
+    expect(executionProblems()).toEqual([])
     for (const { version } of versions()) {
-      expect(version.implementation.execution, featureKey(version)).toBe('not-built')
+      expect(version.implementation.execution === 'available', featureKey(version)).toBe(!!executionFor(version))
       // Nothing to configure exactly when the specification has no configuration.
       expect(version.implementation.configuration === 'none-needed', featureKey(version)).toBe(version.configuration === null)
     }
-    // Transform v1 is configured in Mapping Studio, with the whole journey built (M8.2); it still doesn't run.
+    // Transform v1 is configured in Mapping Studio, with the whole journey built (M8.2).
     expect(resolveFeature({ id: 'orbit.transform', version: 1 })!.version.implementation.configuration).toBe('available')
   })
 
   it('says each fact on its own: specified, offered, configurable, runnable', () => {
     const transform = availabilityOf(resolveFeature({ id: 'orbit.transform', version: 1 })!.version)
-    expect(transform.map((a) => [a.label, a.short, a.state])).toEqual([['Specified', 'Yes', 'yes'], ['Selectable', 'Yes', 'yes'], ['Configurable', 'Yes', 'yes'], ['Executable', 'Not yet', 'no']])
-    expect(transform.find((a) => a.key === 'execution')!.text).toContain('Doesn’t run in Orbit yet')
+    expect(transform.map((a) => [a.label, a.short, a.state])).toEqual([['Specified', 'Yes', 'yes'], ['Selectable', 'Yes', 'yes'], ['Configurable', 'Yes', 'yes'], ['Executable', 'Yes', 'yes']])
+    expect(transform.find((a) => a.key === 'execution')!.text).toBe('Runs in Orbit.')
     const console1 = availabilityOf(resolveFeature({ id: 'orbit.console', version: 1 })!.version)
     expect(console1.find((a) => a.key === 'configuration')).toMatchObject({ state: 'none', text: 'Nothing to configure.' })
     const withdrawn = availabilityOf({ offered: false, implementation: { configuration: 'available', execution: 'available' } })
