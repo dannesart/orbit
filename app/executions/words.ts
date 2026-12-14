@@ -64,6 +64,23 @@ export function stepStory(step: ExecutionStep, labels: Readonly<Record<string, s
   }
 }
 
+/**
+ * What a step was actually handed and actually handed on (evidence), kept apart from what it was
+ * meant to hand on (the frozen composition: the version its Example data declares, or its Mapping
+ * builds). `meant` is said only when nothing was handed on, and always as not handed on.
+ */
+export function handoff(step: ExecutionStep): { received: DefinitionRef | null; handedOn: DefinitionRef | null; meant: DefinitionRef | null } {
+  const handedOn = step.outcome.kind === 'succeeded' ? step.output ?? null : null
+  const declared = step.kind === 'example' ? step.example ?? null : step.mapping?.output ?? null
+  return { received: step.input ?? null, handedOn, meant: handedOn ? null : declared }
+}
+
+/**
+ * When running couldn't be confirmed (no answer, or an error from the server): it may have run and
+ * been recorded anyway, so never say it didn't. Executions shows what really happened.
+ */
+export const UNCONFIRMED_RUN = 'We couldn’t confirm whether it ran. Check Executions before running it again.'
+
 /** The run in a sentence: "Done: 3 of 3 steps", "Stopped at Transform". */
 export function outcomeWords(e: Pick<ExecutionSummary, 'outcome' | 'stoppedAt' | 'steps'>): string {
   return e.outcome === 'succeeded' ? `Succeeded: all ${e.steps.total} steps` : `Stopped at ${e.stoppedAt ?? 'a step'}`

@@ -142,6 +142,11 @@ describe('Running a Workflow', () => {
     expect(r.execution).toMatchObject({ outcome: 'failed', stoppedAt: 'Example data', revision: 3 })
     expect(r.execution.run[0]!.outcome).toMatchObject({ kind: 'not_attempted', reason: 'invalid_input', issues: expect.arrayContaining([{ problem: 'missing', path: ['lastName'], expected: 'string' }]) })
     expect(r.execution.run.slice(1).map((s) => s.outcome)).toEqual([{ kind: 'not_attempted', reason: 'not_reached' }, { kind: 'not_attempted', reason: 'not_reached' }])
+    // What it declares stays the composition's; as recorded, nothing was handed on, by any step.
+    expect(r.execution.run[0]).toMatchObject({ example: w.person1 })
+    expect(r.execution.run.map((s) => s.output ?? null)).toEqual([null, null, null])
+    const stored = (await w.db<{ steps: unknown[] }[]>`SELECT steps FROM orbit.executions WHERE id = ${r.execution.id}`)[0]!.steps
+    expect(stored.every((s) => !('output' in (s as object)) && !('present' in (s as object)))).toBe(true)
   })
 
   it('says when a Workflow has nothing to run, and records nothing', async () => {

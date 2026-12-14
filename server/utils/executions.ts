@@ -11,7 +11,12 @@
 //     goes back only to the person who ran it, in the answer to running it.
 //   * Any member of the workspace may run any of its Workflows and read every run: they may already
 //     read every Workflow and its Example data, and a run changes nothing (no Feature that runs today
-//     has effects outside Orbit).
+//     has effects outside Orbit). That's right for today's Features, not a rule for later ones.
+//   * Standing is checked once, at the start, and held: the runner's membership is locked (FOR SHARE)
+//     by the transaction's first statement, so leaving or being removed waits until the run is
+//     recorded; one committed while the run waited for that lock fails the attempt (a serialization
+//     failure), nothing is recorded, and it starts again from a fresh snapshot, where it's seen.
+//     Every later read sees the attempt's one snapshot; none of them is a fresh check.
 import type { Data, DefinitionRef } from '#shared/features/definitions'
 import { refOf } from '#shared/features/definitions'
 import type { ExampleConfig } from '#shared/features/exampleData'
@@ -22,7 +27,7 @@ import { type AppliedMapping, type FrozenStep, type StepEvidence, runComposition
 import type { Standing } from './authority'
 import type { Db, Queryable } from './db'
 import { workspaceVersions } from './definitions'
-import { type Role, isOrbitId } from './workspaces'
+import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /** How many runs the list shows, newest first. */
 export const EXECUTIONS_SHOWN = 50
@@ -120,14 +125,28 @@ async function viewOf(db: Queryable, workspaceId: string, row: ExecutionRow, vie
 
 /**
  * Runs a Workflow's saved draft now, for any member of its workspace, and records what happened.
- * Everything it runs is read in one snapshot (repeatable read) and the record is written in the same
- * transaction. Outsiders, other workspaces' Workflows and unknown ids are 'not_found'; a Workflow with
+ * Everything it runs is read in one snapshot (repeatable read), with the runner's membership locked
+ * from the first statement until commit, and the record is written in the same transaction. Outsiders, other workspaces' Workflows and unknown ids are 'not_found'; a Workflow with
  * nothing to run ('not_runnable') is said as such and nothing is recorded.
  */
 export async function startExecution(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<StartExecutionResult> {
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
+  // A failed attempt committed nothing and ran nothing outside this process, so starting again is safe.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runOnce(db, userId, workspaceId, workflowId)
+    } catch (error) {
+      if (attempt >= ATTEMPTS || (error as { code?: string }).code !== SERIALIZATION_FAILURE) throw error
+    }
+  }
+}
+
+const ATTEMPTS = 3
+const SERIALIZATION_FAILURE = '40001'
+
+async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<StartExecutionResult> {
   return db.begin('isolation level repeatable read', async (tx): Promise<StartExecutionResult> => {
-    const actor = await standing(tx, userId, workspaceId)
+    const actor = await lockStanding(tx, userId, workspaceId) // held until the run is recorded
     if (!actor) return { ok: false, reason: 'not_found' }
     const [draft] = await tx<{ revision: number; name: string; graph: WorkflowGraph }[]>`
       SELECT d.revision, d.name, d.graph
@@ -174,7 +193,7 @@ export async function startExecution(db: Db, userId: string, workspaceId: string
       properties: (m) => applied.find((a) => a.mappingId === m.mappingId && a.version === m.version)?.properties ?? null,
     })
 
-    // Recorded only for someone who belongs here still, checked again in the statement that writes.
+    // Recorded as theirs, in their workspace: the same snapshot, the membership still locked (not a fresh check).
     const json = (value: unknown) => tx.json(JSON.parse(JSON.stringify(value)))
     const [made] = await tx<{ id: string }[]>`
       INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)

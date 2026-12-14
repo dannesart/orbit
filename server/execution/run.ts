@@ -62,9 +62,12 @@ export type StepOutcome =
 export interface StepEvidence {
   readonly stepId: string
   readonly outcome: StepOutcome
-  /** The exact Definition version it was handed. */
+  /** The exact Definition version it was actually handed (absent: nothing reached it). */
   readonly input?: DefinitionRef
-  /** The exact Definition version it handed on (when it succeeded). */
+  /**
+   * The exact Definition version it actually handed on: only when it succeeded. Never what it was
+   * expected or declared to hand on (that's the frozen composition's: `example`, `mapping.output`).
+   */
   readonly output?: DefinitionRef
   /** Which properties what it handed on has, by path (names only: its Definition's, never values). */
   readonly present?: readonly PropertyPath[]
@@ -106,7 +109,8 @@ function start(step: FrozenStep, inputs: RunInputs): { evidence: StepEvidence; h
   switch (readiness.state) {
     case 'unconfigured': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_configured' } } }
     case 'unavailable': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_found' } } }
-    case 'incomplete': return { evidence: { stepId: step.id, output: refOf(readiness.definition), outcome: { kind: 'not_attempted', reason: 'invalid_input', issues: readiness.issues } } }
+    // Nothing was handed on, so no `output`: which version it declares is the composition's (`example`), never evidence.
+    case 'incomplete': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'invalid_input', issues: readiness.issues } } }
     case 'ready': {
       const data = frozenCopy(readiness.data)
       const definition = refOf(readiness.definition)

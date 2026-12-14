@@ -35,22 +35,28 @@ The run **succeeded** only when every step on its path did. Otherwise it **faile
 
 The record keeps what ran and what happened:
 - references, outcomes, kinds and locations;
-- the exact Definition versions each step was handed and handed on;
+- the exact Definition versions each step was actually handed, and actually handed on;
 - which properties those had, by name.
 
-It never keeps the information itself. Example data's values and every step's input and output aren't recorded. Validation problems name paths and kinds, never data ([`Issue`](../../shared/features/definitions.ts)).
+It never keeps the information itself. Example data's values and every step's input and output aren't recorded, so **no run's values can be recovered from its record later**, by anyone. Validation problems name paths and kinds, never data ([`Issue`](../../shared/features/definitions.ts)).
 
-**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what.
+Evidence and expectation stay apart. A step's `output` is recorded only when it succeeded: it's what it actually handed on. What a step was meant to hand on (the version its Example data declares, the version its applied Mapping builds) is part of the frozen composition, and is shown as "nothing handed on" when it didn't. Example data that isn't complete or valid hands nothing on.
+
+**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what. In the browser it's held only in that tab's memory, for the account that ran it. It's forgotten on reload, on sign-out, when the session ends, and when another account signs in. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
 
 ## Recording
 
-A run is recorded in the same transaction that read what it ran, in one snapshot. Console v1 and Transform v1 are pure and run in Orbit's own process, so a run is either recorded whole or never happened anywhere. Records are never changed or deleted. Migration 020 holds this whatever code writes: [`server/db/migrations/020_executions.sql`](../../server/db/migrations/020_executions.sql).
+A run is recorded in the same transaction that read what it ran, in one snapshot (repeatable read). The runner's membership is checked once, by the transaction's first statement, and locked (`FOR SHARE`) until commit: leaving or being removed waits for the run to be recorded, and a change committed after the snapshot makes the run fail, with nothing recorded. Every later read sees the same snapshot: none of them is a fresh check. Console v1 and Transform v1 are pure and run in Orbit's own process, so a run is either recorded whole or never happened anywhere. Records are never changed or deleted. Migration 020 holds this whatever code writes: [`server/db/migrations/020_executions.sql`](../../server/db/migrations/020_executions.sql).
 
-A "running" state, waiting, retrying and resuming arrive with the first run that can outlive its request or reach outside Orbit.
+A "running" state, waiting, retrying, resuming and recovery from interruption arrive with the first run that can outlive its request or reach outside Orbit.
+
+**Run again** starts a new run of the Workflow as it's saved now. It never replays an earlier run, which stays as it ran.
+
+When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
 ## Who may
 
-Any member of the workspace may run any of its Workflows, and read every run. Members can already read every Workflow and its Example data, and a run changes nothing outside its own record.
+Any member of the workspace may run any of its Workflows, and read every run. Members can already read every Workflow and its Example data, and a run changes nothing outside its own record. That's right for today's Features (Console v1 and Transform v1), not a general rule: a Feature with effects outside Orbit will need its own decision about who may run it.
 
 ## Where it lives
 
@@ -64,4 +70,4 @@ Any member of the workspace may run any of its Workflows, and read every run. Me
 
 ## Not yet
 
-Scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs.
+Scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs. The list shows the newest 50, without paging.

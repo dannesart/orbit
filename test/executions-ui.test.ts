@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ExecutionStep } from '../server/utils/executions'
-import { durationWords, outcomeWords, stepState, stepStory } from '../app/executions/words'
+import { isShownKey, shownFor, shownKey } from '../app/executions/shown'
+import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, stepState, stepStory } from '../app/executions/words'
 
 const PERSON = { id: 'p', version: 1 }
 const BADGE = { id: 'b', version: 1 }
@@ -30,6 +31,26 @@ describe('What happened at a step, in words', () => {
     expect(stepStory(step({ outcome: { kind: 'failed', reason: 'threw', error: 'TypeError' } }), labels).says).toMatch(/TypeError.*isn’t kept/)
   })
 
+  it('keeps what a step actually received and handed on apart from what it was meant to hand on', () => {
+    const mapping = { mappingId: 'm', version: 2, input: PERSON, output: BADGE }
+    // Example data that isn't valid: it declares Person v1, and handed nothing on.
+    expect(handoff(step({ kind: 'example', feature: undefined, example: PERSON, outcome: { kind: 'not_attempted', reason: 'invalid_input', issues: [] } })))
+      .toEqual({ received: null, handedOn: null, meant: PERSON })
+    expect(handoff(step({ kind: 'example', feature: undefined, example: PERSON, output: PERSON, outcome: { kind: 'succeeded' } })))
+      .toEqual({ received: null, handedOn: PERSON, meant: null })
+    // A Transform that received Person v1 and failed: its Mapping builds Badge v1, and nothing was handed on.
+    expect(handoff(step({ input: PERSON, mapping, outcome: { kind: 'failed', reason: 'invalid_output', issues: [] } })))
+      .toEqual({ received: PERSON, handedOn: null, meant: BADGE })
+    // Even an output on a step that didn't succeed is never said as handed on.
+    expect(handoff(step({ input: PERSON, output: BADGE, mapping, outcome: { kind: 'failed', reason: 'threw', error: 'TypeError' } })).handedOn).toBeNull()
+    expect(handoff(step({ input: PERSON, output: BADGE, mapping, outcome: { kind: 'succeeded' } }))).toEqual({ received: PERSON, handedOn: BADGE, meant: null })
+  })
+
+  it('never says nothing ran when running couldn’t be confirmed', () => {
+    expect(UNCONFIRMED_RUN).not.toMatch(/nothing ran|didn’t run/i)
+    expect(UNCONFIRMED_RUN).toMatch(/Check Executions/)
+  })
+
   it('says the run in a sentence, and how long it took', () => {
     expect(outcomeWords({ outcome: 'succeeded', stoppedAt: null, steps: { total: 3, succeeded: 3 } })).toBe('Succeeded: all 3 steps')
     expect(outcomeWords({ outcome: 'failed', stoppedAt: 'Transform', steps: { total: 3, succeeded: 1 } })).toBe('Stopped at Transform')
@@ -38,13 +59,39 @@ describe('What happened at a step, in words', () => {
   })
 })
 
+describe('What a Console showed, in the browser', () => {
+  const kept = { account: 'robin@example.com', shown: [{ stepId: 's', data: { age: 7719 } }] }
+  it('is only for the account that ran it', () => {
+    expect(shownFor(kept, 'robin@example.com')).toEqual(kept.shown)
+    expect(shownFor(kept, 'daniel@example.com')).toBeNull()
+    expect(shownFor(kept, null)).toBeNull()
+    expect(shownFor(kept, undefined)).toBeNull()
+    expect(shownFor(null, 'robin@example.com')).toBeNull()
+  })
+  it('is forgotten whenever the signed-in account changes', () => {
+    expect(isShownKey(shownKey('e1'))).toBe(true)
+    expect(isShownKey('account')).toBe(false)
+    const plugin = readFileSync(join(import.meta.dirname, '..', 'app/plugins/forget-shown.client.ts'), 'utf8')
+    expect(plugin).toContain('watch(() => account.value?.email ?? null')
+    expect(plugin).toContain('clearNuxtState(isShownKey)')
+  })
+})
+
 describe('The Executions pages', () => {
   const source = (f: string) => readFileSync(join(import.meta.dirname, '..', f), 'utf8')
   it('never fetch or keep what a Console showed: it’s only ever the answer to running it, in this tab', () => {
     const page = source('app/pages/w/[id]/executions/[executionId].vue')
-    expect(page).toContain('useState<{ stepId: string; data: Record<string, unknown> }[] | null>(`execution-shown:')
+    expect(page).toContain('useState<KeptShown | null>(shownKey(id.value), () => null)')
+    expect(page).toContain('shownFor(kept.value, account.value?.email)')
     expect(page).not.toMatch(/localStorage|sessionStorage/)
     expect(source('app/pages/w/[id]/executions/new.vue')).not.toMatch(/localStorage|sessionStorage/)
+  })
+  it('never claim nothing ran unless the server said so; Run again says it starts a new run', () => {
+    for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/pages/w/[id]/executions/new.vue']) {
+      expect(source(f)).not.toContain('That didn’t work, and nothing ran')
+      expect(source(f)).toContain('UNCONFIRMED_RUN')
+    }
+    expect(source('app/pages/w/[id]/executions/[executionId].vue')).toContain('Run again starts a new execution of the Workflow as it’s saved now. This one stays as it ran.')
   })
   it('tell a pass-through step by its contract kind, never by which Feature it is', () => {
     for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/executions/words.ts']) expect(source(f)).not.toContain('\'orbit.console\'')

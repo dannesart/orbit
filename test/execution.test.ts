@@ -109,6 +109,9 @@ describe('A run, from Example data to its end', () => {
     expect(outcomes(run(undefined))).toEqual(['not_attempted:not_configured', 'not_attempted:not_reached', 'not_attempted:not_reached'])
     const incomplete = run({ definition: refOf(PERSON), values: { firstName: 'Ada', age: 'thirty' } })
     expect(outcomes(incomplete)).toEqual(['not_attempted:invalid_input', 'not_attempted:not_reached', 'not_attempted:not_reached'])
+    // It handed nothing on: the version it declares is never evidence of an output.
+    expect(incomplete.steps[0]).not.toHaveProperty('output')
+    expect(incomplete.steps[0]).not.toHaveProperty('present')
     expect(incomplete.steps[0]!.outcome).toMatchObject({ issues: expect.arrayContaining([{ problem: 'missing', path: ['lastName'], expected: 'string' }, { problem: 'wrong_type', path: ['age'], expected: 'number', actual: 'string' }]) })
     // A step without an applied Mapping has nothing to run: its draft never runs.
     const unapplied = run(ADA, [STEPS[0]!, { ...STEPS[1]!, mapping: null }, STEPS[2]!])
