@@ -245,21 +245,23 @@ const updated = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
           </template>
         </section>
 
-        <div v-if="problem" class="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert" data-run-problem>
-          {{ problem.words }}
-          <NuxtLink v-if="problem.unconfirmed" :to="executionsPath(ws.id)" class="link ml-1" data-check-executions>See Executions</NuxtLink>
-          <NuxtLink v-else-if="problem.designer" :to="workflowPath(ws.id, problem.workflowId)" class="link ml-1">Open it in the Designer</NuxtLink>
-          <ul v-if="problem.details.length" class="mt-1.5 list-disc pl-5 text-xs" data-run-rejection><li v-for="d in problem.details" :key="d">{{ d }}</li></ul>
-        </div>
-
-        <div class="mt-6 flex items-center justify-end gap-3">
+        <!-- Run, kept in reach however much it starts with; what a run answered, shown where it was pressed -->
+        <PageActions>
+          <template v-if="problem" #notice>
+            <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="alert" data-run-problem>
+              {{ problem.words }}
+              <NuxtLink v-if="problem.unconfirmed" :to="executionsPath(ws.id)" class="link ml-1" data-check-executions>See Executions</NuxtLink>
+              <NuxtLink v-else-if="problem.designer" :to="workflowPath(ws.id, problem.workflowId)" class="link ml-1">Open it in the Designer</NuxtLink>
+              <ul v-if="problem.details.length" class="mt-1.5 list-disc pl-5 text-xs" data-run-rejection><li v-for="d in problem.details" :key="d">{{ d }}</li></ul>
+            </div>
+          </template>
           <NuxtLink :to="executionsPath(ws.id)" class="link text-sm">Cancel</NuxtLink>
-          <button type="button" class="btn-primary" :disabled="!canRun" :aria-busy="running" data-run @click="run">
+          <button type="button" class="btn-primary min-w-0" :disabled="!canRun" :aria-busy="running" data-run @click="run">
             <Spinner v-if="running" />
-            <WorkspaceNavIcon v-else name="executions" class="size-4" />
-            {{ running ? 'Running…' : choice ? `Run ${choice.name}` : 'Choose a Workflow' }}
+            <WorkspaceNavIcon v-else name="executions" class="size-4 shrink-0" />
+            <span class="truncate">{{ running ? 'Running…' : choice ? `Run ${choice.name}` : 'Choose a Workflow' }}</span>
           </button>
-        </div>
+        </PageActions>
       </template>
     </div>
 

@@ -25,6 +25,16 @@ export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceL
   ]
 }
 
+/**
+ * How the desktop rail groups the places (no headings: the gap says it): what you build and run; what
+ * it's built from and knows; who's here and how it's set up. The phone's pill keeps one row.
+ */
+export const WORKSPACE_PLACE_GROUPS: readonly (readonly Place[])[] = [
+  ['home', 'workflows', 'executions'],
+  ['definitions', 'features', 'knowledge'],
+  ['people', 'settings'],
+]
+
 /** The way back from a page: where it leads, and its accessible name (also its tooltip and visible text). */
 export interface WayBack {
   to: string
