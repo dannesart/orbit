@@ -96,11 +96,11 @@ export function runEnds(e: Pick<ExecutionView, 'outcome' | 'run' | 'stoppedAt'>,
     /** Why the Value it started with isn't shown here. */
     inputAbsent: legacy
       ? 'It started from its Example data. That isn’t kept with the run, so it can’t be shown.'
-      : 'What it was given was shown only to whoever ran it, right after running it. Orbit doesn’t keep it, so it can’t be shown again.',
+      : 'What it was given is shown only to whoever ran it, in the browser tab they ran it from, until that tab reloads or closes, or they sign out. Orbit doesn’t keep it.',
     /** Why there's no output to show. */
     outputAbsent: e.outcome !== 'succeeded'
       ? `It stopped${e.stoppedAt ? ` at ${e.stoppedAt}` : ''}, so the Workflow handed nothing on.`
-      : 'What it handed on was shown only to whoever ran it, right after running it. Orbit doesn’t keep it, so it can’t be shown again.',
+      : 'What it handed on is shown only to whoever ran it, in the browser tab they ran it from, until that tab reloads or closes, or they sign out. Orbit doesn’t keep it.',
   }
 }
 

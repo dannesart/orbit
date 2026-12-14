@@ -22,7 +22,7 @@ import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { catalogueKey, statusOf } from '~/definitions/library'
-import { type KeptShown, type RunContext, type ShownStep, type ShownValues, shownKey, stillCurrent } from '~/executions/shown'
+import { type KeptShown, type RunContext, type ShownStep, type ShownValues, runAuthority, shownKey } from '~/executions/shown'
 import { UNCONFIRMED_RUN, executionPath, executionsKey, executionsPath, rejectionWords } from '~/executions/words'
 import { clearPlace, exampleFields, problemsOf, setAuthored } from '~/workflows/exampleEditor'
 import ExampleValues from '~/workflows/ExampleValues.vue'
@@ -86,8 +86,13 @@ function useSample() {
 
 // What's given belongs to who's giving it, here: when the signed-in account or the workspace changes
 // (signing out included), it's cleared, and so is anything said about the last run.
+// A pending run's answer may be presented only while the context it started in lasts: any change of
+// account or workspace, signing out, or leaving the page ends it (runAuthority), for good.
+const authority = runAuthority()
+onBeforeUnmount(() => authority.end())
 watch(() => `${account.value?.email ?? ''}|${ws.value.id}`, (now, before) => {
   if (now === before) return
+  authority.end()
   values.value = {}
   problem.value = null
   confirmingSample.value = false
@@ -112,7 +117,8 @@ async function run() {
   const workflowId = choice.value!.id
   // Who started it, and where: its answer is only ever theirs, here (stillCurrent).
   const started: RunContext = { account: account.value.email, workspace: ws.value.id }
-  const current = () => stillCurrent(started, { account: account.value?.email, workspace: ws.value.id })
+  const mayPresent = authority.begin(started)
+  const current = () => mayPresent({ account: account.value?.email, workspace: ws.value.id })
   running.value = true
   problem.value = null
   try {
@@ -135,9 +141,9 @@ async function run() {
     // (401) say nothing ran. Anything else (no answer, a server error): it may have run, and been recorded.
     const unconfirmed = !((status === 409 || status === 422) && reason) && status !== 401 && status !== 404
     if (unconfirmed) clearNuxtData(executionsKey(started.workspace)) // Executions shows what really happened
-    const here = current()
+    // Said to whoever started it, here, or not at all: a late 401 never signs out a context it isn't from.
+    if (!current()) return
     if (status === 401) account.value = null
-    if (!here) return // said to whoever started it, here, or not at all
     const base = { workflowId, unconfirmed, designer: false, details: [] as string[] }
     if (unconfirmed) problem.value = { ...base, words: UNCONFIRMED_RUN }
     else if (status === 404) problem.value = { ...base, words: 'This Workflow can’t be found here, so nothing ran.' }

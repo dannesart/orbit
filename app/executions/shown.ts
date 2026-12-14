@@ -34,3 +34,21 @@ export interface RunContext { readonly account: string; readonly workspace: stri
 export function stillCurrent(started: RunContext | null, now: { account: string | null | undefined; workspace: string }): boolean {
   return !!started && !!now.account && started.account === now.account && started.workspace === now.workspace
 }
+
+/**
+ * Whether a pending run may still present its answer. Matching identities alone can't tell a context
+ * that ended and came back (signed out and in again, left the page and returned) from one that never
+ * ended, so the page ends its authority whenever its context ends (end()): the account or workspace
+ * changes, or the page is left. A run started before that may never present anything, even if the
+ * same account and workspace are current again when its answer arrives.
+ */
+export function runAuthority() {
+  let generation = 0
+  return {
+    end() { generation++ },
+    begin(started: RunContext) {
+      const at = generation
+      return (now: { account: string | null | undefined; workspace: string }) => at === generation && stillCurrent(started, now)
+    },
+  }
+}

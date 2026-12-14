@@ -31,7 +31,7 @@ Where a Workflow's journey begins. A Workflow says **what information it expects
 
 Nothing is converted, filled in or trimmed on the way in. A refused Value never starts a run, and a Value given by hand that's refused creates no Execution. Whether a refusal is recorded is the caller's decision, not the boundary's: a future Test case may supply an invalid Value deliberately and verify that it's refused, and why, through the same boundary.
 
-**Nothing given is kept.** The run's record says how it started (`source: manual`) and which exact version it expected and handed on. It never keeps the Value. Right after running, the person who ran it sees what it started with and what it finally handed on (the run's Input and Output: [executions.md](executions.md)), in that tab only. Nothing typed is cached or reused: every new run starts empty.
+**Nothing given is kept.** The run's record says how it started (`source: manual`) and which exact version it expected and handed on. It never keeps the Value. Right after running, the person who ran it sees what it started with and what it finally handed on (the run's Input and Output: [executions.md](executions.md)), in that tab, until it reloads or closes or they sign out. Nothing typed is cached or reused: every new run starts empty.
 
 **Run again** opens a new run of the same Workflow as it's saved now, already chosen, with nothing given yet. It never replays an earlier run, and never reuses what that run was given.
 

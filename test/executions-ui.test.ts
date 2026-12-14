@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ExecutionStep } from '../server/utils/executions'
-import { isShownKey, shownFor, shownKey, stillCurrent, valuesFor } from '../app/executions/shown'
+import { isShownKey, runAuthority, shownFor, shownKey, stillCurrent, valuesFor } from '../app/executions/shown'
+import { orderedProperties } from '../app/executions/order'
+import type { Field } from '../shared/features/definitions'
 import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, runEnds, stepState, stepStory } from '../app/executions/words'
 
 const PERSON = { id: 'p', version: 1 }
@@ -154,7 +156,15 @@ describe('A run’s answer belongs to who started it, where (#101 review)', () =
     expect(success).not.toMatch(/account\.value!?\.email|ws\.value\.id/)
     // A refusal is said only where it was asked.
     const failure = fn.slice(fn.indexOf('} catch (e) {'))
-    expect(failure.indexOf('if (!here) return')).toBeLessThan(failure.indexOf('problem.value ='))
+    // Checked before anything is said, and before a 401 touches the account (a late 401 never signs out another context).
+    const check = failure.indexOf('if (!current()) return')
+    expect(check).toBeGreaterThan(-1)
+    expect(check).toBeLessThan(failure.indexOf('account.value = null'))
+    expect(check).toBeLessThan(failure.indexOf('problem.value ='))
+    // Presentation authority comes from the page's runAuthority, ended with its context.
+    expect(fn).toContain('const mayPresent = authority.begin(started)')
+    expect(run).toContain('onBeforeUnmount(() => authority.end())')
+    expect(body('watch(() => `${account.value?.email', '\n})\n')).toContain('authority.end()')
   })
 
   it('clears what was given, and what was said, when the account or the workspace changes', () => {
@@ -201,8 +211,72 @@ describe('What entered the Workflow and what came out of it, on the run’s page
   it('reads them from this tab only, never fetches or keeps them, and keeps the steps below', () => {
     const page = readFileSync(join(import.meta.dirname, '..', 'app/pages/w/[id]/executions/[executionId].vue'), 'utf8')
     expect(page).toContain('const values = computed(() => valuesFor(kept.value, account.value?.email))')
-    expect(page).toContain('<ShownData v-if="ends.output && values?.output" :data="values.output.data" />')
+    expect(page).toContain('<ShownData v-if="ends.output && values?.output" :data="values.output.data" :fields="fieldsOf(values.output.definition)" :resolve="resolve" />')
     expect(page.indexOf('data-run-input')).toBeLessThan(page.indexOf('data-execution-steps'))
     expect(page).not.toMatch(/localStorage|sessionStorage/)
+  })
+})
+
+describe('A pending run’s authority to present its answer (#101 final review)', () => {
+  const ctx = { account: 'robin@example.com', workspace: 'w1' }
+  it('lasts only while the context it started in lasts: a return to the same account and workspace never revives it', () => {
+    const authority = runAuthority()
+    const pending = authority.begin(ctx)
+    expect(pending(ctx)).toBe(true)
+    authority.end() // signed out (or left the page, or another workspace)...
+    expect(pending(ctx)).toBe(false) // ...and back as the same account, in the same workspace: still ended
+    expect(pending({ account: null, workspace: 'w1' })).toBe(false)
+    // A run started afresh in the new context may present its own answer.
+    const next = authority.begin(ctx)
+    expect(next(ctx)).toBe(true)
+    expect(next({ account: 'daniel@example.com', workspace: 'w1' })).toBe(false)
+    expect(next({ account: 'robin@example.com', workspace: 'w2' })).toBe(false)
+  })
+})
+
+describe('Values shown in their Definition’s order (presentation only)', () => {
+  const ADDRESS: Field[] = [{ name: 'street', type: 'string' }, { name: 'city', type: 'string' }]
+  const fields: Field[] = [
+    { name: 'firstName', type: 'string' },
+    { name: 'lastName', type: 'string' },
+    { name: 'contact', type: 'object', fields: [{ name: 'email', type: 'string' }, { name: 'phone', type: 'string', optional: true }] },
+    { name: 'home', type: 'reference', optional: true, definition: { id: 'a', version: 1 } },
+    { name: 'age', type: 'number' },
+  ]
+  const resolve = (r: { id: string; version: number }) => (r.id === 'a' && r.version === 1 ? { id: 'a', version: 1, name: 'Address', workspaceId: 'w', fields: ADDRESS } : null)
+  const value = { age: 41, home: { city: 'London', street: 'Main' }, lastName: 'Hopper', contact: { phone: '1', email: 'g@h' }, firstName: 'Grace' }
+  const names = (props: ReturnType<typeof orderedProperties>) => props.map((p) => p.name)
+
+  it('orders by the exact version, at every level (local objects and referenced Definitions), and never changes the Value', () => {
+    const before = JSON.stringify(value)
+    const top = orderedProperties(value, fields, resolve)
+    expect(names(top)).toEqual(['firstName', 'lastName', 'contact', 'home', 'age'])
+    expect(names(orderedProperties(top[2]!.value as Record<string, unknown>, top[2]!.fields, resolve))).toEqual(['email', 'phone'])
+    expect(names(orderedProperties(top[3]!.value as Record<string, unknown>, top[3]!.fields, resolve))).toEqual(['street', 'city'])
+    expect(top.map((p) => p.value)).toEqual([value.firstName, value.lastName, value.contact, value.home, value.age])
+    expect(JSON.stringify(value)).toBe(before)
+  })
+
+  it('leaves out nothing and invents nothing: absent stays absent, anything outside the contract follows, no contract keeps the Value’s order', () => {
+    expect(names(orderedProperties({ age: 1, firstName: 'G' }, fields, resolve))).toEqual(['firstName', 'age'])
+    expect(names(orderedProperties({ extra: 1, age: 2 }, fields, resolve))).toEqual(['age', 'extra'])
+    expect(names(orderedProperties(value, null, null))).toEqual(Object.keys(value))
+    // A reference that doesn't resolve (yet): its own order.
+    expect(orderedProperties(value, fields, () => null)[3]).toEqual({ name: 'home', value: value.home })
+  })
+
+  it('is applied to the Input, the Output and every Console on the run’s page', () => {
+    const page = readFileSync(join(import.meta.dirname, '..', 'app/pages/w/[id]/executions/[executionId].vue'), 'utf8')
+    expect(page).toContain(':fields="fieldsOf(values.input.definition)" :resolve="resolve"')
+    expect(page).toContain(':fields="fieldsOf(values.output.definition)" :resolve="resolve"')
+    expect(page).toContain('<ShownData :data="seen.data" :fields="fieldsOf(s.input)" :resolve="resolve" />')
+    expect(readFileSync(join(import.meta.dirname, '..', 'app/executions/ShownData.vue'), 'utf8')).toContain('<ShownData :data="p.value" :fields="p.fields" :resolve="resolve" />')
+  })
+
+  it('says how long Values stay, as they really do: in this tab, until it reloads or closes or the account signs out', () => {
+    const page = readFileSync(join(import.meta.dirname, '..', 'app/pages/w/[id]/executions/[executionId].vue'), 'utf8')
+    expect(page).not.toMatch(/once you reload or leave|right after running it|Shown to you now/)
+    expect(page).toContain('they’re gone once this tab reloads or closes, or you sign out.')
+    expect(page).toContain('it’s gone once this tab reloads or closes, or you sign out.')
   })
 })

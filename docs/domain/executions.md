@@ -46,13 +46,15 @@ It never keeps the information itself. The Value a run was given and every step'
 
 Evidence and expectation stay apart. A step's `output` is recorded only when it succeeded: it's what it actually handed on. What a step was meant to hand on (the version its Input expects, the version its applied Mapping builds) is part of the frozen composition, and is shown as "nothing handed on" when it didn't.
 
-**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what. In the browser it's held only in that tab's memory, for the account that ran it. It's forgotten on reload, on sign-out, when the session ends, and when another account signs in. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
+**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). In the browser it's held only in the memory of the tab it was run from, for the account that ran it: coming back to the run in that tab shows it again. It's forgotten when the tab reloads or closes, on sign-out, when the session ends, and when another account signs in. Anywhere else (another tab, another device, anyone else), the run's page says that it was shown, never what. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
 
 **Input and Output** go the same way. The answer to running carries the accepted Value the run started with, and its output:
 - The output is what the last step handed on, and only when every step succeeded. The boundary knows it, so no Console is needed.
 - A run that stopped has no output. An earlier step's Value is never presented as the Workflow's.
 
-The run's page shows both in collapsible sections, beside the exact versions from the record, only for the account that ran it, in that tab, with the same protections: a late answer after the account or workspace changed is never kept or shown. Reopened later, or by anyone else, the page says truthfully why a Value isn't there. Neither is ever recorded.
+The run's page shows both in collapsible sections, beside the exact versions from the record, only for the account that ran it, in that tab, with the same protections: a late answer after the account or workspace changed is never kept or shown. After the tab reloads, in another tab, or for anyone else, the page says truthfully why a Value isn't there.
+
+A pending run may present its answer only while the context it started in lasts. Changing account or workspace, signing out, or leaving the page ends that, for good: coming back to the same account and workspace doesn't revive it. A late answer is then never kept, shown or followed, and a late 401 never signs out a context it isn't from. Neither is ever recorded.
 
 ## Recording
 

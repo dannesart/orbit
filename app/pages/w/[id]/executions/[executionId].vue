@@ -9,7 +9,9 @@
 // one, which stays as it is. Said beside the button, without asking.
 import { featureById, resolveFeature } from '#shared/features/featureCatalogue'
 import type { ExecutionStep, ExecutionView } from '~~/server/utils/executions'
-import { statusOf } from '~/definitions/library'
+import type { DefinitionCatalogue } from '~~/server/utils/definitions'
+import { definitionCatalogue } from '~/definitions/catalogue'
+import { catalogueKey, statusOf } from '~/definitions/library'
 import ExecutionMark from '~/executions/ExecutionMark.vue'
 import ShownData from '~/executions/ShownData.vue'
 import { type KeptShown, shownFor, shownKey, valuesFor } from '~/executions/shown'
@@ -32,13 +34,20 @@ watch(error, (e) => {
 }, { immediate: true })
 const e = computed(() => data.value?.execution ?? null)
 useHead({ title: () => `${e.value ? `${e.value.workflow.name} · ` : ''}Execution · ${ws.value.name} · Orbit` })
-// What the Console showed: only in this tab, right after running it, for the account that ran it.
+// What the Console showed: only in the tab it was run from, for the account that ran it, until that tab
+// reloads or closes, or the account changes or signs out (forget-shown.client.ts).
 // Never fetched: never kept.
 const kept = useState<KeptShown | null>(shownKey(id.value), () => null)
 const shownAt = (stepId: string) => shownFor(kept.value, account.value?.email)?.filter((s) => s.stepId === stepId) ?? []
 // What entered the Workflow and what came out of it: the exact versions from the record, and the Values
 // only for the account that ran it, right after (never fetched, never kept).
 const values = computed(() => valuesFor(kept.value, account.value?.email))
+// Values are shown in the order of their exact Definition versions (the workspace's own, read once
+// the page opens in the browser); until they're read, or without them, in their own order.
+const { data: catalogueAnswer } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, { key: catalogueKey(ws.value.id), lazy: true, server: false })
+const catalogue = computed(() => (catalogueAnswer.value ? definitionCatalogue(ws.value.id, catalogueAnswer.value) : null))
+const fieldsOf = (r: { id: string; version: number } | null | undefined) => (r && catalogue.value?.resolve(r)?.fields) ?? null
+const resolve = computed(() => catalogue.value?.resolve ?? null)
 const ends = computed(() => (e.value ? runEnds(e.value, label) : null))
 
 const glyph = (s: ExecutionStep) => (s.kind === 'input' ? 'input' : s.kind === 'example' ? 'example' : (s.feature && featureById(s.feature.id)?.glyph) || 'transform')
@@ -88,7 +97,7 @@ const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: '
             <span class="ml-auto text-xs text-slate-400 group-open:hidden">Show</span><span class="ml-auto hidden text-xs text-slate-400 group-open:inline">Hide</span>
           </summary>
           <div class="border-t border-slate-100 px-5 py-4">
-            <ShownData v-if="values" :data="values.input.data" />
+            <ShownData v-if="values" :data="values.input.data" :fields="fieldsOf(values.input.definition)" :resolve="resolve" />
             <p v-else class="text-sm text-slate-500" data-run-input-absent>{{ ends.inputAbsent }}</p>
           </div>
         </details>
@@ -100,11 +109,11 @@ const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: '
             <span class="ml-auto text-xs text-slate-400 group-open:hidden">Show</span><span class="ml-auto hidden text-xs text-slate-400 group-open:inline">Hide</span>
           </summary>
           <div class="border-t border-slate-100 px-5 py-4">
-            <ShownData v-if="ends.output && values?.output" :data="values.output.data" />
+            <ShownData v-if="ends.output && values?.output" :data="values.output.data" :fields="fieldsOf(values.output.definition)" :resolve="resolve" />
             <p v-else class="text-sm text-slate-500" data-run-output-absent>{{ ends.outputAbsent }}</p>
           </div>
         </details>
-        <p v-if="values" class="px-1 text-xs text-slate-400">Shown to you now. Orbit doesn’t keep them: once you reload or leave, they can’t be shown again.</p>
+        <p v-if="values" class="px-1 text-xs text-slate-400" data-run-values-kept>Shown only to you, in this tab. Orbit doesn’t keep them: they’re gone once this tab reloads or closes, or you sign out.</p>
       </div>
 
       <!-- The journey, step by step -->
@@ -138,10 +147,10 @@ const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: '
             <template v-if="passThrough(s) && s.outcome.kind === 'succeeded'">
               <div v-for="(seen, k) in shownAt(s.id)" :key="k" class="mt-4 rounded-2xl bg-slate-50 p-4" data-step-shown>
                 <p class="mb-2 text-xs font-medium text-slate-500">What it showed</p>
-                <ShownData :data="seen.data" />
-                <p class="mt-3 text-xs text-slate-400">Shown to you now. Orbit doesn’t keep it: once you reload or leave, it can’t be shown again.</p>
+                <ShownData :data="seen.data" :fields="fieldsOf(s.input)" :resolve="resolve" />
+                <p class="mt-3 text-xs text-slate-400" data-step-shown-kept>Shown only to you, in this tab. Orbit doesn’t keep it: it’s gone once this tab reloads or closes, or you sign out.</p>
               </div>
-              <p v-if="!shownAt(s.id).length" class="mt-3 text-xs text-slate-400" data-step-not-kept>What it showed was shown to whoever ran it, then. Orbit doesn’t keep it, so it can’t be recovered.</p>
+              <p v-if="!shownAt(s.id).length" class="mt-3 text-xs text-slate-400" data-step-not-kept>What it showed is shown only to whoever ran it, in the browser tab they ran it from, until that tab reloads or closes, or they sign out. Orbit doesn’t keep it.</p>
             </template>
           </div>
         </li>
