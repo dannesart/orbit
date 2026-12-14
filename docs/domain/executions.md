@@ -1,0 +1,67 @@
+# Executions
+
+An **Execution** is one run of a Workflow, from start to outcome, and the record of what happened. A test Execution is a genuine Execution: the same boundary, the same Feature implementations and the same evidence as any later kind of run. It isn't a simulation, and publication isn't needed to start one.
+
+## What runs
+
+- **The Workflow as saved.** Its saved draft runs, never unsaved work in someone's Designer. The run records which draft revision it was.
+- **From Example data, along its connections.** The path starts at the Workflow's Example data step and follows each connection. Steps not on that path aren't part of the run. A Workflow with no Example data, or nothing connected after it, has nothing to run: Orbit says so and records nothing.
+- **Exact versions, frozen.** Each step runs its exact Feature version. Each Transform step runs exactly the Mapping version it has **applied**: a Mapping draft never runs, and a step with nothing applied doesn't run. The run's record freezes all of this as references:
+  - the step order;
+  - each Feature version;
+  - the Definition version its Example data says it is;
+  - each applied Mapping version, with the exact Definition versions it reads and builds.
+
+## The execution boundary
+
+Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)). For each Feature step, in order:
+1. What it's handed resolves in this workspace, exactly, as a whole contract.
+2. It's validated against that exact Definition version, whoever made it.
+3. For a step configured by a Mapping: the applied version must read exactly that Definition version ("alike isn't enough"), and the running Feature version must accept the Mapping.
+4. The Feature runs on a private copy. What comes back is checked: a pass-through must hand on exactly what it received; a Mapping's output must satisfy exactly the Definition version it builds.
+
+Nothing is converted, filled in or reinterpreted. An absent optional property stays absent, and an empty object stays empty.
+
+## Outcomes
+
+Each step ends exactly one way, and only as the boundary saw it:
+- **Succeeded:** it ran, and what it handed on satisfies its contract.
+- **Not attempted:** it never ran, so nothing it could do happened. Either it was refused before running (with why: not configured, not runnable in Orbit, not found, invalid input, contract mismatch, invalid Mapping, invalid contract), or it was **not reached** because the step before it handed nothing on.
+- **Failed:** it ran, and threw or broke its contract. Its result went nowhere. Only an error's kind is kept, never its message, because a message can quote the data.
+
+The run **succeeded** only when every step on its path did. Otherwise it **failed**, and it says where it stopped.
+
+## Evidence, not values
+
+The record keeps what ran and what happened:
+- references, outcomes, kinds and locations;
+- the exact Definition versions each step was handed and handed on;
+- which properties those had, by name.
+
+It never keeps the information itself. Example data's values and every step's input and output aren't recorded. Validation problems name paths and kinds, never data ([`Issue`](../../shared/features/definitions.ts)).
+
+**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what.
+
+## Recording
+
+A run is recorded in the same transaction that read what it ran, in one snapshot. Console v1 and Transform v1 are pure and run in Orbit's own process, so a run is either recorded whole or never happened anywhere. Records are never changed or deleted. Migration 020 holds this whatever code writes: [`server/db/migrations/020_executions.sql`](../../server/db/migrations/020_executions.sql).
+
+A "running" state, waiting, retrying and resuming arrive with the first run that can outlive its request or reach outside Orbit.
+
+## Who may
+
+Any member of the workspace may run any of its Workflows, and read every run. Members can already read every Workflow and its Example data, and a run changes nothing outside its own record.
+
+## Where it lives
+
+- **Boundary, evaluator and Feature implementations** (server-only): [`server/execution/`](../../server/execution/).
+  - `run.ts`: the boundary, and running a path.
+  - `evaluate.ts`: the approved experiment's evaluator (d166c65).
+  - `operations.ts`: Transform v1's operation behaviour.
+  - `features.ts`: Console v1 and Transform v1, with the completeness check.
+- **Reading, freezing and recording:** [`server/utils/executions.ts`](../../server/utils/executions.ts), and the `/api/workspaces/:id/executions` routes.
+- **The Executions area:** `app/pages/w/[id]/executions/` and [`app/executions/`](../../app/executions/).
+
+## Not yet
+
+Scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs.

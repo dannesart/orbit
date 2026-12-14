@@ -604,7 +604,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(logs).not.toMatch(/Contact|mailing|Zeta 0/)
       })
 
-      it('discovers Features under Read Features alone, exactly as Orbit’s catalogue has them: exact versions only, and nothing presented as executable', async () => {
+      it('discovers Features under Read Features alone, exactly as Orbit’s catalogue has them: exact versions only, and executable exactly when Orbit runs them', async () => {
         const owner = await person('f-owner')
         const member = await person('f-member')
         const A = (await createWorkspace(db.sql, owner.id, 'Alpha')).id
@@ -670,10 +670,10 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         }
         const consoleV1 = (await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.console', version: 1 })).structuredContent
         const transformV1 = (await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.transform', version: 1 })).structuredContent
-        expect([consoleV1.contract.kind, consoleV1.configuration, consoleV1.implementation]).toEqual(['pass-through', null, { configuration: 'none-needed', execution: 'not-built' }])
-        expect([transformV1.contract.kind, transformV1.configuration.name, transformV1.implementation]).toEqual(['configured', 'A Mapping', { configuration: 'available', execution: 'not-built' }])
-        // Neither is presented as executable, anywhere in what was returned.
-        expect(JSON.stringify([listed, consoleV1, transformV1])).not.toMatch(/"execution":"available"/)
+        expect([consoleV1.contract.kind, consoleV1.configuration, consoleV1.implementation]).toEqual(['pass-through', null, { configuration: 'none-needed', execution: 'available' }])
+        expect([transformV1.contract.kind, transformV1.configuration.name, transformV1.implementation]).toEqual(['configured', 'A Mapping', { configuration: 'available', execution: 'available' }])
+        // Executable exactly as the catalogue says (both run since M9.1), and nothing else claimed.
+        expect(JSON.stringify([listed, consoleV1, transformV1]).match(/"execution":"[a-z-]+"/g)?.every((m) => m === '"execution":"available"')).toBe(true)
 
         // 5. Exact identity only: unknown ids and versions are refused, never answered with another version.
         const unknown = [

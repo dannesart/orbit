@@ -3,10 +3,11 @@ import { personalPlaceOf, personalPlaces, personalReturn, personalSettingsLink }
 import { placeOf, workspaceBack, workspacePlaces } from '../app/utils/workspaceNav'
 
 describe('workspacePlaces', () => {
-  it('lists Home, Workflows, Definitions, Features, Knowledge, People and Settings for the workspace, in that order', () => {
+  it('lists Home, Workflows, Executions, Definitions, Features, Knowledge, People and Settings for the workspace, in that order', () => {
     expect(workspacePlaces('abc', true)).toEqual([
       { key: 'home', label: 'Home', to: '/w/abc' },
       { key: 'workflows', label: 'Workflows', to: '/w/abc/workflows' },
+      { key: 'executions', label: 'Executions', to: '/w/abc/executions' },
       { key: 'definitions', label: 'Definitions', to: '/w/abc/definitions' },
       { key: 'features', label: 'Features', to: '/w/abc/features' },
       { key: 'knowledge', label: 'Knowledge', to: '/w/abc/knowledge' },
@@ -16,7 +17,7 @@ describe('workspacePlaces', () => {
   })
 
   it('calls Settings “About” for people who can only read it', () => {
-    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Workflows', 'Definitions', 'Features', 'Knowledge', 'People', 'About'])
+    expect(workspacePlaces('abc', false).map((p) => p.label)).toEqual(['Home', 'Workflows', 'Executions', 'Definitions', 'Features', 'Knowledge', 'People', 'About'])
   })
 })
 
@@ -52,6 +53,14 @@ describe('placeOf', () => {
     expect(placeOf('/w/abc/knowledge/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01?revision=2', 'abc')).toBe('knowledge')
     expect(placeOf('/w/abc/knowledge/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01/edit', 'abc')).toBe('knowledge')
     expect(placeOf('/w/abc/knowledgex', 'abc')).toBe('home')
+  })
+
+  it('treats the Executions and every run in it (a new one, one opened) as Executions', () => {
+    expect(placeOf('/w/abc/executions', 'abc')).toBe('executions')
+    expect(placeOf('/w/abc/executions/new?workflow=x', 'abc')).toBe('executions')
+    expect(placeOf('/w/abc/executions/0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', 'abc')).toBe('executions')
+    expect(placeOf('/w/abc/executionsx', 'abc')).toBe('home')
+    expect(workspaceBack('/w/abc/executions/new', 'abc')).toEqual({ to: '/w/abc/executions', label: 'Back to Executions' })
   })
 
   it('treats the Workflows Library and everything in it (a new one, a Designer) as Workflows', () => {

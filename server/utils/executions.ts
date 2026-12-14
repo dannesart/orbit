@@ -1,0 +1,209 @@
+// Executions (migration 020): running a Workflow as it's saved, and the record of each run. The domain:
+// docs/domain/executions.md. The run itself is the execution boundary's (server/execution/run.ts): pure
+// and in memory. This reads what it runs in one snapshot, freezes it, runs it, and records the
+// composition and the evidence, in the same transaction: a run is recorded whole, or not at all.
+//
+//   * What runs is the Workflow's saved draft (never unsaved work in someone's Designer), from its
+//     Example data along its connections. Steps not on that path aren't part of the run.
+//   * A Transform step runs exactly the Mapping version it has applied; a draft never runs.
+//   * The record keeps references, outcomes, kinds and locations: never the information itself.
+//     Example data's values and every step's input and output stay unrecorded; what a Console showed
+//     goes back only to the person who ran it, in the answer to running it.
+//   * Any member of the workspace may run any of its Workflows and read every run: they may already
+//     read every Workflow and its Example data, and a run changes nothing (no Feature that runs today
+//     has effects outside Orbit).
+import type { Data, DefinitionRef } from '#shared/features/definitions'
+import { refOf } from '#shared/features/definitions'
+import type { ExampleConfig } from '#shared/features/exampleData'
+import { mappingImplementationFor } from '#shared/features/featureImplementations'
+import type { MappingProperty } from '#shared/features/mappings'
+import { type WorkflowGraph, pathFrom, stepTitle } from '#shared/features/workflowGraph'
+import { type AppliedMapping, type FrozenStep, type StepEvidence, runComposition } from '../execution/run'
+import type { Standing } from './authority'
+import type { Db, Queryable } from './db'
+import { workspaceVersions } from './definitions'
+import { type Role, isOrbitId } from './workspaces'
+
+/** How many runs the list shows, newest first. */
+export const EXECUTIONS_SHOWN = 50
+
+export interface ExecutionPerson { you: boolean; name: string | null }
+
+export interface ExecutionSummary {
+  id: string
+  workflow: { id: string; name: string }
+  outcome: 'succeeded' | 'failed'
+  startedAt: string
+  finishedAt: string
+  startedBy: ExecutionPerson
+  /** How many steps ran, and how many succeeded. */
+  steps: { total: number; succeeded: number }
+  /** Where it stopped, when it didn't succeed: the first step that didn't, by its title then. */
+  stoppedAt: string | null
+}
+
+/** One step as it ran: what it was (frozen), and what happened (evidence). */
+export type ExecutionStep = FrozenStep & Omit<StepEvidence, 'stepId'>
+
+export interface ExecutionView extends ExecutionSummary {
+  /** The saved draft's revision that ran. */
+  revision: number
+  /** The Workflow as it is now: its revision (it has changed since when they differ), or null if it's gone. */
+  now: { revision: number; name: string } | null
+  steps: ExecutionSummary['steps']
+  run: ExecutionStep[]
+  /** Every Definition version the record names, in words ("Person · v1"). */
+  labels: Record<string, string>
+}
+
+export type StartExecutionResult =
+  | { ok: true; execution: ExecutionView; shown: { stepId: string; data: Data }[] }
+  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_runnable'; problems: string[] }
+
+const refKey = (r: DefinitionRef) => `${r.id}@${r.version}`
+
+async function standing(db: Queryable, userId: string, workspaceId: string): Promise<Standing | null> {
+  if (!isOrbitId(workspaceId)) return null
+  const [row] = await db<{ role: Role; owner: boolean }[]>`
+    SELECT m.role, (w.owner_id = m.user_id) AS owner
+    FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+    WHERE m.user_id = ${userId} AND w.id = ${workspaceId}`
+  return row ? { userId, ...row } : null
+}
+
+/** Every Definition version a composition and its evidence name. */
+function refsIn(run: readonly ExecutionStep[]): DefinitionRef[] {
+  return run.flatMap((s) => [s.example, s.mapping?.input, s.mapping?.output, s.input, s.output, ...(s.outcome.kind === 'not_attempted' && s.outcome.reason === 'contract_mismatch' ? [s.outcome.expected, s.outcome.actual] : [])])
+    .filter((r): r is DefinitionRef => !!r)
+}
+
+interface ExecutionRow {
+  id: string; workflowId: string; workflowName: string; revision: number; outcome: 'succeeded' | 'failed'
+  startedAt: Date; finishedAt: Date; startedBy: string; byMember: boolean; byName: string | null
+  composition: FrozenStep[]; steps: StepEvidence[]
+}
+
+const SELECT_EXECUTION = (db: Queryable) => db`
+  SELECT e.id, e.workflow_id AS "workflowId", e.workflow_name AS "workflowName", e.workflow_revision AS revision, e.outcome,
+    e.started_at AS "startedAt", e.finished_at AS "finishedAt", e.started_by AS "startedBy",
+    (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName", e.composition, e.steps
+  FROM orbit.executions e
+  JOIN orbit.users u ON u.id = e.started_by
+  LEFT JOIN orbit.memberships m ON m.user_id = e.started_by AND m.workspace_id = e.workspace_id`
+
+function summaryOf(row: ExecutionRow, viewerId: string): ExecutionSummary {
+  const stopped = row.steps.findIndex((s) => s.outcome.kind !== 'succeeded')
+  return {
+    id: row.id,
+    workflow: { id: row.workflowId, name: row.workflowName },
+    outcome: row.outcome,
+    startedAt: row.startedAt.toISOString(),
+    finishedAt: row.finishedAt.toISOString(),
+    startedBy: { you: row.startedBy === viewerId, name: row.byMember ? row.byName : null },
+    steps: { total: row.steps.length, succeeded: row.steps.filter((s) => s.outcome.kind === 'succeeded').length },
+    stoppedAt: stopped >= 0 ? row.composition[stopped]?.title ?? null : null,
+  }
+}
+
+async function viewOf(db: Queryable, workspaceId: string, row: ExecutionRow, viewerId: string): Promise<ExecutionView> {
+  const run: ExecutionStep[] = row.composition.map((step, i) => {
+    const { stepId: _id, ...evidence } = row.steps[i]!
+    return { ...step, ...evidence }
+  })
+  const { label } = await workspaceVersions(db, workspaceId, refsIn(run))
+  const labels = Object.fromEntries(refsIn(run).map((r) => [refKey(r), label(r)]))
+  const [now] = await db<{ revision: number; name: string }[]>`
+    SELECT revision, name FROM orbit.workflow_drafts WHERE workflow_id = ${row.workflowId} AND workspace_id = ${workspaceId}`
+  return { ...summaryOf(row, viewerId), revision: row.revision, now: now ?? null, run, labels }
+}
+
+/**
+ * Runs a Workflow's saved draft now, for any member of its workspace, and records what happened.
+ * Everything it runs is read in one snapshot (repeatable read) and the record is written in the same
+ * transaction. Outsiders, other workspaces' Workflows and unknown ids are 'not_found'; a Workflow with
+ * nothing to run ('not_runnable') is said as such and nothing is recorded.
+ */
+export async function startExecution(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<StartExecutionResult> {
+  if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
+  return db.begin('isolation level repeatable read', async (tx): Promise<StartExecutionResult> => {
+    const actor = await standing(tx, userId, workspaceId)
+    if (!actor) return { ok: false, reason: 'not_found' }
+    const [draft] = await tx<{ revision: number; name: string; graph: WorkflowGraph }[]>`
+      SELECT d.revision, d.name, d.graph
+      FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
+      WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
+    if (!draft) return { ok: false, reason: 'not_found' }
+
+    // What runs: from Example data, along its connections, as saved.
+    const path = pathFrom(draft.graph)
+    if (!path.length) return { ok: false, reason: 'not_runnable', problems: ['This Workflow has no Example data to start from. Add one in the Designer and save it.'] }
+    if (path.length < 2) return { ok: false, reason: 'not_runnable', problems: ['Nothing is connected after its Example data yet. Connect a step to it in the Designer and save it.'] }
+
+    // Each Transform step's applied Mapping version: what runs, never its draft.
+    const applied = await tx<{ stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }[]>`
+      SELECT c.step_id AS "stepId", c.applied_mapping_id AS "mappingId", c.applied_version AS version,
+        mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
+        mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion", v.properties
+      FROM orbit.transform_configurations c
+      JOIN orbit.mappings mp ON mp.id = c.applied_mapping_id AND mp.workspace_id = c.workspace_id
+      JOIN orbit.mapping_versions v ON v.mapping_id = c.applied_mapping_id AND v.version = c.applied_version
+      WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
+    const appliedTo = new Map(applied.map((a) => [a.stepId, a]))
+
+    // The frozen composition: each step on the path, with exactly what it was.
+    let example: ExampleConfig | undefined
+    const composition: FrozenStep[] = path.map((id) => {
+      const step = draft.graph.steps.find((s) => s.id === id)!
+      if (step.kind === 'example') {
+        example = step.example
+        return { id, kind: 'example', title: stepTitle(step), example: step.example ? refOf(step.example.definition) : null }
+      }
+      const feature = { id: step.feature.id, version: step.feature.version }
+      if (!mappingImplementationFor(feature)) return { id, kind: 'feature', title: stepTitle(step), feature }
+      const a = appliedTo.get(id)
+      const mapping: AppliedMapping | null = a ? { mappingId: a.mappingId, version: a.version, input: { id: a.inputId, version: a.inputVersion }, output: { id: a.outputId, version: a.outputVersion } } : null
+      return { id, kind: 'feature', title: stepTitle(step), feature, mapping }
+    })
+
+    const refs = [...(example ? [example.definition] : []), ...applied.flatMap((a) => [{ id: a.inputId, version: a.inputVersion }, { id: a.outputId, version: a.outputVersion }])]
+    const { resolve } = await workspaceVersions(tx, workspaceId, refs)
+    const result = runComposition(composition, {
+      resolve,
+      example,
+      properties: (m) => applied.find((a) => a.mappingId === m.mappingId && a.version === m.version)?.properties ?? null,
+    })
+
+    // Recorded only for someone who belongs here still, checked again in the statement that writes.
+    const json = (value: unknown) => tx.json(JSON.parse(JSON.stringify(value)))
+    const [made] = await tx<{ id: string }[]>`
+      INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
+      SELECT m.workspace_id, ${workflowId}, ${draft.revision}, ${draft.name}, m.user_id, ${result.outcome}, ${json(composition)}, ${json(result.steps)}
+      FROM orbit.memberships m WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId}
+      RETURNING id`
+    if (!made) return { ok: false, reason: 'not_found' }
+    const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${made.id}`
+    return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })) }
+  })
+}
+
+/** This workspace's runs, newest first (EXECUTIONS_SHOWN of them), for any member; null for anyone else. */
+export async function listExecutions(db: Db, userId: string, workspaceId: string): Promise<{ executions: ExecutionSummary[] } | null> {
+  return db.begin('isolation level repeatable read read only', async (tx) => {
+    const actor = await standing(tx, userId, workspaceId)
+    if (!actor) return null
+    const rows = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.workspace_id = ${workspaceId} ORDER BY e.started_at DESC, e.id DESC LIMIT ${EXECUTIONS_SHOWN}`
+    return { executions: rows.map((r) => summaryOf(r, userId)) }
+  })
+}
+
+/** One run, as recorded, for any member of its workspace; null for anyone else, another workspace's or an unknown id. */
+export async function getExecution(db: Db, userId: string, workspaceId: string, executionId: string): Promise<ExecutionView | null> {
+  if (!isOrbitId(executionId)) return null
+  return db.begin('isolation level repeatable read read only', async (tx) => {
+    const actor = await standing(tx, userId, workspaceId)
+    if (!actor) return null
+    const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${executionId} AND e.workspace_id = ${workspaceId}`
+    return row ? viewOf(tx, workspaceId, row, userId) : null
+  })
+}
