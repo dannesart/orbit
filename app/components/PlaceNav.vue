@@ -19,6 +19,14 @@
   within); its accessible name and tooltip say where it leads. It's a plain link, so a page's own
   unsaved-change protection asks before it's followed.
 
+  Groups (`groups`, rail only): the rail can show its places as a few separate white objects with a
+  small gap between them, and no headings: the gap says they belong apart. One moon still glides across
+  them all, so it lives beside the groups rather than in one: the groups are plain white (no backdrop
+  blur, which would make each its own layer and hide the moon behind it), and their links paint above
+  the moon. Its offset is worked out from the same spacing the groups are laid out with (--rail-pad,
+  --rail-gap, --rail-split), so it's right from the first paint, server-rendered. On short windows
+  the spacing tightens, so the last group stays on screen. The pill keeps one row.
+
   Only one of the two is ever displayed, so only one navigation landmark exists at a time.
   With reduced motion, neither the entrance nor the moon moves.
 -->
@@ -39,8 +47,20 @@ const props = defineProps<{
   places: NavPlace[]
   current: string
   back?: { to: RouteLocationRaw; label: string }
+  /** The rail's groups, by place key, in order; without it, one group. A place in none isn't shown in the rail. */
+  groups?: readonly (readonly string[])[]
 }>()
 const index = computed(() => props.places.findIndex((p) => p.key === props.current))
+
+// --- The rail's groups, and where its moon sits among them ---
+const railGroups = computed(() => (props.groups
+  ? props.groups.map((keys) => keys.map((k) => props.places.find((p) => p.key === k)).filter((p): p is NavPlace => !!p)).filter((g) => g.length)
+  : [props.places]))
+/** The moon's offset, in the rail's own spacing (railMoon.ts); null when the page is none of these places. */
+const moonOffset = computed(() => {
+  const tally = railMoonTally(railGroups.value.map((group) => group.map((p) => p.key)), props.current, !!props.back)
+  return tally && railMoonOffset(tally)
+})
 const tooltip = 'pointer-events-none absolute top-1/2 left-full z-20 ml-3 -translate-x-1 -translate-y-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-float transition duration-150 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100'
 const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2'
 </script>
@@ -49,40 +69,50 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
   <!-- Rail: a lane over the whole stage, laid out by the same frame as the header. -->
   <div v-if="variant === 'rail'" class="pointer-events-none absolute inset-0 z-10 hidden lg:block">
     <div class="orbit-frame h-full pt-14">
-      <nav :aria-label="label" class="pointer-events-auto sticky top-6 flex w-fit animate-rail-in flex-col gap-3 rounded-[1.75rem] surface-glass p-3">
-        <template v-if="back">
-          <NuxtLink :to="back.to" class="group relative grid size-12 place-items-center rounded-2xl text-accent-600 transition-colors hover:bg-accent-50 hover:text-accent-700" :class="ring" data-nav-back>
-            <WorkspaceNavIcon name="back" class="size-[22px]" />
-            <span class="sr-only">{{ back.label }}</span>
-            <span aria-hidden="true" :class="tooltip" data-nav-tooltip>{{ back.label }}</span>
-          </NuxtLink>
-          <div class="mx-2 h-px bg-slate-900/10" aria-hidden="true" />
-        </template>
-        <!--
-          Icon only: each place's name is its link's accessible name (visually hidden), and shows as a
-          tooltip to the right on hover and keyboard focus. The pill below keeps visible labels, since
-          touch has no hover.
-        -->
-        <ul class="relative flex flex-col gap-3">
-          <li
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-x-0 top-0 size-12 rounded-2xl bg-accent-600 shadow-md shadow-accent-600/30 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
-            :style="{ transform: `translateY(calc(${index} * (100% + 0.75rem)))` }"
-          />
-          <li v-for="p in places" :key="p.key" class="relative">
-            <NuxtLink
-              :to="p.to"
-              :aria-current="p.key === current ? 'page' : undefined"
-              class="group grid size-12 place-items-center rounded-2xl transition-colors duration-500"
-              :class="[ring, p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.05] hover:text-slate-800 hover:duration-150']"
-              :data-nav-place="p.key"
-            >
-              <WorkspaceNavIcon :name="p.icon" class="size-[22px]" />
-              <span class="sr-only">{{ p.label }}</span>
-              <span aria-hidden="true" :class="tooltip" data-nav-tooltip>{{ p.label }}</span>
+      <nav :aria-label="label" class="place-rail pointer-events-auto sticky top-6 flex w-fit animate-rail-in flex-col gap-(--rail-split)">
+        <!-- The moon: one for the whole rail, gliding between groups; the links paint above it. -->
+        <div
+          v-if="moonOffset"
+          aria-hidden="true"
+          class="pointer-events-none absolute top-0 left-[calc(1px+var(--rail-pad))] size-12 rounded-2xl bg-accent-600 shadow-md shadow-accent-600/30 transition-transform duration-500 ease-[cubic-bezier(0.22,0.8,0.24,1)]"
+          :style="{ transform: `translateY(${moonOffset})` }"
+          data-nav-moon
+        />
+        <div
+          v-for="(group, g) in railGroups"
+          :key="g"
+          class="flex flex-col gap-(--rail-gap) rounded-[calc(1rem+var(--rail-pad))] border border-white/80 bg-white p-(--rail-pad) shadow-float ring-1 ring-slate-900/5"
+          data-nav-group
+        >
+          <template v-if="g === 0 && back">
+            <NuxtLink :to="back.to" class="group relative grid size-12 place-items-center rounded-2xl text-accent-600 transition-colors hover:bg-accent-50 hover:text-accent-700" :class="ring" data-nav-back>
+              <WorkspaceNavIcon name="back" class="size-[22px]" />
+              <span class="sr-only">{{ back.label }}</span>
+              <span aria-hidden="true" :class="tooltip" data-nav-tooltip>{{ back.label }}</span>
             </NuxtLink>
-          </li>
-        </ul>
+            <div class="mx-2 h-px bg-slate-900/10" aria-hidden="true" />
+          </template>
+          <!--
+            Icon only: each place's name is its link's accessible name (visually hidden), and shows as a
+            tooltip to the right on hover and keyboard focus. The pill below keeps visible labels, since
+            touch has no hover.
+          -->
+          <ul class="flex flex-col gap-(--rail-gap)">
+            <li v-for="p in group" :key="p.key">
+              <NuxtLink
+                :to="p.to"
+                :aria-current="p.key === current ? 'page' : undefined"
+                class="group relative grid size-12 place-items-center rounded-2xl transition-colors duration-500"
+                :class="[ring, p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.05] hover:text-slate-800 hover:duration-150']"
+                :data-nav-place="p.key"
+              >
+                <WorkspaceNavIcon :name="p.icon" class="size-[22px]" />
+                <span class="sr-only">{{ p.label }}</span>
+                <span aria-hidden="true" :class="tooltip" data-nav-tooltip>{{ p.label }}</span>
+              </NuxtLink>
+            </li>
+          </ul>
+        </div>
       </nav>
     </div>
   </div>

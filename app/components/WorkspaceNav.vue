@@ -20,5 +20,5 @@ const back = computed(() => (props.variant === 'rail' ? workspaceBack(route.path
 </script>
 
 <template>
-  <PlaceNav :variant="variant" label="Workspace" :places="places" :current="current" :back="back" />
+  <PlaceNav :variant="variant" label="Workspace" :places="places" :groups="WORKSPACE_PLACE_GROUPS" :current="current" :back="back" />
 </template>

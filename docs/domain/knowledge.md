@@ -83,6 +83,7 @@ Who saved a revision is part of its record, and stays so. People see that person
   - links only to the web, email and places in the same document;
   - nothing from elsewhere loads automatically, images and embedded content included.
 - **Writing is plain Markdown** in a text editor, with a preview that changes nothing. Save and Revert are explicit, and nothing saves by itself. Leaving with unsaved changes asks first.
+- **Two views of one unsaved document.** Content (the text, given as much of the window as it needs) and Details (title, description, icon and colour). An existing document opens on its Content; a new one on its Details, since it needs a title. Both share one unsaved state and one set of actions, Revert, Cancel and Save, which stay in reach however long the text is. A view with something to fix is marked on its tab. Switching views changes nothing.
 
 ## How Orbit applies this today
 
