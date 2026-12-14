@@ -87,7 +87,7 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
   - full specifications;
   - their contract kinds;
   - whether each is offered;
-  - their implementation availability (neither runs; Transform v1 is configured in Mapping Studio: see [Mappings](mappings.md)).
+  - their implementation availability (both run; Transform v1 is configured in Mapping Studio: see [Mappings](mappings.md) and [Executions](executions.md)).
 - **The catalogue's consumers:**
   - the server's draft parser, which accepts any resolvable version and refuses anything else, using the catalogue's own words;
   - the Designer (what can be added, what a step is called, what it would receive, what it needs);
@@ -99,13 +99,15 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
 - **Implementations** ([`shared/features/featureImplementations.ts`](../../shared/features/featureImplementations.ts)): what Orbit has built to fulfil an exact published version, under that version's identity.
   - Today that's Transform v1's operation signatures: the types of the five operations its specification lists.
   - They fulfil the specification without becoming a second one. A test holds them to it: the same operations, in order, with the same arity and results.
-  - The Mapping checker uses them now, and the evaluator will use the same signatures later.
+  - The Mapping checker uses them, and so does the execution boundary when it checks a Mapping before running it.
   - The Mapping model and its checks are shared infrastructure, outside any Feature ([mappings.md](mappings.md)).
 - **The one Feature-specific thing outside the catalogue** is each Feature's glyph drawing (`StepIcon.vue`). The catalogue names the glyph. The drawing is presentation, not a rule.
 
+- **Execution** (server-only, [`server/execution/`](../../server/execution/)): Console v1 and Transform v1 run, each implementation registered under its version's exact identity, with Transform v1's operation behaviour beside it. A completeness check (and a test) holds every version that says it runs to exactly one implementation, and nothing else. The execution boundary around them is shared infrastructure ([executions.md](executions.md)).
+
 ## Applying it as configuration and execution arrive
 
-Nothing below exists yet. Each part arrives with the version that needs it, never as an empty module ahead of it.
+Each part arrives with the version that needs it, never as an empty module ahead of it.
 - **Configuration.** A version's configuration requirements gain their validation alongside its specification, in shared code. The Designer and the server use that one validation; neither keeps rules of its own.
 - **Execution.** A version's run arrives as a server-only implementation under its exact identity, with the completeness check above. Its implementation availability becomes `available` only when that implementation exists and is tested.
 - **Assistants.** Assistants already discover Features from this registration (Read Features). Anything that later recommends Features reads the same registration. Recommendations are based on actual availability, contracts, behaviour and compatibility, never simply the latest version, and assistants keep no list of their own.
@@ -113,4 +115,4 @@ Nothing below exists yet. Each part arrives with the version that needs it, neve
 
 ## Not covered here
 
-Provider installation, reusable Workflows, the execution boundary's implementation and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.
+Provider installation, reusable Workflows and assistant Feature recommendations don't exist yet. Each arrives as its own change, following these rules.

@@ -108,7 +108,8 @@ const ring = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
           :class="[ring, places.length > 6 ? 'px-0 text-[10px] tracking-tighter' : 'px-0.5 text-[11px] tracking-tight', p.key === current ? 'text-white' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800']"
         >
           <WorkspaceNavIcon :name="p.icon" class="size-[18px]" />
-          {{ p.label }}
+          <!-- More than seven places don't fit a phone's width with every label: there, only the current place is named (the others still are, to assistive technology). -->
+          <span :class="places.length > 7 && p.key !== current ? 'sr-only sm:not-sr-only' : 'whitespace-nowrap'">{{ p.label }}</span>
         </NuxtLink>
       </li>
     </ul>

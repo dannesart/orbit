@@ -1,0 +1,243 @@
+// Executions, recorded (migration 020, server/utils/executions.ts), on Orbit's real migrations as
+// orbit_app: a Workflow's saved draft run from its Example data, each Transform step with exactly the
+// Mapping version it has applied (never a draft), recorded whole with its frozen composition and
+// evidence, never its values; who may run and read; and what the database itself holds.
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { migrate } from '../server/db/migrate'
+import { setName, upsertAccount } from '../server/utils/accounts'
+import { createDefinition } from '../server/utils/definitions'
+import { getExecution, listExecutions, startExecution } from '../server/utils/executions'
+import { applyMapping, saveMappingDraft } from '../server/utils/mappings'
+import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
+import { createWorkspace } from '../server/utils/workspaces'
+import type { MappingProperty } from '../shared/features/mappings'
+import { startTestDatabase } from './db'
+
+let app: Awaited<ReturnType<typeof startTestDatabase>>
+let root: Awaited<ReturnType<typeof startTestDatabase>>
+beforeAll(async () => { [app, root] = await Promise.all([startTestDatabase({ asApp: true }), startTestDatabase()]) }, 60_000)
+afterAll(async () => { await Promise.all([app.close(), root.close()]) })
+const sql = () => app.sql
+
+let n = 0
+async function person(name: string, db = sql()) {
+  const email = `${name.toLowerCase()}${++n}@example.com`
+  const account = await upsertAccount(db, `auth-${email}`, email)
+  await setName(db, account.id, name)
+  return { id: account.id }
+}
+const prop = (name: string) => ({ kind: 'property', name })
+const call = (fn: string, ...args: unknown[]) => ({ kind: 'call', fn, args })
+const P = (name: string, source: unknown): MappingProperty => ({ name, source: source as MappingProperty['source'] })
+
+/**
+ * A workspace (owner, a member who makes the Workflow, another member, an outsider) with Person and
+ * Badge, and a saved Workflow: Example data (Person v1, Ada) → Transform → Console.
+ */
+async function world(db = sql()) {
+  const [owner, maker, other, outsider] = [await person('Olive', db), await person('Mia', db), await person('Oscar', db), await person('Stan', db)]
+  const ws = (await createWorkspace(db, owner.id, `Place ${n}`)).id
+  await createWorkspace(db, outsider.id, `Elsewhere ${n}`)
+  await db`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${maker.id}, ${ws}, 'member'), (${other.id}, ${ws}, 'member')`
+  const define = async (name: string, fields: unknown) => {
+    const r = await createDefinition(db, owner.id, ws, name, fields)
+    if (!r.ok) throw new Error(JSON.stringify(r))
+    return { id: r.definition.id, version: 1 }
+  }
+  const person1 = await define('Person', [{ name: 'firstName', type: 'string' }, { name: 'lastName', type: 'string' }, { name: 'age', type: 'number' }])
+  const badge1 = await define('Badge', [{ name: 'initials', type: 'string' }, { name: 'age', type: 'number' }])
+  const made = await createWorkflow(db, maker.id, ws, { name: 'Badges' })
+  if (!made.ok) throw new Error(JSON.stringify(made))
+  const workflow = made.workflow.id
+  const [example, transform, consoleStep] = [randomUUID(), randomUUID(), randomUUID()]
+  const graph = (values: Record<string, unknown> = { firstName: 'Ada', lastName: 'Lovelace', age: '7719' }) => ({
+    steps: [
+      { id: example, kind: 'example', position: { x: 0, y: 0 }, example: { definition: person1, values } },
+      { id: transform, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 200, y: 0 } },
+      { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 400, y: 0 } },
+    ],
+    connections: [{ source: example, target: transform }, { source: transform, target: consoleStep }],
+  })
+  let revision = 1
+  const saveWorkflow = async (g: unknown) => {
+    const saved = await saveWorkflowDraft(db, maker.id, ws, workflow, { basedOn: revision, name: 'Badges', description: '', graph: g })
+    if (!saved.ok) throw new Error(JSON.stringify(saved))
+    revision = saved.workflow.draft.revision
+  }
+  await saveWorkflow(graph())
+  const INITIALS = P('initials', call('join', { kind: 'list', items: [call('firstCharacter', prop('firstName')), call('firstCharacter', prop('lastName'))] }, { kind: 'literal', value: '' }))
+  let mappingRevision: number | null = null
+  const applyProperties = async (properties: MappingProperty[]) => {
+    const saved = await saveMappingDraft(db, maker.id, ws, workflow, transform, { basedOn: mappingRevision, input: person1, output: badge1, properties, aside: [] })
+    if (!saved.ok) throw new Error(JSON.stringify(saved))
+    mappingRevision = saved.configuration.draft!.revision
+    const applied = await applyMapping(db, maker.id, ws, workflow, transform, { basedOn: mappingRevision })
+    if (!applied.ok) throw new Error(JSON.stringify(applied))
+  }
+  const run = (who: { id: string }, wf = workflow, workspace = ws) => startExecution(db, who.id, workspace, wf)
+  return { ws, owner, maker, other, outsider, person1, badge1, workflow, example, transform, consoleStep, graph, saveWorkflow, INITIALS, applyProperties, run, db, mappingRevision: () => mappingRevision }
+}
+
+describe('Running a Workflow', () => {
+  it('runs its saved draft end to end, records it whole, and gives back what the Console showed, once', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const r = await w.run(w.other) // any member
+    if (!r.ok) throw new Error(JSON.stringify(r))
+    expect(r.execution).toMatchObject({
+      outcome: 'succeeded',
+      workflow: { id: w.workflow, name: 'Badges' },
+      startedBy: { you: true, name: 'Oscar' },
+      steps: { total: 3, succeeded: 3 },
+      stoppedAt: null,
+      revision: 2,
+      now: { revision: 2, name: 'Badges' },
+    })
+    expect(r.execution.run.map((s) => [s.kind, s.title, s.outcome.kind])).toEqual([['example', 'Example data', 'succeeded'], ['feature', 'Transform', 'succeeded'], ['feature', 'Console', 'succeeded']])
+    // Frozen: the exact Feature, Definition and applied Mapping versions.
+    expect(r.execution.run[1]).toMatchObject({ feature: { id: 'orbit.transform', version: 1 }, mapping: { version: 1, input: w.person1, output: w.badge1 }, input: w.person1, output: w.badge1 })
+    expect(r.execution.labels).toMatchObject({ [`${w.person1.id}@1`]: 'Person · v1', [`${w.badge1.id}@1`]: 'Badge · v1' })
+    expect(r.shown).toEqual([{ stepId: w.consoleStep, data: { initials: 'AL', age: 7719 } }])
+    // Later, it's the record: the same, and nothing the Console showed.
+    const again = await getExecution(w.db, w.maker.id, w.ws, r.execution.id)
+    expect(again).toMatchObject({ id: r.execution.id, outcome: 'succeeded', startedBy: { you: false, name: 'Oscar' } })
+    expect(JSON.stringify(again)).not.toContain('Lovelace')
+    expect((await listExecutions(w.db, w.owner.id, w.ws))!.executions.map((e) => [e.id, e.outcome])).toEqual([[r.execution.id, 'succeeded']])
+  })
+
+  it('keeps no values: neither Example data’s nor any step’s input or output', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    const [row] = await app.sql<{ text: string }[]>`SELECT row_to_json(e)::text AS text FROM orbit.executions e WHERE id = ${r.execution.id}`
+    // Distinctive values, so none appears in an id or a time by chance.
+    for (const value of ['Ada', 'Lovelace', '"AL"', '7719']) expect(row!.text).not.toContain(value)
+  })
+
+  it('runs only what’s applied: a Mapping draft never runs, and a step with nothing applied isn’t made up', async () => {
+    const w = await world()
+    const none = await w.run(w.maker)
+    if (!none.ok) throw new Error('no run')
+    expect(none.execution).toMatchObject({ outcome: 'failed', stoppedAt: 'Transform', steps: { total: 3, succeeded: 1 } })
+    expect(none.execution.run.map((s) => s.outcome)).toEqual([{ kind: 'succeeded' }, { kind: 'not_attempted', reason: 'not_configured' }, { kind: 'not_attempted', reason: 'not_reached' }])
+    expect(none.shown).toEqual([])
+    // Applied, then a different draft saved and not applied: the applied version runs.
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const saved = await saveMappingDraft(w.db, w.maker.id, w.ws, w.workflow, w.transform, { basedOn: w.mappingRevision(), input: w.person1, output: w.badge1, properties: [P('initials', { kind: 'literal', value: 'XX' }), P('age', prop('age'))], aside: [] })
+    expect(saved.ok).toBe(true)
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    expect(r.shown[0]!.data).toEqual({ initials: 'AL', age: 7719 })
+    expect(r.execution.run[1]!.mapping).toMatchObject({ version: 1 })
+  })
+
+  it('says where it stopped when the information isn’t what its Definition version says, and runs nothing after', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    await w.saveWorkflow(w.graph({ firstName: 'Ada', age: 'thirty-six' }))
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    expect(r.execution).toMatchObject({ outcome: 'failed', stoppedAt: 'Example data', revision: 3 })
+    expect(r.execution.run[0]!.outcome).toMatchObject({ kind: 'not_attempted', reason: 'invalid_input', issues: expect.arrayContaining([{ problem: 'missing', path: ['lastName'], expected: 'string' }]) })
+    expect(r.execution.run.slice(1).map((s) => s.outcome)).toEqual([{ kind: 'not_attempted', reason: 'not_reached' }, { kind: 'not_attempted', reason: 'not_reached' }])
+    // What it declares stays the composition's; as recorded, nothing was handed on, by any step.
+    expect(r.execution.run[0]).toMatchObject({ example: w.person1 })
+    expect(r.execution.run.map((s) => s.output ?? null)).toEqual([null, null, null])
+    const stored = (await w.db<{ steps: unknown[] }[]>`SELECT steps FROM orbit.executions WHERE id = ${r.execution.id}`)[0]!.steps
+    expect(stored.every((s) => !('output' in (s as object)) && !('present' in (s as object)))).toBe(true)
+  })
+
+  it('says when a Workflow has nothing to run, and records nothing', async () => {
+    const w = await world()
+    await w.saveWorkflow({ steps: [], connections: [] })
+    expect(await w.run(w.maker)).toMatchObject({ ok: false, reason: 'not_runnable', problems: [expect.stringMatching(/no Example data/)] })
+    await w.saveWorkflow({ steps: [w.graph().steps[0]], connections: [] })
+    expect(await w.run(w.maker)).toMatchObject({ ok: false, reason: 'not_runnable', problems: [expect.stringMatching(/Nothing is connected/)] })
+    expect((await listExecutions(w.db, w.maker.id, w.ws))!.executions).toEqual([])
+  })
+
+  it('knows the Workflow has changed since a run, and never changes the run', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    await w.saveWorkflow(w.graph({ firstName: 'Grace', lastName: 'Hopper', age: '85' }))
+    expect(await getExecution(w.db, w.maker.id, w.ws, r.execution.id)).toMatchObject({ revision: 2, now: { revision: 3 }, outcome: 'succeeded' })
+  })
+
+  it('is for members of the Workflow’s workspace only', async () => {
+    const w = await world()
+    const elsewhere = await world()
+    expect(await w.run(w.outsider)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await w.run(w.maker, elsewhere.workflow)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await w.run(w.maker, 'not-an-id')).toEqual({ ok: false, reason: 'not_found' })
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    expect(await getExecution(w.db, w.outsider.id, w.ws, r.execution.id)).toBeNull()
+    expect(await getExecution(w.db, elsewhere.maker.id, elsewhere.ws, r.execution.id)).toBeNull()
+    expect(await listExecutions(w.db, w.outsider.id, w.ws)).toBeNull()
+  })
+})
+
+describe('What the database holds, whatever code writes', () => {
+  it('never changes or deletes a run, and its times and identity are the database’s', async () => {
+    // Whoever asks: orbit_app, and the database's owner (on its own database).
+    for (const db of [app.sql, root.sql]) {
+      const w = await world(db)
+      const r = await w.run(w.maker)
+      if (!r.ok) throw new Error('no run')
+      await expect(db`UPDATE orbit.executions SET outcome = 'succeeded' WHERE id = ${r.execution.id}`).rejects.toThrow()
+      await expect(db`DELETE FROM orbit.executions WHERE id = ${r.execution.id}`).rejects.toThrow()
+      expect((await db`SELECT 1 FROM orbit.executions WHERE id = ${r.execution.id}`).length).toBe(1)
+    }
+    const w = await world()
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error('no run')
+    expect(new Date(r.execution.finishedAt).getTime()).toBeGreaterThanOrEqual(new Date(r.execution.startedAt).getTime())
+  })
+
+  it('gives orbit_app reading and recording only, and holds every run to its workspace and its evidence to its steps', async () => {
+    const w = await world()
+    const elsewhere = await world()
+    const record = (change: Record<string, unknown> = {}) => {
+      const v = { workspace: w.ws, workflow: w.workflow, composition: [{ id: 'x' }], steps: [{ stepId: 'x' }], outcome: 'failed', ...change }
+      return app.sql`INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
+        VALUES (${v.workspace as string}, ${v.workflow as string}, 1, 'x', ${w.maker.id}, ${v.outcome as string}, ${app.sql.json(v.composition as never)}, ${app.sql.json(v.steps as never)})`
+    }
+    await expect(record({ workflow: elsewhere.workflow })).rejects.toThrow() // another workspace's Workflow
+    await expect(record({ steps: [] })).rejects.toThrow() // evidence for every step
+    await expect(record({ outcome: 'running' })).rejects.toThrow()
+    await expect(app.sql`INSERT INTO orbit.executions (id, workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
+      VALUES (${randomUUID()}, ${w.ws}, ${w.workflow}, 1, 'x', ${w.maker.id}, 'failed', '[{}]', '[{}]')`).rejects.toThrow() // never an identity
+    await expect(record()).resolves.toBeDefined()
+  })
+
+  it('migration 020 is additive: on a database at 019 with data, it adds Executions and changes nothing else', async () => {
+    const old = await startTestDatabase({ upTo: '019_mappings.sql' })
+    try {
+      const db = old.sql
+      const w = await world(db)
+      await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+      const NEW = ['executions']
+      const facts = async () => {
+        const tables = (await db<{ t: string }[]>`SELECT c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'orbit' AND c.relkind = 'r' AND c.relname <> 'schema_migrations' AND NOT (c.relname = ANY(${NEW})) ORDER BY 1`).map((r) => r.t)
+        const rows: Record<string, unknown> = {}
+        for (const table of tables) rows[table] = (await db.unsafe(`SELECT to_jsonb(x)::text AS r FROM orbit.${table} x ORDER BY 1`)).map((r) => r.r)
+        return {
+          rows,
+          constraints: await db`SELECT c.relname, k.conname, pg_get_constraintdef(k.oid) AS def FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'orbit' AND NOT (c.relname = ANY(${NEW})) ORDER BY 1, 2`,
+          acl: await db`SELECT c.relname, c.relacl::text AS acl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'orbit' AND c.relkind = 'r' AND NOT (c.relname = ANY(${NEW})) ORDER BY 1`,
+          triggers: await db`SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'orbit' AND NOT t.tgisinternal AND NOT (c.relname = ANY(${NEW})) ORDER BY 1, 2`,
+        }
+      }
+      const before = await facts()
+      expect(await migrate(db, { upTo: '020_executions.sql' })).toEqual(['020_executions.sql'])
+      expect(await migrate(db, { upTo: '020_executions.sql' })).toEqual([])
+      expect(await facts()).toEqual(before)
+    } finally {
+      await old.close()
+    }
+  }, 60_000)
+})
