@@ -12,8 +12,8 @@ import type { ExecutionStep, ExecutionView } from '~~/server/utils/executions'
 import { statusOf } from '~/definitions/library'
 import ExecutionMark from '~/executions/ExecutionMark.vue'
 import ShownData from '~/executions/ShownData.vue'
-import { type KeptShown, shownFor, shownKey } from '~/executions/shown'
-import { STEP_STATE_WORDS, durationWords, handoff, momentOf, newExecutionPath, outcomeWords, personWords, stepState, stepStory } from '~/executions/words'
+import { type KeptShown, shownFor, shownKey, valuesFor } from '~/executions/shown'
+import { STEP_STATE_WORDS, durationWords, handoff, momentOf, newExecutionPath, outcomeWords, personWords, runEnds, stepState, stepStory } from '~/executions/words'
 import StepIcon from '~/workflows/StepIcon.vue'
 import { workflowPath } from '~/workflows/library'
 
@@ -36,6 +36,10 @@ useHead({ title: () => `${e.value ? `${e.value.workflow.name} · ` : ''}Executio
 // Never fetched: never kept.
 const kept = useState<KeptShown | null>(shownKey(id.value), () => null)
 const shownAt = (stepId: string) => shownFor(kept.value, account.value?.email)?.filter((s) => s.stepId === stepId) ?? []
+// What entered the Workflow and what came out of it: the exact versions from the record, and the Values
+// only for the account that ran it, right after (never fetched, never kept).
+const values = computed(() => valuesFor(kept.value, account.value?.email))
+const ends = computed(() => (e.value ? runEnds(e.value, label) : null))
 
 const glyph = (s: ExecutionStep) => (s.kind === 'input' ? 'input' : s.kind === 'example' ? 'example' : (s.feature && featureById(s.feature.id)?.glyph) || 'transform')
 const featureWords = (s: ExecutionStep) => (s.feature ? `${resolveFeature(s.feature)?.version.name ?? s.feature.id} v${s.feature.version}` : null)
@@ -74,6 +78,34 @@ const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: '
       <p v-if="changed && e.now" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow has been saved since this run. This is what ran then (revision {{ e.revision }}).</p>
       <p v-else-if="changed" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow this ran is no longer here.</p>
       <p v-if="e.now" id="run-again-means" class="mt-1 text-sm text-slate-500" :class="{ 'mt-4': !changed }" data-run-again-means>Run again starts a new execution of the Workflow as it’s saved now, with what you give it then. This one stays as it ran.</p>
+
+      <!-- What entered the Workflow, and what came out of it -->
+      <div v-if="ends" class="mt-6 flex flex-col gap-2" data-execution-values>
+        <details class="group rounded-3xl bg-white ring-1 ring-slate-200/80" data-run-input>
+          <summary class="flex cursor-pointer list-none items-center gap-2 px-5 py-3.5 text-sm">
+            <span class="font-semibold text-slate-900">Input</span>
+            <span v-if="ends.input" class="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{{ label(ends.input) }}</span>
+            <span class="ml-auto text-xs text-slate-400 group-open:hidden">Show</span><span class="ml-auto hidden text-xs text-slate-400 group-open:inline">Hide</span>
+          </summary>
+          <div class="border-t border-slate-100 px-5 py-4">
+            <ShownData v-if="values" :data="values.input.data" />
+            <p v-else class="text-sm text-slate-500" data-run-input-absent>{{ ends.inputAbsent }}</p>
+          </div>
+        </details>
+        <details class="group rounded-3xl bg-white ring-1 ring-slate-200/80" data-run-output>
+          <summary class="flex cursor-pointer list-none items-center gap-2 px-5 py-3.5 text-sm">
+            <span class="font-semibold text-slate-900">Output</span>
+            <span v-if="ends.output" class="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{{ label(ends.output) }}</span>
+            <span v-else class="text-xs text-slate-400">None</span>
+            <span class="ml-auto text-xs text-slate-400 group-open:hidden">Show</span><span class="ml-auto hidden text-xs text-slate-400 group-open:inline">Hide</span>
+          </summary>
+          <div class="border-t border-slate-100 px-5 py-4">
+            <ShownData v-if="ends.output && values?.output" :data="values.output.data" />
+            <p v-else class="text-sm text-slate-500" data-run-output-absent>{{ ends.outputAbsent }}</p>
+          </div>
+        </details>
+        <p v-if="values" class="px-1 text-xs text-slate-400">Shown to you now. Orbit doesn’t keep them: once you reload or leave, they can’t be shown again.</p>
+      </div>
 
       <!-- The journey, step by step -->
       <ol class="relative mt-8" aria-label="What happened at each step" data-execution-steps>

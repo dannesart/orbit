@@ -48,6 +48,12 @@ Evidence and expectation stay apart. A step's `output` is recorded only when it 
 
 **What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what. In the browser it's held only in that tab's memory, for the account that ran it. It's forgotten on reload, on sign-out, when the session ends, and when another account signs in. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
 
+**Input and Output** go the same way. The answer to running carries the accepted Value the run started with, and its output:
+- The output is what the last step handed on, and only when every step succeeded. The boundary knows it, so no Console is needed.
+- A run that stopped has no output. An earlier step's Value is never presented as the Workflow's.
+
+The run's page shows both in collapsible sections, beside the exact versions from the record, only for the account that ran it, in that tab, with the same protections: a late answer after the account or workspace changed is never kept or shown. Reopened later, or by anyone else, the page says truthfully why a Value isn't there. Neither is ever recorded.
+
 ## Recording
 
 A run is recorded in the same transaction that read what it ran, in one snapshot (repeatable read). The runner's membership is checked once, by the transaction's first statement, and locked (`FOR SHARE`) until commit: leaving or being removed waits for the run to be recorded, and a change committed after the snapshot makes the run fail, with nothing recorded. Every later read sees the same snapshot: none of them is a fresh check. Console v1 and Transform v1 are pure and run in Orbit's own process, so a run is either recorded whole or never happened anywhere. Records are never changed or deleted. Migration 020 holds this whatever code writes: [`server/db/migrations/020_executions.sql`](../../server/db/migrations/020_executions.sql).

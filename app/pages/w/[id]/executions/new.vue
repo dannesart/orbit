@@ -22,7 +22,7 @@ import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { catalogueKey, statusOf } from '~/definitions/library'
-import { type KeptShown, type RunContext, type ShownStep, shownKey, stillCurrent } from '~/executions/shown'
+import { type KeptShown, type RunContext, type ShownStep, type ShownValues, shownKey, stillCurrent } from '~/executions/shown'
 import { UNCONFIRMED_RUN, executionPath, executionsKey, executionsPath, rejectionWords } from '~/executions/words'
 import { clearPlace, exampleFields, problemsOf, setAuthored } from '~/workflows/exampleEditor'
 import ExampleValues from '~/workflows/ExampleValues.vue'
@@ -116,15 +116,16 @@ async function run() {
   running.value = true
   problem.value = null
   try {
-    const answer = await $fetch<{ execution: ExecutionView; shown: ShownStep[] }>(`/api/workspaces/${started.workspace}/executions`, {
+    const answer = await $fetch<{ execution: ExecutionView; shown: ShownStep[]; values: ShownValues }>(`/api/workspaces/${started.workspace}/executions`, {
       method: 'POST',
       body: { workflowId, input: { definition: { id: expects.value!.id, version: expects.value!.version }, value: readiness.value.data } },
     })
     clearNuxtData(executionsKey(started.workspace))
     // A late answer, after the account or the workspace changed: never kept, shown or followed.
     if (!current()) return
-    // What the Console showed: for the account that ran it, in this tab, until it reloads or the account changes.
-    useState<KeptShown | null>(shownKey(answer.execution.id), () => ({ account: started.account, shown: answer.shown }))
+    // What the Console showed, what it started with and what it handed on: for the account that ran it,
+    // in this tab, until it reloads or the account changes.
+    useState<KeptShown | null>(shownKey(answer.execution.id), () => ({ account: started.account, shown: answer.shown, values: answer.values }))
     await navigateTo(executionPath(started.workspace, answer.execution.id))
   } catch (e) {
     const status = statusOf(e)

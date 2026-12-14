@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ExecutionStep } from '../server/utils/executions'
-import { isShownKey, shownFor, shownKey, stillCurrent } from '../app/executions/shown'
-import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, stepState, stepStory } from '../app/executions/words'
+import { isShownKey, shownFor, shownKey, stillCurrent, valuesFor } from '../app/executions/shown'
+import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, runEnds, stepState, stepStory } from '../app/executions/words'
 
 const PERSON = { id: 'p', version: 1 }
 const BADGE = { id: 'b', version: 1 }
@@ -149,7 +149,7 @@ describe('A run’s answer belongs to who started it, where (#101 review)', () =
     const success = fn.slice(fn.indexOf('await $fetch'), fn.indexOf('} catch (e) {'))
     expect(success.indexOf('if (!current()) return')).toBeGreaterThan(-1)
     expect(success.indexOf('if (!current()) return')).toBeLessThan(success.indexOf('useState<KeptShown'))
-    expect(success).toContain('() => ({ account: started.account, shown: answer.shown })')
+    expect(success).toContain('() => ({ account: started.account, shown: answer.shown, values: answer.values })')
     expect(success).toContain('navigateTo(executionPath(started.workspace,')
     expect(success).not.toMatch(/account\.value!?\.email|ws\.value\.id/)
     // A refusal is said only where it was asked.
@@ -170,5 +170,39 @@ describe('A run’s answer belongs to who started it, where (#101 review)', () =
     expect(body("else if (reason === 'stale_contract')", '} else if')).toContain('await readContractAgain()')
     expect((run.match(/data-read-again @click="readContractAgain\(\)"/g) ?? []).length).toBe(2) // could not read it; a version not found
     expect(run).not.toContain('@click="refreshDetail()"')
+  })
+})
+
+describe('What entered the Workflow and what came out of it, on the run’s page', () => {
+  const label = (r: { id: string; version: number }) => (r.id === 'p' ? 'Person' : 'Badge') + ` · v${r.version}`
+  const input = step({ kind: 'input', title: 'Input', feature: undefined, expects: PERSON, source: 'manual', output: PERSON, outcome: { kind: 'succeeded' } })
+  const made = step({ input: PERSON, output: BADGE, outcome: { kind: 'succeeded' } })
+
+  it('names the exact versions from the record, and an output only when the run succeeded', () => {
+    expect(runEnds({ outcome: 'succeeded', stoppedAt: null, run: [input, made] }, label)).toMatchObject({ input: PERSON, output: BADGE })
+    // Stopped after the Input handed on: never its Value as the output.
+    const stopped = runEnds({ outcome: 'failed', stoppedAt: 'Transform', run: [input, step({ input: PERSON, outcome: { kind: 'not_attempted', reason: 'not_configured' } })] }, label)
+    expect(stopped).toMatchObject({ input: PERSON, output: null, outputAbsent: 'It stopped at Transform, so the Workflow handed nothing on.' })
+    // A run recorded from Example data: why its information isn't here.
+    const legacy = runEnds({ outcome: 'succeeded', stoppedAt: null, run: [step({ kind: 'example', feature: undefined, example: PERSON, output: PERSON, outcome: { kind: 'succeeded' } }), made] }, label)
+    expect(legacy).toMatchObject({ input: PERSON, output: BADGE, inputAbsent: expect.stringMatching(/Example data.*isn’t kept.*can’t be shown/) })
+    expect(runEnds({ outcome: 'succeeded', stoppedAt: null, run: [input, made] }, label).inputAbsent).toMatch(/shown only to whoever ran it.*doesn’t keep it/)
+  })
+
+  it('shows the Values only to the account that ran it', () => {
+    const values = { input: { definition: PERSON, data: { name: 'Ada' } }, output: null }
+    const kept = { account: 'robin@example.com', shown: [], values }
+    expect(valuesFor(kept, 'robin@example.com')).toEqual(values)
+    expect(valuesFor(kept, 'daniel@example.com')).toBeNull()
+    expect(valuesFor(kept, null)).toBeNull()
+    expect(valuesFor({ account: 'robin@example.com', shown: [] }, 'robin@example.com')).toBeNull() // kept before there were values
+  })
+
+  it('reads them from this tab only, never fetches or keeps them, and keeps the steps below', () => {
+    const page = readFileSync(join(import.meta.dirname, '..', 'app/pages/w/[id]/executions/[executionId].vue'), 'utf8')
+    expect(page).toContain('const values = computed(() => valuesFor(kept.value, account.value?.email))')
+    expect(page).toContain('<ShownData v-if="ends.output && values?.output" :data="values.output.data" />')
+    expect(page.indexOf('data-run-input')).toBeLessThan(page.indexOf('data-execution-steps'))
+    expect(page).not.toMatch(/localStorage|sessionStorage/)
   })
 })

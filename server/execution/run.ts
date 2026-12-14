@@ -99,7 +99,16 @@ export interface RunResult {
   readonly steps: readonly StepEvidence[]
   /** What each Console showed, for the person who ran it: never recorded. */
   readonly shown: readonly { readonly stepId: string; readonly data: Data }[]
+  /**
+   * What entered the Workflow and what came out of it, for the person who ran it: never recorded.
+   * `input`: the accepted Value it started with. `output`: what its last step handed on, only when the
+   * run succeeded; a run that stopped has no output (an earlier step's Value is never the Workflow's).
+   */
+  readonly values: { readonly input: RunValue; readonly output: RunValue | null }
 }
+
+/** A Value, with the exact Definition version it is. */
+export interface RunValue { readonly definition: DefinitionRef; readonly data: Data }
 
 interface Handed { readonly definition: DefinitionRef; readonly data: Data }
 /** A supplied Value the boundary has accepted: exactly what its Definition version describes, frozen. */
@@ -257,5 +266,9 @@ export function runComposition(steps: readonly FrozenStep[], inputs: RunInputs):
     handed = result.handed
     if (!handed) stopped = true
   }
-  return { outcome: evidence.every((e) => e.outcome.kind === 'succeeded') ? 'succeeded' : 'failed', steps: evidence, shown }
+  const outcome = evidence.every((e) => e.outcome.kind === 'succeeded') ? 'succeeded' : 'failed'
+  const input = { definition: refOf(inputs.start.definition), data: inputs.start.data }
+  // The output is what the last step handed on, and only when every step succeeded.
+  const output = outcome === 'succeeded' && handed ? { definition: refOf(handed.definition), data: handed.data } : null
+  return { outcome, steps: evidence, shown, values: { input, output } }
 }

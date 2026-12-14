@@ -4,7 +4,7 @@ import type { DefinitionRef } from '#shared/features/definitions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
 import { resolveFeature } from '#shared/features/featureCatalogue'
 import { describeMappingIssue } from '#shared/features/mappingWords'
-import type { ExecutionStep, ExecutionSummary } from '~~/server/utils/executions'
+import type { ExecutionStep, ExecutionSummary, ExecutionView } from '~~/server/utils/executions'
 import type { Rejection } from '~~/server/execution/run'
 import { issueWords } from '../definitions/example'
 
@@ -77,6 +77,31 @@ export function handoff(step: ExecutionStep): { received: DefinitionRef | null; 
   const handedOn = step.outcome.kind === 'succeeded' ? step.output ?? null : null
   const declared = step.kind === 'input' ? step.expects ?? null : step.kind === 'example' ? step.example ?? null : step.mapping?.output ?? null
   return { received: step.input ?? null, handedOn, meant: handedOn ? null : declared }
+}
+
+/**
+ * What entered the Workflow and what came out of it, from the record (exact Definition versions,
+ * never Values), and why a Value can't be shown when it isn't here. The output is the last step's
+ * handed-on version, only when the run succeeded: a run that stopped has no output.
+ */
+export function runEnds(e: Pick<ExecutionView, 'outcome' | 'run' | 'stoppedAt'>, label: (r: DefinitionRef) => string) {
+  const first = e.run[0]
+  const last = e.run.at(-1)
+  const legacy = first?.kind === 'example'
+  const input = first ? (first.kind === 'input' ? first.expects ?? null : first.kind === 'example' ? first.example ?? null : null) : null
+  const output = e.outcome === 'succeeded' && last?.outcome.kind === 'succeeded' ? last.output ?? null : null
+  return {
+    input,
+    output,
+    /** Why the Value it started with isn't shown here. */
+    inputAbsent: legacy
+      ? 'It started from its Example data. That isn’t kept with the run, so it can’t be shown.'
+      : 'What it was given was shown only to whoever ran it, right after running it. Orbit doesn’t keep it, so it can’t be shown again.',
+    /** Why there's no output to show. */
+    outputAbsent: e.outcome !== 'succeeded'
+      ? `It stopped${e.stoppedAt ? ` at ${e.stoppedAt}` : ''}, so the Workflow handed nothing on.`
+      : 'What it handed on was shown only to whoever ran it, right after running it. Orbit doesn’t keep it, so it can’t be shown again.',
+  }
 }
 
 /**

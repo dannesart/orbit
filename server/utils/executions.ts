@@ -27,7 +27,7 @@ import { refOf, sameDefinition } from '#shared/features/definitions'
 import { mappingImplementationFor } from '#shared/features/featureImplementations'
 import type { MappingProperty } from '#shared/features/mappings'
 import { type WorkflowGraph, pathFrom, stepTitle, workflowEntry } from '#shared/features/workflowGraph'
-import { type AppliedMapping, type FrozenStep, type InputSource, type Rejection, type StepEvidence, acceptValue, runComposition } from '../execution/run'
+import { type AppliedMapping, type FrozenStep, type InputSource, type Rejection, type RunResult, type StepEvidence, acceptValue, runComposition } from '../execution/run'
 import type { Standing } from './authority'
 import type { Db, Queryable } from './db'
 import { workspaceVersions } from './definitions'
@@ -66,7 +66,8 @@ export interface ExecutionView extends ExecutionSummary {
 }
 
 export type StartExecutionResult =
-  | { ok: true; execution: ExecutionView; shown: { stepId: string; data: Data }[] }
+  /** `shown` and `values` are for the person who ran it, now: never recorded. */
+  | { ok: true; execution: ExecutionView; shown: { stepId: string; data: Data }[]; values: RunResult['values'] }
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'not_runnable'; problems: string[] }
   /** The Value was supplied for another Definition version than the Input expects now (`expected`). */
@@ -230,7 +231,7 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       RETURNING id`
     if (!made) return { ok: false, reason: 'not_found' }
     const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${made.id}`
-    return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })) }
+    return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })), values: result.values }
   })
 }
 

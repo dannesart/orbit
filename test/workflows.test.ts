@@ -314,8 +314,8 @@ describe('Saving a draft', () => {
 // authored kept exactly as authored (the same model, exampleData.ts). Written here as an Input.
 describe('The Input’s Definition and its sample', () => {
   const STEP = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9b01'
-  const graphWith = (example?: { definition: unknown; values: Record<string, unknown> }) => ({
-    steps: [{ id: STEP, kind: 'input', position: { x: 0, y: 0 }, ...(example ? { definition: example.definition, ...(Object.keys(example.values).length ? { sample: example.values } : {}) } : {}) }],
+  const graphWith = (example?: { definition: unknown; values: unknown }) => ({
+    steps: [{ id: STEP, kind: 'input', position: { x: 0, y: 0 }, ...(example ? { definition: example.definition, ...(Object.keys(example.values as object).length ? { sample: example.values } : {}) } : {}) }],
     connections: [],
   })
   async function definitions(w: Awaited<ReturnType<typeof world>>) {

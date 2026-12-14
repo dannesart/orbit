@@ -174,3 +174,26 @@ describe('The boundary’s one way in for a supplied Value (acceptValue)', () =>
     expect(r).toMatchObject({ ok: false, rejection: { reason: 'invalid_contract', definition: refOf(broken) } })
   })
 })
+
+describe('What entered the Workflow, and what came out of it (for the person who ran it, never evidence)', () => {
+  it('gives the accepted Value it started with, and what its last step handed on when every step succeeded', () => {
+    const r = run(ADA)
+    expect(r.values).toEqual({
+      input: { definition: refOf(PERSON), data: ADA },
+      output: { definition: refOf(BADGE), data: { initials: 'aL', displayName: 'ada LOVELACE', age: 36 } },
+    })
+    // Without a Console at the end, the output is still what the boundary saw handed on.
+    expect(run(ADA, STEPS.slice(0, 2)).values.output).toEqual({ definition: refOf(BADGE), data: { initials: 'aL', displayName: 'ada LOVELACE', age: 36 } })
+    expect(JSON.stringify(r.steps)).not.toContain('Lovelace')
+  })
+
+  it('never calls an earlier step’s Value the output of a run that stopped', () => {
+    const unapplied = run(ADA, [STEPS[0]!, { ...STEPS[1]!, mapping: null }, STEPS[2]!])
+    expect(unapplied.outcome).toBe('failed')
+    expect(unapplied.values).toEqual({ input: { definition: refOf(PERSON), data: ADA }, output: null })
+    const refused = run(ADA, STEPS, [...PROPERTIES.slice(1), { name: 'initials', source: call('reverse', prop('firstName')) }])
+    expect(refused.values.output).toBeNull()
+    const mismatch = run({ firstName: 'Ada' }, STEPS, PROPERTIES, refOf(PERSON_2))
+    expect(mismatch.values).toEqual({ input: { definition: refOf(PERSON_2), data: { firstName: 'Ada' } }, output: null })
+  })
+})

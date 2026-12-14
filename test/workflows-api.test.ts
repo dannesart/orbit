@@ -438,6 +438,7 @@ describe('Running a Workflow over HTTP', () => {
     expect(answer.execution.outcome).toBe('succeeded')
     expect(answer.shown).toEqual([{ stepId: consoleStep, data: { name: 'Zelda Quill 7719' } }])
     expect(answer.execution.run[0]).toMatchObject({ kind: 'input', expects: v1, source: 'manual' })
+    expect(answer.values).toEqual({ input: { definition: v1, data: { name: 'Zelda Quill 7719' } }, output: { definition: v1, data: { name: 'Zelda Quill 7719' } } })
 
     for (const path of [runs, `${runs}/${answer.execution.id}`]) {
       const later = await api(path, w.member)

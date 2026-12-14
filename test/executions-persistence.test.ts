@@ -111,6 +111,8 @@ describe('Running a Workflow', () => {
     expect(r.execution.run[1]).toMatchObject({ feature: { id: 'orbit.transform', version: 1 }, mapping: { version: 1, input: w.person1, output: w.badge1 }, input: w.person1, output: w.badge1 })
     expect(r.execution.labels).toMatchObject({ [`${w.person1.id}@1`]: 'Person · v1', [`${w.badge1.id}@1`]: 'Badge · v1' })
     expect(r.shown).toEqual([{ stepId: w.consoleStep, data: { initials: 'AL', age: 7719 } }])
+    // What entered and came out, for the person who ran it: the accepted Value, and the final one.
+    expect(r.values).toEqual({ input: { definition: w.person1, data: ADA }, output: { definition: w.badge1, data: { initials: 'AL', age: 7719 } } })
     // Later, it's the record: the same, and nothing the Console showed.
     const again = await getExecution(w.db, w.maker.id, w.ws, r.execution.id)
     expect(again).toMatchObject({ id: r.execution.id, outcome: 'succeeded', startedBy: { you: false, name: 'Oscar' } })
@@ -135,6 +137,7 @@ describe('Running a Workflow', () => {
     expect(none.execution).toMatchObject({ outcome: 'failed', stoppedAt: 'Transform', steps: { total: 3, succeeded: 1 } })
     expect(none.execution.run.map((s) => s.outcome)).toEqual([{ kind: 'succeeded' }, { kind: 'not_attempted', reason: 'not_configured' }, { kind: 'not_attempted', reason: 'not_reached' }])
     expect(none.shown).toEqual([])
+    expect(none.values).toEqual({ input: { definition: w.person1, data: ADA }, output: null }) // it stopped: no output
     // Applied, then a different draft saved and not applied: the applied version runs.
     await w.applyProperties([w.INITIALS, P('age', prop('age'))])
     const saved = await saveMappingDraft(w.db, w.maker.id, w.ws, w.workflow, w.transform, { basedOn: w.mappingRevision(), input: w.person1, output: w.badge1, properties: [P('initials', { kind: 'literal', value: 'XX' }), P('age', prop('age'))], aside: [] })

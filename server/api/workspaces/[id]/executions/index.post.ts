@@ -3,8 +3,8 @@
  * version }, value } }`, the Value being plain JSON for that exact Definition version (never form
  * state). Its saved draft runs, from its Input along its connections, each Transform step with the
  * Mapping version it has applied; the run is recorded (201). The answer is the record, and what each
- * Console showed (`shown`): that's for the person who ran it, now, and isn't kept. The Value isn't
- * kept either.
+ * Console showed (`shown`), and what entered the Workflow and came out of it (`values`: its input, and
+ * its output only when it succeeded): all for the person who ran it, now, and none of it is kept.
  *
  * Nothing runs and nothing is recorded when: the Workflow has nothing to run (422 `not_runnable`); the
  * Value was supplied for another Definition version than its Input expects now (409 `stale_contract`,
@@ -29,5 +29,5 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 422, statusMessage: result.problems[0]!, data: { reason: result.reason, problems: result.problems } })
   }
   setResponseStatus(event, 201)
-  return { execution: result.execution, shown: result.shown }
+  return { execution: result.execution, shown: result.shown, values: result.values }
 })
