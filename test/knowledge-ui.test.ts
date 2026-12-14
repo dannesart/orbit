@@ -16,7 +16,7 @@ const at = '2026-12-11T21:30:00.000Z'
 const r1: KnowledgeRevisionView = { revision: 1, title: 'Principles', description: 'How we decide', content: '# Be kind', author: { you: false, name: 'Sam' }, createdAt: at }
 const r2: KnowledgeRevisionView = { ...r1, revision: 2, content: '# Be kind\n\nAnd clear.', author: { you: false, name: 'Olive' } }
 const detail = (current: KnowledgeRevisionView): KnowledgeDocumentDetail => ({
-  id: 'd1', createdAt: at, createdBy: r1.author, current, shown: current,
+  id: 'd1', createdAt: at, createdBy: r1.author, appearance: null, current, shown: current,
   revisions: [{ revision: current.revision, title: current.title, author: current.author, createdAt: at }], mayEdit: true,
 })
 const refusal = (status: number, data: Record<string, unknown> = {}) => Object.assign(new Error(String(status)), { statusCode: status, data: { data } })

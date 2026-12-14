@@ -151,7 +151,7 @@ const toggle = 'grid size-10 place-items-center rounded-full transition focus-vi
         <li v-for="d in found" :key="d.id">
           <NuxtLink :to="documentPath(ws.id, d.id)" class="card card-link flex h-full flex-col p-5 sm:p-6" :data-document="d.id">
             <span class="flex-1">
-              <KnowledgeTile size="lg" />
+              <KnowledgeTile size="lg" :appearance="d.appearance" />
               <span class="mt-4 block text-lg leading-snug font-semibold tracking-tight text-balance text-slate-900 [overflow-wrap:anywhere]">{{ d.title }}</span>
               <span v-if="d.description" class="mt-1.5 line-clamp-2 text-sm text-pretty text-slate-500" data-document-description>{{ d.description }}</span>
               <span v-if="d.excerpt" class="mt-2 line-clamp-2 rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-600" data-document-excerpt>{{ d.excerpt }}</span>
@@ -172,7 +172,7 @@ const toggle = 'grid size-10 place-items-center rounded-full transition focus-vi
             class="flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-inset"
             :data-document="d.id"
           >
-            <KnowledgeTile size="sm" />
+            <KnowledgeTile size="sm" :appearance="d.appearance" />
             <span class="min-w-0 flex-1">
               <span class="block truncate font-semibold text-slate-900">{{ d.title }}</span>
               <span v-if="d.excerpt" class="block truncate text-sm text-slate-500" data-document-excerpt>{{ d.excerpt }}</span>

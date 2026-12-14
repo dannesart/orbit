@@ -3,6 +3,8 @@
 // description and Markdown content), never a contract: nothing here validates or executes anything
 // against it. Migration 017 holds the same limits in the database.
 
+import { type Appearance, isDefinitionColor, isDefinitionIcon } from './definitionAppearance'
+
 export const KNOWLEDGE_TITLE_MAX = 120
 export const KNOWLEDGE_DESCRIPTION_MAX = 280
 export const KNOWLEDGE_CONTENT_MAX = 100_000
@@ -67,3 +69,24 @@ export const staleKnowledgeWords = (basedOn: number, latest: number) =>
 
 /** The longest search Orbit runs. */
 export const KNOWLEDGE_SEARCH_MAX = 200
+
+/**
+ * A document's appearance (#465): one of Orbit's curated icons and one of its colours, the very set
+ * Definitions use (definitionAppearance.ts), or none: the neutral book every document had before, and
+ * keeps until someone chooses. Presentation metadata, kept on the document beside its revisions, never
+ * in one: choosing or changing it makes no revision and touches no content (migration 021).
+ */
+export type KnowledgeAppearance = Appearance | null
+
+/** An appearance as sent: exactly `{ icon, color }` from Orbit's sets, or null for the neutral book. */
+export function parseKnowledgeAppearance(input: unknown): { ok: true; value: KnowledgeAppearance } | { ok: false; problems: string[] } {
+  if (input === null || input === undefined) return { ok: true, value: null }
+  if (typeof input !== 'object' || Array.isArray(input)) return { ok: false, problems: ['Choose an icon and a colour, or none.'] }
+  const { icon, color, ...rest } = input as Record<string, unknown>
+  if (Object.keys(rest).length || !isDefinitionIcon(icon) || !isDefinitionColor(color)) return { ok: false, problems: ['Choose one of Orbit’s icons and one of its colours, or none.'] }
+  return { ok: true, value: { icon, color } }
+}
+
+/** An appearance as stored, made safe to show: none unless both are known (anything else shows the neutral book). */
+export const knowledgeAppearanceOf = (row: { icon?: unknown; color?: unknown }): KnowledgeAppearance =>
+  isDefinitionIcon(row.icon) && isDefinitionColor(row.color) ? { icon: row.icon, color: row.color } : null

@@ -9,7 +9,6 @@
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../server/assistant/connections'
-import { createKnowledgeDocument } from '../server/utils/knowledge'
 import { assistantWorkspaceAuthority } from '../server/utils/assistant-authority'
 import { migrate } from '../server/db/migrate'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
@@ -498,7 +497,11 @@ describe('migration 018 (Read Knowledge) on a database at 017, with policies, pa
     for (const c of ['read_definitions', 'read_features']) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, ${c}, ${seed.ada})`
     await sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
       SELECT ${benConn}, ${seed.ben}, ${seed.ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${seed.ben} AND m.workspace_id = ${seed.ws}`
-    expect(await createKnowledgeDocument(sql, seed.ada, seed.ws, { title: 'Principles', content: 'Be kind.' })).toMatchObject({ ok: true })
+    // A document as 017 has them, written directly: today's code reads columns later migrations add.
+    await sql.begin(async (tx) => {
+      const [doc] = await tx<{ id: string }[]>`INSERT INTO orbit.knowledge_documents (workspace_id, created_by) VALUES (${seed.ws}, ${seed.ada}) RETURNING id`
+      await tx`INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by) VALUES (${doc!.id}, ${seed.ws}, 1, 'Principles', '', 'Be kind.', ${seed.ada})`
+    })
     // Before 018, Read Knowledge can't be permitted at all.
     await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_knowledge', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
     before = await snapshot(sql)

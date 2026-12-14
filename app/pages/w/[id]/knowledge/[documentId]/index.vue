@@ -84,7 +84,7 @@ async function retry() {
 
         <header class="flex flex-wrap items-start gap-x-4 gap-y-3" data-document-header>
           <div class="flex min-w-0 flex-1 basis-72 items-start gap-3">
-            <KnowledgeTile size="lg" />
+            <KnowledgeTile size="lg" :appearance="doc.appearance" />
             <div class="min-w-0">
               <h1 id="document-title" class="page-title text-balance [overflow-wrap:anywhere]">{{ shown.title }}</h1>
               <p v-if="shown.description" class="mt-1 text-pretty text-slate-600" data-document-description>{{ shown.description }}</p>

@@ -10,18 +10,22 @@
 //     the edits stay exactly as they are, nothing is merged or written over, and the person chooses
 //     what to do (keep their text, or load the latest in its place).
 //   - A failed save keeps every edit, and says why. Revert goes back to the revision being edited.
+//   - Its appearance (an icon and a colour, or the neutral book) is presentation, kept apart from its
+//     content: for a new document it's made with it; for an existing one, a changed appearance is set on
+//     its own (no revision), and a revision is saved only when the content changed too.
 import { computed, ref } from 'vue'
 import {
-  type KnowledgeContent, knowledgeContentProblem, knowledgeDescriptionProblem, knowledgeTitleProblem, normaliseContent, sameKnowledge,
+  type KnowledgeAppearance, type KnowledgeContent, knowledgeContentProblem, knowledgeDescriptionProblem, knowledgeTitleProblem, normaliseContent, sameKnowledge,
 } from '#shared/features/knowledge'
 import type { KnowledgeDocumentDetail, KnowledgeRevisionView } from '~~/server/utils/knowledge'
 import { statusOf } from '../definitions/library'
 
 /** Exactly what the server is sent: with `basedOn` for a new revision, without for a new document. */
-export type KnowledgeRequest = KnowledgeContent & { basedOn?: number }
+export type KnowledgeRequest = KnowledgeContent & { basedOn?: number; appearance?: KnowledgeAppearance }
 export interface KnowledgeSaved { changed: boolean; document: KnowledgeDocumentDetail }
 
 const BLANK: KnowledgeContent = { title: '', description: '', content: '' }
+export const sameAppearance = (a: KnowledgeAppearance, b: KnowledgeAppearance) => (a === null || b === null ? a === b : a.icon === b.icon && a.color === b.color)
 
 /** What a refused or failed save is said as: the server's own words wherever it gave them. Always says nothing was saved. */
 export function knowledgeFailureWords(error: unknown): string[] {
@@ -36,8 +40,18 @@ export function knowledgeFailureWords(error: unknown): string[] {
   }
 }
 
-export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | null; save: (request: KnowledgeRequest) => Promise<KnowledgeSaved> }) {
+export function createKnowledgeEditor(options: {
+  base: KnowledgeRevisionView | null
+  save: (request: KnowledgeRequest) => Promise<KnowledgeSaved>
+  /** The document's appearance now (null: the neutral book). */
+  appearance?: KnowledgeAppearance
+  /** Sets an existing document's appearance on its own: no revision. */
+  setAppearance?: (appearance: KnowledgeAppearance) => Promise<KnowledgeSaved>
+}) {
   const base = ref<KnowledgeRevisionView | null>(options.base)
+  /** Its appearance as saved, and as chosen here. */
+  const savedAppearance = ref<KnowledgeAppearance>(options.appearance ?? null)
+  const appearance = ref<KnowledgeAppearance>(options.appearance ?? null)
   const from = (): KnowledgeContent => (base.value ? { title: base.value.title, description: base.value.description, content: base.value.content } : BLANK)
   const title = ref(from().title)
   const description = ref(from().description)
@@ -54,7 +68,9 @@ export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | n
 
   const current = computed<KnowledgeContent>(() => ({ title: title.value, description: description.value, content: content.value }))
   /** Something to lose: anything different from the revision being edited (or from blank, for a new document). */
-  const dirty = computed(() => !saved.value && !sameKnowledge(current.value, from()))
+  const contentChanged = computed(() => !sameKnowledge(current.value, from()))
+  const appearanceChanged = computed(() => !sameAppearance(appearance.value, savedAppearance.value))
+  const dirty = computed(() => !saved.value && (contentChanged.value || appearanceChanged.value))
   const problems = computed(() => [
     knowledgeTitleProblem(title.value), knowledgeDescriptionProblem(description.value), knowledgeContentProblem(content.value),
   ].filter((p): p is string => !!p))
@@ -69,8 +85,13 @@ export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | n
     if (stale.value === null) refused.value = []
   }
   /** Back to the revision being edited (or blank): every edit since is gone. */
+  function setLook(next: KnowledgeAppearance) {
+    appearance.value = next
+    if (stale.value === null) refused.value = []
+  }
   function revert() {
     edit(from())
+    appearance.value = savedAppearance.value
     attempted.value = false
   }
   /** Edit from this revision instead (the latest, after a stale save): its text replaces what's here. */
@@ -88,6 +109,7 @@ export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | n
     title: title.value.trim(),
     description: description.value.trim(),
     content: normaliseContent(content.value),
+    ...(base.value || !appearance.value ? {} : { appearance: appearance.value }),
   })
 
   /** Saves: what the server answered, or null (with why, in `shown`; every edit kept). */
@@ -98,8 +120,14 @@ export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | n
     saving.value = true
     refused.value = []
     try {
-      const answer = await options.save(request())
-      saved.value = answer.document
+      // An existing document: its appearance first, on its own (no revision), then its content if that changed.
+      let answer: KnowledgeSaved | null = null
+      if (base.value && appearanceChanged.value && options.setAppearance) {
+        answer = await options.setAppearance(appearance.value)
+        savedAppearance.value = appearance.value
+      }
+      if (!base.value || contentChanged.value) answer = await options.save(request())
+      saved.value = answer!.document
       return answer
     } catch (error) {
       const data = (error as { data?: { data?: { reason?: unknown; latest?: unknown } } } | null)?.data?.data
@@ -111,6 +139,6 @@ export function createKnowledgeEditor(options: { base: KnowledgeRevisionView | n
     }
   }
 
-  return { base, title, description, content, saving, attempted, refused, stale, saved, dirty, problems, shown, canSave, edit, revert, rebase, request, submit }
+  return { base, appearance, appearanceChanged, contentChanged, setLook, title, description, content, saving, attempted, refused, stale, saved, dirty, problems, shown, canSave, edit, revert, rebase, request, submit }
 }
 export type KnowledgeEditor = ReturnType<typeof createKnowledgeEditor>

@@ -1,5 +1,5 @@
 import {
-  KNOWLEDGE_SEARCH_MAX, type KnowledgeContent, parseKnowledgeContent, sameKnowledge, staleKnowledgeWords,
+  KNOWLEDGE_SEARCH_MAX, type KnowledgeAppearance, type KnowledgeContent, knowledgeAppearanceOf, parseKnowledgeAppearance, parseKnowledgeContent, sameKnowledge, staleKnowledgeWords,
 } from '#shared/features/knowledge'
 import { SQL_MAY, type Standing, mayEditKnowledge } from './authority'
 import type { Db, Queryable } from './db'
@@ -47,6 +47,8 @@ export interface KnowledgeSummary {
   revision: number
   updatedAt: string
   updatedBy: KnowledgeAuthor
+  /** Its icon and colour, or null: the neutral book (presentation only; never part of a revision). */
+  appearance: KnowledgeAppearance
   /** While searching: a line of its content around the first match, when the content matched. */
   excerpt?: string
 }
@@ -64,6 +66,8 @@ export interface KnowledgeDocumentDetail {
   id: string
   createdAt: string
   createdBy: KnowledgeAuthor
+  /** Its icon and colour, or null: the neutral book (presentation only; never part of a revision). */
+  appearance: KnowledgeAppearance
   /** The latest saved revision. */
   current: KnowledgeRevisionView
   /** The revision asked for (the current one when none was); null when the one asked for doesn't exist. */
@@ -165,9 +169,9 @@ export async function readKnowledgeLibrary(
   const q = query ?? ''
   const rows = await db<{
     id: string; title: string; description: string; revision: number; updatedAt: Date
-    by: string; byMember: boolean; byName: string | null; content: string | null
+    by: string; byMember: boolean; byName: string | null; content: string | null; icon: string | null; color: string | null
   }[]>`
-    SELECT d.id, r.title, r.description, r.revision, r.created_at AS "updatedAt",
+    SELECT d.id, d.icon, d.color, r.title, r.description, r.revision, r.created_at AS "updatedAt",
       r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName",
       CASE WHEN ${q}::text <> '' THEN r.content END AS content
     FROM orbit.knowledge_documents d
@@ -187,7 +191,7 @@ export async function readKnowledgeLibrary(
     documents: rows.map((r) => {
       const summary: KnowledgeSummary = {
         id: r.id, title: r.title, description: r.description, revision: r.revision,
-        updatedAt: r.updatedAt.toISOString(), updatedBy: author(r, viewerId),
+        updatedAt: r.updatedAt.toISOString(), updatedBy: author(r, viewerId), appearance: knowledgeAppearanceOf(r),
       }
       const excerpt = query && r.content !== null ? excerptOf(r.content, query) : null
       return excerpt ? { ...summary, excerpt } : summary
@@ -245,8 +249,8 @@ export async function readKnowledgeDocument(
   db: Queryable, viewerId: string, workspaceId: string, documentId: string, asked: number | null,
 ): Promise<Omit<KnowledgeDocumentDetail, 'mayEdit'> | null> {
   if (!isOrbitId(documentId)) return null
-  const [doc] = await db<{ id: string; createdAt: Date; by: string; byMember: boolean; byName: string | null }[]>`
-    SELECT d.id, d.created_at AS "createdAt", d.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
+  const [doc] = await db<{ id: string; createdAt: Date; by: string; byMember: boolean; byName: string | null; icon: string | null; color: string | null }[]>`
+    SELECT d.id, d.icon, d.color, d.created_at AS "createdAt", d.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
     FROM orbit.knowledge_documents d
     JOIN orbit.users u ON u.id = d.created_by
     LEFT JOIN orbit.memberships cm ON cm.user_id = d.created_by AND cm.workspace_id = d.workspace_id
@@ -269,6 +273,7 @@ export async function readKnowledgeDocument(
     id: doc.id,
     createdAt: doc.createdAt.toISOString(),
     createdBy: author(doc, viewerId),
+    appearance: knowledgeAppearanceOf(doc),
     current: view(latest)!,
     shown: view(wanted),
     revisions: history,
@@ -276,32 +281,85 @@ export async function readKnowledgeDocument(
 }
 
 /**
- * Makes a document with its first revision, together, for the owner or a steward. The database issues
+ * Makes a document with its first revision, together, for the owner or a steward, with its appearance
+ * when one is given (none: the neutral book). The database issues
  * the identity, the revision and the times. Outsiders learn nothing ('not_found').
  */
 export async function createKnowledgeDocument(
-  db: Db, actorId: string, workspaceId: string, input: { title?: unknown; description?: unknown; content?: unknown },
+  db: Db, actorId: string, workspaceId: string, input: { title?: unknown; description?: unknown; content?: unknown; appearance?: unknown },
 ): Promise<CreateKnowledgeResult> {
   const parsed = parseKnowledgeContent(input)
   if (!parsed.ok) return { ok: false, reason: 'invalid_document', problems: parsed.problems }
+  const chosen = parseKnowledgeAppearance(input.appearance)
+  if (!chosen.ok) return { ok: false, reason: 'invalid_document', problems: chosen.problems }
   const { title, description, content } = parsed.value
   return db.begin(async (tx): Promise<CreateKnowledgeResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
     if (!mayEditKnowledge(actor)) return { ok: false, reason: 'forbidden' }
-    const [made] = await tx<{ id: string }[]>`
-      INSERT INTO orbit.knowledge_documents (workspace_id, created_by)
-      SELECT w.id, m.user_id
-      FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
-      WHERE w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editKnowledge)}
-      RETURNING id
-    `
+    // Its appearance only when one is chosen: without one, exactly the document every one was before (no icon, no colour).
+    const look = chosen.value
+    const [made] = look
+      ? await tx<{ id: string }[]>`
+        INSERT INTO orbit.knowledge_documents (workspace_id, created_by, icon, color)
+        SELECT w.id, m.user_id, ${look.icon}, ${look.color}
+        FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+        WHERE w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editKnowledge)}
+        RETURNING id`
+      : await tx<{ id: string }[]>`
+        INSERT INTO orbit.knowledge_documents (workspace_id, created_by)
+        SELECT w.id, m.user_id
+        FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+        WHERE w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editKnowledge)}
+        RETURNING id`
     if (!made) return { ok: false, reason: 'forbidden' }
     await tx`
       INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by)
       VALUES (${made.id}, ${workspaceId}, 1, ${title}, ${description}, ${content}, ${actorId})
     `
     return { ok: true, document: (await readDocument(tx, actor, workspaceId, made.id, null))! }
+  })
+}
+
+export type SetAppearanceResult =
+  | { ok: true; changed: boolean; document: KnowledgeDocumentDetail }
+  | { ok: false; reason: 'not_found' | 'forbidden' }
+  | ({ ok: false } & KnowledgeProblem)
+
+/**
+ * Sets a document's appearance: an icon and a colour, or none (the neutral book). Presentation only:
+ * no revision is made, and its content and history are exactly as they were. For the owner and
+ * stewards, as revisions are (checked with the actor's standing locked, and again in the statement
+ * that writes); setting what it already has changes nothing. Outsiders, other workspaces' documents
+ * and unknown ids are 'not_found'; members, 'forbidden'.
+ */
+export async function setKnowledgeAppearance(
+  db: Db, actorId: string, workspaceId: string, documentId: string, input: { appearance?: unknown },
+): Promise<SetAppearanceResult> {
+  if (!('appearance' in input)) return { ok: false, reason: 'invalid_document', problems: ['Say which appearance it has: an icon and a colour, or none.'] }
+  const look = parseKnowledgeAppearance(input.appearance)
+  if (!look.ok) return { ok: false, reason: 'invalid_document', problems: look.problems }
+  if (!isOrbitId(documentId)) return { ok: false, reason: 'not_found' }
+  return db.begin(async (tx): Promise<SetAppearanceResult> => {
+    const actor = await lockStanding(tx, actorId, workspaceId)
+    if (!actor) return { ok: false, reason: 'not_found' }
+    const [doc] = await tx<{ icon: string | null; color: string | null }[]>`
+      SELECT icon, color FROM orbit.knowledge_documents WHERE id = ${documentId} AND workspace_id = ${workspaceId}`
+    if (!doc) return { ok: false, reason: 'not_found' }
+    if (!mayEditKnowledge(actor)) return { ok: false, reason: 'forbidden' }
+    const icon = look.value?.icon ?? null
+    const color = look.value?.color ?? null
+    const changed = doc.icon !== icon || doc.color !== color
+    if (changed) {
+      const [updated] = await tx<{ id: string }[]>`
+        UPDATE orbit.knowledge_documents d SET icon = ${icon}, color = ${color}
+        FROM orbit.memberships m JOIN orbit.workspaces w ON w.id = m.workspace_id
+        WHERE d.id = ${documentId} AND d.workspace_id = w.id AND w.id = ${workspaceId} AND m.user_id = ${actorId}
+          AND ${tx.unsafe(SQL_MAY.editKnowledge)}
+        RETURNING d.id`
+      if (!updated) return { ok: false, reason: 'forbidden' }
+    }
+    return { ok: true, changed, document: (await readDocument(tx, actor, workspaceId, documentId, null))! }
   })
 }
 

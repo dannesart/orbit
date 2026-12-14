@@ -47,6 +47,14 @@ Knowledge revisions are not Definition versions. A revision is a moment in a doc
 - **An unchanged save makes nothing.** A save identical to the current revision creates no revision. Spaces around the title and description, and the difference between line endings, aren't changes.
 - **Revisions never change.** Nobody edits or removes a saved revision, for any reason. Changing a document means saving a new revision.
 
+## Appearance
+
+A document may have an **icon and a colour**, chosen from the same curated set as Definitions, to tell documents apart in the Library and on the document. Until someone chooses, it shows the neutral book every document had before.
+
+- Appearance is **presentation metadata on the document**, beside its revisions and never in one. Choosing or changing it makes **no revision**, and its content and history stay exactly as they were.
+- It can be chosen when a document is made, and changed later by whoever may write Knowledge (the owner and stewards). Choosing "the book" again removes it.
+- The server accepts only Orbit's own identifiers, both or neither; migration 021 holds the same in the database.
+
 ## Saving safely
 
 Several people may edit the same document. Nobody's work is overwritten silently.

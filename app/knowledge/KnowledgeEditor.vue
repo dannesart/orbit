@@ -10,7 +10,10 @@
   text, or load the latest in its place (asked first, since it replaces their changes).
 -->
 <script setup lang="ts">
+import type { Appearance } from '#shared/features/definitionAppearance'
 import { KNOWLEDGE_DESCRIPTION_MAX, KNOWLEDGE_TITLE_MAX } from '#shared/features/knowledge'
+import AppearancePicker from '~/definitions/AppearancePicker.vue'
+import KnowledgeTile from './KnowledgeTile.vue'
 import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
@@ -23,11 +26,18 @@ const props = defineProps<{ workspaceId: string; document: KnowledgeDocumentDeta
 
 const editor = createKnowledgeEditor({
   base: props.document?.current ?? null,
+  appearance: props.document?.appearance ?? null,
+  setAppearance: (appearance) => $fetch<KnowledgeSaved>(`/api/workspaces/${props.workspaceId}/knowledge/${props.document!.id}`, { method: 'PATCH', body: { appearance } }),
   save: (request: KnowledgeRequest): Promise<KnowledgeSaved> => props.document
     ? $fetch<KnowledgeSaved>(`/api/workspaces/${props.workspaceId}/knowledge/${props.document.id}/revisions`, { method: 'POST', body: request })
     : $fetch<KnowledgeDocumentDetail>(`/api/workspaces/${props.workspaceId}/knowledge`, { method: 'POST', body: request }).then((document) => ({ changed: true, document })),
 })
-const { base, title, description, content, saving, stale, dirty, shown, canSave } = editor
+const { base, title, description, content, saving, stale, dirty, shown, canSave, appearance, appearanceChanged, contentChanged } = editor
+
+// --- Its icon and colour: the Definitions' picker; the neutral book until someone chooses ---
+const choosingLook = ref(!!props.document?.appearance)
+/** Where the picker starts while it has none: a document, in neutral slate (nothing is chosen until a pick). */
+const lookStart: Appearance = { icon: 'document', color: 'slate' }
 
 // --- Write or Preview: the same text either way ---
 type Mode = 'write' | 'preview'
@@ -131,6 +141,20 @@ const tab = 'inline-flex h-9 items-center justify-center rounded-full px-4 text-
       @input="editor.edit({ description: ($event.target as HTMLInputElement).value })"
     >
 
+    <!-- Icon and colour: presentation only, never part of a revision -->
+    <div class="mt-5" data-knowledge-look>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-sm font-medium text-slate-700">Icon and colour <span class="font-normal text-slate-400">Optional</span></span>
+        <KnowledgeTile size="sm" :appearance="appearance" />
+        <button v-if="!choosingLook" type="button" class="link text-sm" data-knowledge-look-choose @click="choosingLook = true">Choose</button>
+        <button v-else-if="appearance" type="button" class="link text-sm text-slate-500" data-knowledge-look-book @click="editor.setLook(null)">Use the book</button>
+      </div>
+      <div v-if="choosingLook" class="mt-3 rounded-2xl bg-slate-50 p-4">
+        <AppearancePicker :model-value="appearance ?? lookStart" id-prefix="knowledge-look" @update:model-value="editor.setLook($event)" />
+        <p class="mt-3 text-xs text-slate-500">{{ document ? 'Changing only this saves no new revision.' : 'It helps tell documents apart in the Library.' }}</p>
+      </div>
+    </div>
+
     <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
       <span id="knowledge-content-label" class="text-sm font-medium text-slate-700">Content</span>
       <div ref="modes" class="flex rounded-full bg-slate-100 p-1" role="tablist" aria-label="Content" @keydown="onModeKey">
@@ -190,7 +214,7 @@ const tab = 'inline-flex h-9 items-center justify-center rounded-full px-4 text-
         </ul>
       </div>
       <p v-if="held && saving" class="mr-auto text-sm text-slate-500" role="status" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
-      <p v-else-if="base" class="mr-auto text-sm text-slate-500" data-knowledge-base>Editing revision {{ base.revision }}</p>
+      <p v-else-if="base" class="mr-auto text-sm text-slate-500" data-knowledge-base>{{ appearanceChanged && !contentChanged ? `Only its icon and colour changed: revision ${base.revision} stays current` : `Editing revision ${base.revision}` }}</p>
       <button type="button" class="btn-secondary" :disabled="!dirty || saving" data-knowledge-revert @click="confirmingRevert = true">Revert</button>
       <NuxtLink :to="cancelTo" class="link text-sm">Cancel</NuxtLink>
       <button type="submit" class="btn-primary" :disabled="!canSave" :aria-busy="saving" data-knowledge-save>
