@@ -59,7 +59,7 @@ async function retry() {
     <section v-else-if="state === 'empty'" class="mx-auto mt-16 flex max-w-md flex-col items-center text-center sm:mt-24" data-executions-empty>
       <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="executions" class="size-7" /></span>
       <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">Run a Workflow, and see what happens</p>
-      <p class="mt-1.5 text-sm text-pretty text-slate-500">It starts from its Example data, and every step runs for real. Each run is kept here.</p>
+      <p class="mt-1.5 text-sm text-pretty text-slate-500">It starts with what you give it, and every step runs for real. Each run is kept here.</p>
       <NuxtLink :to="newExecutionPath(ws.id)" class="btn-primary mt-6" data-first-execution>
         <DefinitionsIcon name="plus" class="size-4" />
         New execution

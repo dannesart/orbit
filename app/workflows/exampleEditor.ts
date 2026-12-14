@@ -1,5 +1,5 @@
-// Editing an Example data step's information in the Designer, apart from its components so it can be
-// tested without a browser. The model is Orbit's (shared/features/exampleData.ts): authored values kept
+// Editing information laid out by an exact Definition version (an Input's sample, or what a run is given)
+// apart from its components, so it can be tested without a browser. The model is Orbit's (shared/features/exampleData.ts): authored values kept
 // as authored, judged by Orbit's own validation. This only lays the contract out for editing, changes
 // one place at a time (never in place), and says how things stand in words.
 import {
@@ -135,13 +135,13 @@ export function presenceAt(values: AuthoredObject, field: ExampleField): 'absent
   return 'given'
 }
 
-/** How an Example data step stands, in words, and how loudly: quiet, a problem, or reassuring. */
+/** How authored information (a sample, or a Value being given) stands, in words, and how loudly: quiet, a problem, or reassuring. */
 export interface StandingWords { label: string; tone: 'quiet' | 'problem' | 'ready' }
 export function standingWords(readiness: ExampleReadiness): StandingWords {
   switch (readiness.state) {
     case 'unconfigured': return { label: 'Choose a Definition', tone: 'quiet' }
     case 'unavailable': return { label: 'Its Definition can’t be found here', tone: 'problem' }
-    case 'ready': return { label: 'Example ready', tone: 'ready' }
+    case 'ready': return { label: 'Complete', tone: 'ready' }
     case 'incomplete': {
       if (readiness.mismatched?.length) return { label: 'Doesn’t fit its Definition', tone: 'problem' }
       // What's authored wrong comes first, and is noticeable; what's simply not given yet is quiet.
@@ -168,8 +168,8 @@ export function problemsOf(readiness: ExampleReadiness): { byPath: Readonly<Reco
 export const placeWords = (path: PropertyPath) => propertyPathWords(path)
 
 /**
- * What a step would receive, by intention, from what connects to it: the exact Definition version an
- * Example data step is configured with, passed on unchanged through pass-through Features (Console),
+ * What a step would receive, by intention, from what connects to it: the exact Definition version the
+ * Workflow's Input expects, passed on unchanged through pass-through Features (Console),
  * or what a configured Feature (Transform) builds once it has applied a configuration (applied, from
  * the server: its applied Mapping's output). Nothing here says that anything has run or been received;
  * what a configured Feature makes isn't known until it has applied one.
@@ -177,7 +177,7 @@ export const placeWords = (path: PropertyPath) => propertyPathWords(path)
 export type Incoming =
   | { kind: 'none' }
   | { kind: 'known'; definition: DefinitionRef; from: string }
-  | { kind: 'unknown'; reason: 'unconfigured_example' | 'nothing_before' }
+  | { kind: 'unknown'; reason: 'unconfigured_input' | 'nothing_before' }
   /** `from`: the configured Feature's step, whose output isn't known yet. */
   | { kind: 'unknown'; reason: 'configured'; from: string }
 export function incomingContract(graph: WorkflowGraph, stepId: string, applied?: (stepId: string) => DefinitionRef | null, seen = new Set<string>()): Incoming {
@@ -186,7 +186,10 @@ export function incomingContract(graph: WorkflowGraph, stepId: string, applied?:
   seen.add(stepId)
   const from = graph.steps.find((s) => s.id === into.source)
   if (!from) return { kind: 'none' }
-  if (from.kind === 'example') return from.example ? { kind: 'known', definition: from.example.definition, from: from.id } : { kind: 'unknown', reason: 'unconfigured_example' }
+  if (from.kind !== 'feature') {
+    const expects = from.kind === 'input' ? from.definition : from.example?.definition
+    return expects ? { kind: 'known', definition: expects, from: from.id } : { kind: 'unknown', reason: 'unconfigured_input' }
+  }
   // Its contract kind decides, never its name: only a pass-through Feature hands on what reaches it, unchanged.
   if (resolveFeature(from.feature)?.version.contract.kind !== 'pass-through') {
     const built = applied?.(from.id)

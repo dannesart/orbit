@@ -129,9 +129,9 @@ describe('resolvable and offered are separate', () => {
     expect(versionRange(catalogue[0]!)).toBe('v1 – v2')
   })
 
-  it('offers the Designer exactly the offered versions, after Example data, from the catalogue', () => {
+  it('offers the Designer exactly the offered versions, after the Input, from the catalogue', () => {
     expect(STEP_CHOICES.map((c) => [c.key, c.icon, c.title, c.text])).toEqual([
-      ['example', 'example', 'Example data', 'Where the flow starts'],
+      ['input', 'input', 'Input', 'Where the journey begins'],
       ['orbit.console@1', 'console', 'Console', 'Shows what reaches it'],
       ['orbit.transform@1', 'transform', 'Transform', 'Makes new information from what reaches it'],
     ])

@@ -4,26 +4,30 @@
 // composition and the evidence, in the same transaction: a run is recorded whole, or not at all.
 //
 //   * What runs is the Workflow's saved draft (never unsaved work in someone's Designer), from its
-//     Example data along its connections. Steps not on that path aren't part of the run.
+//     Input along its connections. Steps not on that path aren't part of the run.
+//   * It starts with a Value supplied with the request to run it (today, by hand), for exactly the
+//     Definition version the Input expects: a request made for another version (the Workflow changed
+//     since) is refused ('stale_contract'), and so is a Value the boundary doesn't accept
+//     ('rejected', with its structured reason). Either way nothing runs and nothing is recorded.
+//     An Input's sample never supplies a Value: only what's sent does.
 //   * A Transform step runs exactly the Mapping version it has applied; a draft never runs.
-//   * The record keeps references, outcomes, kinds and locations: never the information itself.
-//     Example data's values and every step's input and output stay unrecorded; what a Console showed
-//     goes back only to the person who ran it, in the answer to running it.
-//   * Any member of the workspace may run any of its Workflows and read every run: they may already
-//     read every Workflow and its Example data, and a run changes nothing (no Feature that runs today
-//     has effects outside Orbit). That's right for today's Features, not a rule for later ones.
+//   * The record keeps references, outcomes, kinds and locations, and how the Value was supplied:
+//     never the information itself. The supplied Value and every step's input and output stay
+//     unrecorded; what a Console showed goes back only to the person who ran it, in the answer.
+//   * Any member of the workspace may run any of its Workflows and read every run: a run changes
+//     nothing outside its own record (no Feature that runs today has effects outside Orbit). That's
+//     right for today's Features, not a rule for later ones.
 //   * Standing is checked once, at the start, and held: the runner's membership is locked (FOR SHARE)
 //     by the transaction's first statement, so leaving or being removed waits until the run is
 //     recorded; one committed while the run waited for that lock fails the attempt (a serialization
 //     failure), nothing is recorded, and it starts again from a fresh snapshot, where it's seen.
 //     Every later read sees the attempt's one snapshot; none of them is a fresh check.
 import type { Data, DefinitionRef } from '#shared/features/definitions'
-import { refOf } from '#shared/features/definitions'
-import type { ExampleConfig } from '#shared/features/exampleData'
+import { refOf, sameDefinition } from '#shared/features/definitions'
 import { mappingImplementationFor } from '#shared/features/featureImplementations'
 import type { MappingProperty } from '#shared/features/mappings'
-import { type WorkflowGraph, pathFrom, stepTitle } from '#shared/features/workflowGraph'
-import { type AppliedMapping, type FrozenStep, type StepEvidence, runComposition } from '../execution/run'
+import { type WorkflowGraph, pathFrom, stepTitle, workflowEntry } from '#shared/features/workflowGraph'
+import { type AppliedMapping, type FrozenStep, type InputSource, type Rejection, type RunResult, type StepEvidence, acceptValue, runComposition } from '../execution/run'
 import type { Standing } from './authority'
 import type { Db, Queryable } from './db'
 import { workspaceVersions } from './definitions'
@@ -62,9 +66,29 @@ export interface ExecutionView extends ExecutionSummary {
 }
 
 export type StartExecutionResult =
-  | { ok: true; execution: ExecutionView; shown: { stepId: string; data: Data }[] }
+  /** `shown` and `values` are for the person who ran it, now: never recorded. */
+  | { ok: true; execution: ExecutionView; shown: { stepId: string; data: Data }[]; values: RunResult['values'] }
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'not_runnable'; problems: string[] }
+  /** The Value was supplied for another Definition version than the Input expects now (`expected`). */
+  | { ok: false; reason: 'stale_contract'; expected: DefinitionRef; label: string }
+  /** The boundary refused the Value (acceptValue): why, in its structured terms. */
+  | { ok: false; reason: 'rejected'; rejection: Rejection }
+
+/** What a request to run supplies: a Value, and the exact Definition version it's supplied as. */
+export interface SuppliedValue { definition: DefinitionRef; value: unknown; source: InputSource }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** A request's `input`, as sent: exactly `{ definition: { id, version }, value }`. The Value itself is the boundary's to judge. */
+export function parseSupplied(input: unknown): { definition: DefinitionRef; value: unknown } | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null
+  const i = input as Record<string, unknown>
+  if (Object.keys(i).sort().join() !== 'definition,value') return null
+  const d = i.definition as Record<string, unknown> | null
+  if (typeof d !== 'object' || d === null || Array.isArray(d) || Object.keys(d).sort().join() !== 'id,version') return null
+  if (typeof d.id !== 'string' || !UUID.test(d.id) || typeof d.version !== 'number' || !Number.isSafeInteger(d.version) || d.version < 1) return null
+  return { definition: { id: d.id, version: d.version }, value: i.value }
+}
 
 const refKey = (r: DefinitionRef) => `${r.id}@${r.version}`
 
@@ -79,7 +103,7 @@ async function standing(db: Queryable, userId: string, workspaceId: string): Pro
 
 /** Every Definition version a composition and its evidence name. */
 function refsIn(run: readonly ExecutionStep[]): DefinitionRef[] {
-  return run.flatMap((s) => [s.example, s.mapping?.input, s.mapping?.output, s.input, s.output, ...(s.outcome.kind === 'not_attempted' && s.outcome.reason === 'contract_mismatch' ? [s.outcome.expected, s.outcome.actual] : [])])
+  return run.flatMap((s) => [s.example, s.expects, s.mapping?.input, s.mapping?.output, s.input, s.output, ...(s.outcome.kind === 'not_attempted' && s.outcome.reason === 'contract_mismatch' ? [s.outcome.expected, s.outcome.actual] : [])])
     .filter((r): r is DefinitionRef => !!r)
 }
 
@@ -129,12 +153,12 @@ async function viewOf(db: Queryable, workspaceId: string, row: ExecutionRow, vie
  * from the first statement until commit, and the record is written in the same transaction. Outsiders, other workspaces' Workflows and unknown ids are 'not_found'; a Workflow with
  * nothing to run ('not_runnable') is said as such and nothing is recorded.
  */
-export async function startExecution(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<StartExecutionResult> {
+export async function startExecution(db: Db, userId: string, workspaceId: string, workflowId: string, supplied: SuppliedValue): Promise<StartExecutionResult> {
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
   // A failed attempt committed nothing and ran nothing outside this process, so starting again is safe.
   for (let attempt = 1; ; attempt++) {
     try {
-      return await runOnce(db, userId, workspaceId, workflowId)
+      return await runOnce(db, userId, workspaceId, workflowId, supplied)
     } catch (error) {
       if (attempt >= ATTEMPTS || (error as { code?: string }).code !== SERIALIZATION_FAILURE) throw error
     }
@@ -144,7 +168,7 @@ export async function startExecution(db: Db, userId: string, workspaceId: string
 const ATTEMPTS = 3
 const SERIALIZATION_FAILURE = '40001'
 
-async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<StartExecutionResult> {
+async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: string, supplied: SuppliedValue): Promise<StartExecutionResult> {
   return db.begin('isolation level repeatable read', async (tx): Promise<StartExecutionResult> => {
     const actor = await lockStanding(tx, userId, workspaceId) // held until the run is recorded
     if (!actor) return { ok: false, reason: 'not_found' }
@@ -154,10 +178,13 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
     if (!draft) return { ok: false, reason: 'not_found' }
 
-    // What runs: from Example data, along its connections, as saved.
+    // What runs: from its Input, along its connections, as saved.
+    const entry = workflowEntry(draft.graph)
     const path = pathFrom(draft.graph)
-    if (!path.length) return { ok: false, reason: 'not_runnable', problems: ['This Workflow has no Example data to start from. Add one in the Designer and save it.'] }
-    if (path.length < 2) return { ok: false, reason: 'not_runnable', problems: ['Nothing is connected after its Example data yet. Connect a step to it in the Designer and save it.'] }
+    if (!entry || !path.length) return { ok: false, reason: 'not_runnable', problems: ['This Workflow has no Input to start from. Add one in the Designer and save it.'] }
+    if (!entry.definition) return { ok: false, reason: 'not_runnable', problems: ['Its Input doesn’t say what it starts with yet. Choose a Definition in the Designer and save it.'] }
+    if (path.length < 2) return { ok: false, reason: 'not_runnable', problems: ['Nothing is connected after its Input yet. Connect a step to it in the Designer and save it.'] }
+    const expects = entry.definition
 
     // Each Transform step's applied Mapping version: what runs, never its draft.
     const applied = await tx<{ stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }[]>`
@@ -170,14 +197,11 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
     const appliedTo = new Map(applied.map((a) => [a.stepId, a]))
 
-    // The frozen composition: each step on the path, with exactly what it was.
-    let example: ExampleConfig | undefined
+    // The frozen composition: each step on the path, with exactly what it was. The start is the Input
+    // (Example data not yet turned into one runs as the Input it is: inputFromExample).
     const composition: FrozenStep[] = path.map((id) => {
       const step = draft.graph.steps.find((s) => s.id === id)!
-      if (step.kind === 'example') {
-        example = step.example
-        return { id, kind: 'example', title: stepTitle(step), example: step.example ? refOf(step.example.definition) : null }
-      }
+      if (step.kind !== 'feature') return { id, kind: 'input', title: 'Input', expects: refOf(expects), source: supplied.source }
       const feature = { id: step.feature.id, version: step.feature.version }
       if (!mappingImplementationFor(feature)) return { id, kind: 'feature', title: stepTitle(step), feature }
       const a = appliedTo.get(id)
@@ -185,11 +209,16 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       return { id, kind: 'feature', title: stepTitle(step), feature, mapping }
     })
 
-    const refs = [...(example ? [example.definition] : []), ...applied.flatMap((a) => [{ id: a.inputId, version: a.inputVersion }, { id: a.outputId, version: a.outputVersion }])]
-    const { resolve } = await workspaceVersions(tx, workspaceId, refs)
+    const refs = [expects, ...applied.flatMap((a) => [{ id: a.inputId, version: a.inputVersion }, { id: a.outputId, version: a.outputVersion }])]
+    const { resolve, label } = await workspaceVersions(tx, workspaceId, refs)
+    // Supplied for what the Input expects now, or refused: never judged against another version.
+    if (!sameDefinition(supplied.definition, expects)) return { ok: false, reason: 'stale_contract', expected: refOf(expects), label: label(expects) }
+    // The boundary accepts the Value, or says why not; a refused Value never starts a run.
+    const accepted = acceptValue(expects, supplied.value, resolve)
+    if (!accepted.ok) return { ok: false, reason: 'rejected', rejection: accepted.rejection }
     const result = runComposition(composition, {
       resolve,
-      example,
+      start: accepted.value,
       properties: (m) => applied.find((a) => a.mappingId === m.mappingId && a.version === m.version)?.properties ?? null,
     })
 
@@ -202,7 +231,7 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       RETURNING id`
     if (!made) return { ok: false, reason: 'not_found' }
     const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${made.id}`
-    return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })) }
+    return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })), values: result.values }
   })
 }
 

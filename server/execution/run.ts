@@ -20,19 +20,27 @@
 // returned beside the evidence for the person who ran it, never inside it.
 import type { Data, DefinitionIssue, DefinitionRef, Issue, PropertyPath, Resolve } from '#shared/features/definitions'
 import { checkContract, frozenCopy, kindOf, refOf, sameData, sameDefinition, validate } from '#shared/features/definitions'
-import { type ExampleConfig, exampleReadiness } from '#shared/features/exampleData'
+import { EXAMPLE_PROPERTIES_MAX, EXAMPLE_TEXT_MAX } from '#shared/features/exampleData'
 import type { FeatureRef } from '#shared/features/featureCatalogue'
 import { type MappingIssue, type MappingProperty, checkMapping } from '#shared/features/mappings'
 import { executionFor } from './features'
 
-/** One step of the frozen composition, in the order the run takes them. */
+/**
+ * One step of the frozen composition, in the order the run takes them. A run starts at its Workflow's
+ * Input ('input'). Runs recorded before M9.2 started at Example data ('example'): never run again, but
+ * read as they were, for good.
+ */
 export interface FrozenStep {
   readonly id: string
-  readonly kind: 'example' | 'feature'
+  readonly kind: 'input' | 'feature' | 'example'
   /** What it was called when it ran. */
   readonly title: string
   readonly feature?: FeatureRef
-  /** Example data: the exact Definition version it says its information is. */
+  /** The Input: the exact Definition version the Workflow expected (what it was meant to hand on). */
+  readonly expects?: DefinitionRef
+  /** The Input: how its Value was supplied. Evidence of how the run started, never the Value. */
+  readonly source?: InputSource
+  /** Example data (runs before M9.2): the exact Definition version it said its information was. */
   readonly example?: DefinitionRef | null
   /** A step configured by a Mapping: the version it had applied when it ran (null: none). Drafts never run. */
   readonly mapping?: AppliedMapping | null
@@ -73,12 +81,15 @@ export interface StepEvidence {
   readonly present?: readonly PropertyPath[]
 }
 
+/** How a run's Value was supplied. Today only by hand ('manual'); Test cases and other sources come later. */
+export type InputSource = 'manual'
+
 /** What a run needs besides its composition, read with it in one snapshot. */
 export interface RunInputs {
   /** Exactly this workspace's Definition versions (the one resolver). */
   readonly resolve: Resolve
-  /** The start step's information, as saved. Used to run, never recorded. */
-  readonly example: ExampleConfig | undefined
+  /** The Value it starts with, already accepted (acceptValue). Used to run, never recorded. */
+  readonly start: Accepted
   /** An applied Mapping version's properties (immutable), by its identity. */
   readonly properties: (mapping: AppliedMapping) => readonly MappingProperty[] | null
 }
@@ -88,9 +99,70 @@ export interface RunResult {
   readonly steps: readonly StepEvidence[]
   /** What each Console showed, for the person who ran it: never recorded. */
   readonly shown: readonly { readonly stepId: string; readonly data: Data }[]
+  /**
+   * What entered the Workflow and what came out of it, for the person who ran it: never recorded.
+   * `input`: the accepted Value it started with. `output`: what its last step handed on, only when the
+   * run succeeded; a run that stopped has no output (an earlier step's Value is never the Workflow's).
+   */
+  readonly values: { readonly input: RunValue; readonly output: RunValue | null }
 }
 
+/** A Value, with the exact Definition version it is. */
+export interface RunValue { readonly definition: DefinitionRef; readonly data: Data }
+
 interface Handed { readonly definition: DefinitionRef; readonly data: Data }
+/** A supplied Value the boundary has accepted: exactly what its Definition version describes, frozen. */
+export type Accepted = Handed & { readonly accepted: true }
+
+/**
+ * Why the boundary refused a supplied Value, as a structured reason (paths and kinds, never the data):
+ *   not_found         its Definition version isn't this workspace's (or doesn't exist: never told apart)
+ *   invalid_contract  that version can't be used as a whole here (a reference inside doesn't resolve)
+ *   invalid_value     it isn't what the version describes (Orbit's own validation: issues by path)
+ *   too_large         it's larger than Orbit takes in one Value (the same bounds as authored information)
+ * A refused Value never starts a run. Whether a refusal is recorded is the caller's to decide: a Value
+ * given by hand is refused and nothing is recorded; a Test case (M9.3) may supply an invalid Value
+ * deliberately and verify that it's refused, and why.
+ */
+export type Rejection =
+  | { readonly reason: 'not_found' }
+  | { readonly reason: 'invalid_contract'; readonly definition: DefinitionRef; readonly issues: readonly DefinitionIssue[] }
+  | { readonly reason: 'invalid_value'; readonly issues: readonly Issue[] }
+  | { readonly reason: 'too_large'; readonly limit: 'text' | 'properties' }
+
+/** Within Orbit's bounds for one Value: no text longer, and no more values in all, than authored information may have. */
+function withinBounds(data: Data): Rejection | null {
+  let count = 0
+  const walk = (object: Data): Rejection | null => {
+    for (const value of Object.values(object)) {
+      if (++count > EXAMPLE_PROPERTIES_MAX) return { reason: 'too_large', limit: 'properties' }
+      if (typeof value === 'string' && [...value].length > EXAMPLE_TEXT_MAX) return { reason: 'too_large', limit: 'text' }
+      if (kindOf(value) === 'object') {
+        const inner = walk(value as Data)
+        if (inner) return inner
+      }
+    }
+    return null
+  }
+  return walk(data)
+}
+
+/**
+ * The boundary's one way in for a supplied Value, whatever supplies it: it must be exactly what its
+ * exact Definition version describes, in this workspace. Nothing is converted, filled in or trimmed.
+ */
+export function acceptValue(definition: DefinitionRef, value: unknown, resolve: Resolve): { ok: true; value: Accepted } | { ok: false; rejection: Rejection } {
+  const version = resolve(definition)
+  if (!version || !sameDefinition(version, definition)) return { ok: false, rejection: { reason: 'not_found' } }
+  const contract = checkContract(version, resolve)
+  if (contract.length) return { ok: false, rejection: { reason: 'invalid_contract', definition: refOf(version), issues: contract } }
+  const issues = validate(version, value, resolve)
+  if (issues.length) return { ok: false, rejection: { reason: 'invalid_value', issues } }
+  // Validated, so it's an object of the version's own properties: only its size is left to judge.
+  const large = withinBounds(value as Data)
+  if (large) return { ok: false, rejection: large }
+  return { ok: true, value: { definition: refOf(version), data: frozenCopy(value as Data), accepted: true } }
+}
 
 /** Every property path the data has, objects and values alike (validated data: names are its Definition's). */
 export function presentPaths(data: Data, at: PropertyPath = []): PropertyPath[] {
@@ -103,20 +175,16 @@ export function presentPaths(data: Data, at: PropertyPath = []): PropertyPath[] 
 
 const errorKind = (error: unknown) => (error instanceof Error ? error.name : 'Error')
 
-/** The start: the Example data step's information, exactly as its Definition version describes it, or why not. */
+/**
+ * The start: the Input hands on the Value it was supplied, already accepted by the boundary
+ * (acceptValue), and only if it's exactly the version the Input expects.
+ */
 function start(step: FrozenStep, inputs: RunInputs): { evidence: StepEvidence; handed?: Handed } {
-  const readiness = exampleReadiness(inputs.example, inputs.resolve)
-  switch (readiness.state) {
-    case 'unconfigured': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_configured' } } }
-    case 'unavailable': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_found' } } }
-    // Nothing was handed on, so no `output`: which version it declares is the composition's (`example`), never evidence.
-    case 'incomplete': return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'invalid_input', issues: readiness.issues } } }
-    case 'ready': {
-      const data = frozenCopy(readiness.data)
-      const definition = refOf(readiness.definition)
-      return { evidence: { stepId: step.id, outcome: { kind: 'succeeded' }, output: definition, present: presentPaths(data) }, handed: { definition, data } }
-    }
+  const { definition, data } = inputs.start
+  if (!step.expects || !sameDefinition(step.expects, definition)) {
+    return { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'contract_mismatch', expected: refOf(step.expects ?? definition), actual: refOf(definition) } } }
   }
+  return { evidence: { stepId: step.id, outcome: { kind: 'succeeded' }, output: refOf(definition), present: presentPaths(data) }, handed: { definition: refOf(definition), data } }
 }
 
 /** One Feature step, through the boundary. */
@@ -191,12 +259,16 @@ export function runComposition(steps: readonly FrozenStep[], inputs: RunInputs):
       evidence.push({ stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_reached' } })
       continue
     }
-    const result = step.kind === 'example'
+    const result = step.kind !== 'feature'
       ? start(step, inputs)
       : handed ? invoke(step, handed, inputs, shown) : { evidence: { stepId: step.id, outcome: { kind: 'not_attempted', reason: 'not_reached' } } as StepEvidence }
     evidence.push(result.evidence)
     handed = result.handed
     if (!handed) stopped = true
   }
-  return { outcome: evidence.every((e) => e.outcome.kind === 'succeeded') ? 'succeeded' : 'failed', steps: evidence, shown }
+  const outcome = evidence.every((e) => e.outcome.kind === 'succeeded') ? 'succeeded' : 'failed'
+  const input = { definition: refOf(inputs.start.definition), data: inputs.start.data }
+  // The output is what the last step handed on, and only when every step succeeded.
+  const output = outcome === 'succeeded' && handed ? { definition: refOf(handed.definition), data: handed.data } : null
+  return { outcome, steps: evidence, shown, values: { input, output } }
 }

@@ -5,14 +5,24 @@
 // Steps. Each has its own identity: a UUID made when it's added, never derived from its name, its
 // position or its place in any list, and never changed by moving or connecting it. What a step is,
 // is explicit:
-//   'example'  Example data: where a flow starts. Unconfigured, or configured with an exact
-//              Definition version and example information for it (exampleData.ts). Not a Record:
-//              nothing persistent outside the draft. At most one per Workflow.
+//   'input'    The Workflow's Input: where its journey begins. It says what information the Workflow
+//              expects, as an exact Definition version (or nothing yet: unconfigured), never where that
+//              information comes from: the Value itself is supplied when a run starts (M9.2). It may
+//              hold a sample (authored as Example data was, exampleData.ts): illustrative only, for
+//              everyone in the workspace to see, and never what a run starts with unless someone
+//              deliberately uses it. A transitional bridge to Test cases (M9.3), not a domain concept
+//              of its own. At most one per Workflow, and nothing hands on to it.
 //   'feature'  A Feature, by its exact identity and version, as Orbit's Feature catalogue has it
 //              (featureCatalogue.ts): any version it resolves, offered for new steps or not. Today
 //              Orbit.Console v1 (observes what reaches it) or Orbit.Transform v1 (makes new
 //              information from it).
-// A step may be unconfigured. Only Example data can be configured so far; Features can't yet.
+//   'example'  Example data, as Workflows started before M9.2: superseded by Input. Still read and
+//              accepted while the transition is staged (a draft saved by an older client), and turned
+//              into an Input exactly as migration 022 turns it (inputFromExample): the same identity,
+//              position and connections; its Definition version; its values, as the sample. Never
+//              offered for new steps. Recorded runs that started from Example data stay readable for
+//              good: that's executions', not this model's (server/execution/run.ts).
+// A step may be unconfigured.
 //
 // Connections. A connection says that a step hands on to another, by their identities. For now,
 // one path only: a step receives from at most one step and hands on to at most one, nothing hands
@@ -27,7 +37,8 @@
 //
 // Anything that isn't exactly this model is refused, never tidied or dropped.
 
-import { type ExampleConfig, parseExampleConfig } from './exampleData'
+import type { DefinitionRef } from './definitions'
+import { type AuthoredObject, type ExampleConfig, parseExampleConfig } from './exampleData'
 import { type FeatureRef, featureKey, resolvableWords, resolveFeature } from './featureCatalogue'
 
 export { featureKey }
@@ -41,10 +52,14 @@ export interface StepFeature { id: string; version: number }
 
 export interface StepPosition { x: number; y: number }
 
+/** The Workflow's Input. `definition` absent: unconfigured. `sample` only with a Definition, and never empty. */
+export interface InputStep { id: string; kind: 'input'; position: StepPosition; definition?: DefinitionRef; sample?: AuthoredObject }
+
 export type WorkflowStep =
-  /** `example` absent: unconfigured. */
-  | { id: string; kind: 'example'; position: StepPosition; example?: ExampleConfig }
+  | InputStep
   | { id: string; kind: 'feature'; feature: StepFeature; position: StepPosition }
+  /** Superseded by Input (see above). `example` absent: unconfigured. */
+  | { id: string; kind: 'example'; position: StepPosition; example?: ExampleConfig }
 
 export interface WorkflowConnection {
   /** The step that hands on. */
@@ -65,7 +80,36 @@ export const emptyGraph = (): WorkflowGraph => ({ steps: [], connections: [] })
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isStepId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 export const connectionKey = (c: WorkflowConnection) => `${c.source}->${c.target}`
-export const isStartStep = (step: WorkflowStep) => step.kind === 'example'
+/** Where a Workflow starts: its Input (or, until the transition ends, Example data). */
+export const isStartStep = (step: WorkflowStep) => step.kind === 'input' || step.kind === 'example'
+
+/**
+ * Example data as an Input, exactly as migration 022 turns it: the same identity and position; its
+ * Definition version, when it had one; its authored values as the sample, when there were any.
+ */
+export function inputFromExample(step: Extract<WorkflowStep, { kind: 'example' }>): InputStep {
+  const made: InputStep = { id: step.id, kind: 'input', position: { ...step.position } }
+  if (step.example) {
+    made.definition = { id: step.example.definition.id, version: step.example.definition.version }
+    if (Object.keys(step.example.values).length) made.sample = JSON.parse(JSON.stringify(step.example.values)) as AuthoredObject
+  }
+  return made
+}
+
+/** The graph with any Example data step as the Input it now is (inputFromExample). Connections are untouched. */
+export const withInput = (graph: WorkflowGraph): WorkflowGraph => ({
+  steps: graph.steps.map((s) => (s.kind === 'example' ? inputFromExample(s) : s)),
+  connections: graph.connections,
+})
+
+/** What a Workflow expects to start with, read from its Input (or Example data, until the transition ends): null without one. */
+export interface WorkflowEntry { id: string; definition: DefinitionRef | null; sample: AuthoredObject | null }
+export function workflowEntry(graph: WorkflowGraph): WorkflowEntry | null {
+  const start = graph.steps.find(isStartStep)
+  if (!start) return null
+  const input = start.kind === 'example' ? inputFromExample(start) : start
+  return { id: input.id, definition: input.definition ?? null, sample: input.sample ?? null }
+}
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -75,7 +119,7 @@ const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
 // --- What a step is called, for people ---
 
 /** What a step is called: Example data, or the name its Feature version was published with (its identity, should it not resolve). */
-export const stepTitle = (step: WorkflowStep) => (step.kind === 'example' ? 'Example data' : resolveFeature(step.feature)?.version.name ?? featureKey(step.feature))
+export const stepTitle = (step: WorkflowStep) => (step.kind === 'input' ? 'Input' : step.kind === 'example' ? 'Example data' : resolveFeature(step.feature)?.version.name ?? featureKey(step.feature))
 /** A step's title, told apart from others of its kind by its place in the list when it has to be: "Console 2". */
 export function stepLabel(graph: WorkflowGraph, id: string): string {
   const step = graph.steps.find((s) => s.id === id)
@@ -129,12 +173,15 @@ export function pathFrom(graph: WorkflowGraph): string[] {
 // --- Edits: each returns a new graph, never changing the one given ---
 
 /** A new step, with its own new identity, drawn at `position`. */
-export function addStep(graph: WorkflowGraph, step: { kind: 'example' } | { kind: 'feature'; feature: FeatureRef }, id: string, position: StepPosition): WorkflowGraph {
-  const made: WorkflowStep = step.kind === 'example'
-    ? { id, kind: 'example', position: { ...position } }
+export function addStep(graph: WorkflowGraph, step: { kind: 'input' } | { kind: 'feature'; feature: FeatureRef }, id: string, position: StepPosition): WorkflowGraph {
+  const made: WorkflowStep = step.kind === 'input'
+    ? { id, kind: 'input', position: { ...position } }
     : { id, kind: 'feature', feature: { id: step.feature.id, version: step.feature.version }, position: { ...position } }
   return { steps: [...graph.steps, made], connections: [...graph.connections] }
 }
+
+/** Where a new Workflow's Input is first drawn. */
+export const FIRST_INPUT_POSITION: StepPosition = Object.freeze({ x: 0, y: 0 })
 
 /** Moves steps (by identity) to where they're now drawn: nothing else about them, or any connection, changes. */
 export function moveSteps(graph: WorkflowGraph, moves: ReadonlyMap<string, StepPosition>): WorkflowGraph {
@@ -144,13 +191,21 @@ export function moveSteps(graph: WorkflowGraph, moves: ReadonlyMap<string, StepP
   }
 }
 
-/** Configures (or, with undefined, unconfigures) an Example data step: nothing else about it, or any connection, changes. */
-export function configureExample(graph: WorkflowGraph, id: string, example: ExampleConfig | undefined): WorkflowGraph {
+/**
+ * Says what an Input starts with (an exact Definition version, or nothing: unconfigured) and its
+ * sample (none when nothing is authored: an empty sample isn't one). A sample needs a Definition.
+ * Nothing else about the step, or any connection, changes.
+ */
+export function configureInput(graph: WorkflowGraph, id: string, input: { definition?: DefinitionRef; sample?: AuthoredObject }): WorkflowGraph {
   return {
     steps: graph.steps.map((s) => {
-      if (s.id !== id || s.kind !== 'example') return s
-      const { example: _old, ...rest } = s
-      return example ? { ...rest, example: JSON.parse(JSON.stringify(example)) as ExampleConfig } : rest
+      if (s.id !== id || s.kind !== 'input') return s
+      const made: InputStep = { id: s.id, kind: 'input', position: s.position }
+      if (input.definition) {
+        made.definition = { id: input.definition.id, version: input.definition.version }
+        if (input.sample && Object.keys(input.sample).length) made.sample = JSON.parse(JSON.stringify(input.sample)) as AuthoredObject
+      }
+      return made
     }),
     connections: graph.connections,
   }
@@ -206,13 +261,30 @@ export function parseGraph(input: unknown): { graph: WorkflowGraph } | { problem
   input.steps.forEach((raw, i) => {
     const where = `Step ${i + 1}`
     if (!isPlainObject(raw)) return problems.push(`${where} isn’t a step Orbit understands.`)
-    const keys = raw.kind === 'example' ? ['id', 'kind', 'position', 'example'] : raw.kind === 'feature' ? ['id', 'kind', 'feature', 'position'] : null
-    if (!keys) return problems.push(`${where} isn’t a kind of step Orbit has: Example data, or a Feature.`)
+    const keys = raw.kind === 'input' ? ['id', 'kind', 'position', 'definition', 'sample'] : raw.kind === 'example' ? ['id', 'kind', 'position', 'example']
+      : raw.kind === 'feature' ? ['id', 'kind', 'feature', 'position'] : null
+    if (!keys) return problems.push(`${where} isn’t a kind of step Orbit has: an Input, or a Feature.`)
     const extra = Object.keys(raw).find((k) => !keys.includes(k))
     if (extra !== undefined) return problems.push(`${where} has something steps don’t have: ${extra.slice(0, 64)}.`)
     if (!isStepId(raw.id)) return problems.push(`${where} needs its own identity.`)
     const position = parsePosition(raw.position)
     if (!position) return problems.push(`${where} needs a place on the canvas: whole numbers within ${POSITION_LIMIT.toLocaleString('en')} of the middle.`)
+    if (raw.kind === 'input') {
+      if (!Object.hasOwn(raw, 'definition')) {
+        if (Object.hasOwn(raw, 'sample')) return problems.push(`${where}: a sample needs the Definition version it follows.`)
+        return steps.push({ id: raw.id, kind: 'input', position })
+      }
+      // The Definition and the sample are read exactly as Example data's were (the same model, the same bounds).
+      const hasSample = Object.hasOwn(raw, 'sample')
+      if (hasSample && (typeof raw.sample !== 'object' || raw.sample === null || Array.isArray(raw.sample) || !Object.keys(raw.sample).length)) {
+        return problems.push(`${where}: its sample holds what’s authored for its Definition, or isn’t there at all.`)
+      }
+      const parsed = parseExampleConfig({ definition: raw.definition, values: hasSample ? raw.sample : {} }, where, hasSample ? 'its sample' : 'its Input')
+      if ('problems' in parsed) return problems.push(...parsed.problems)
+      const made: InputStep = { id: raw.id, kind: 'input', position, definition: parsed.config.definition }
+      if (hasSample) made.sample = parsed.config.values
+      return steps.push(made)
+    }
     if (raw.kind === 'example') {
       if (!Object.hasOwn(raw, 'example')) return steps.push({ id: raw.id, kind: 'example', position })
       const parsed = parseExampleConfig(raw.example, where)
@@ -228,7 +300,7 @@ export function parseGraph(input: unknown): { graph: WorkflowGraph } | { problem
   })
   const ids = steps.map((s) => s.id)
   if (new Set(ids).size !== ids.length) problems.push('Each step needs its own identity: two steps share one.')
-  if (steps.filter(isStartStep).length > 1) problems.push('A Workflow has at most one Example data step.')
+  if (steps.filter(isStartStep).length > 1) problems.push('A Workflow has one Input: it starts in one place.')
   if (problems.length) return { problems: [...new Set(problems)] }
 
   const graph: WorkflowGraph = { steps, connections: [] }
@@ -259,6 +331,6 @@ export function canonicalGraph(graph: WorkflowGraph): string {
   return canonical({ steps, connections })
 }
 
-/** Every Definition version Example data steps name (for resolving them in the workspace). */
-export const exampleDefinitions = (graph: WorkflowGraph) =>
-  graph.steps.flatMap((s) => (s.kind === 'example' && s.example ? [s.example.definition] : []))
+/** Every Definition version an Input (or Example data) names (for resolving them in the workspace). */
+export const startDefinitions = (graph: WorkflowGraph): DefinitionRef[] =>
+  graph.steps.flatMap((s) => (s.kind === 'input' && s.definition ? [s.definition] : s.kind === 'example' && s.example ? [s.example.definition] : []))

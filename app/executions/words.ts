@@ -4,7 +4,8 @@ import type { DefinitionRef } from '#shared/features/definitions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
 import { resolveFeature } from '#shared/features/featureCatalogue'
 import { describeMappingIssue } from '#shared/features/mappingWords'
-import type { ExecutionStep, ExecutionSummary } from '~~/server/utils/executions'
+import type { ExecutionStep, ExecutionSummary, ExecutionView } from '~~/server/utils/executions'
+import type { Rejection } from '~~/server/execution/run'
 import { issueWords } from '../definitions/example'
 
 export const executionsKey = (workspaceId: string) => `executions:${workspaceId}`
@@ -36,7 +37,8 @@ export function stepStory(step: ExecutionStep, labels: Readonly<Record<string, s
   const label = (r: DefinitionRef) => labels[refKey(r)] ?? `v${r.version}`
   const o = step.outcome
   if (o.kind === 'succeeded') {
-    if (step.kind === 'example') return { says: step.output ? `Started with ${label(step.output)}.` : 'Started.', details: [] }
+    if (step.kind === 'input') return { says: step.output ? `Started with ${label(step.output)}${step.source === 'manual' ? ', given by hand' : ''}.` : 'Started.', details: [] }
+    if (step.kind === 'example') return { says: step.output ? `Started with ${label(step.output)}, from its Example data.` : 'Started.', details: [] }
     // A pass-through hands on what it received: decided by its contract kind, never by which Feature it is.
     if (step.feature && resolveFeature(step.feature)?.version.contract.kind === 'pass-through') return { says: 'Showed what reached it, and handed it on unchanged.', details: [] }
     return { says: step.output ? `Made ${label(step.output)}${step.mapping ? `, with Mapping v${step.mapping.version}` : ''}.` : 'Done.', details: [] }
@@ -52,7 +54,9 @@ export function stepStory(step: ExecutionStep, labels: Readonly<Record<string, s
       case 'invalid_input': return step.kind === 'example'
         ? { says: 'Its Example data isn’t complete or valid yet, so the run didn’t start.', details: o.issues.map(issueWords) }
         : { says: 'What reached it isn’t what its Definition version describes.', details: o.issues.map(issueWords) }
-      case 'contract_mismatch': return { says: `It received ${label(o.actual)}, and its Mapping reads ${label(o.expected)}. Alike isn’t enough, so it didn’t run.`, details: [] }
+      case 'contract_mismatch': return step.kind === 'input'
+        ? { says: `It was given ${label(o.actual)}, and it expects ${label(o.expected)}. Alike isn’t enough, so the run didn’t start.`, details: [] }
+        : { says: `It received ${label(o.actual)}, and its Mapping reads ${label(o.expected)}. Alike isn’t enough, so it didn’t run.`, details: [] }
       case 'invalid_mapping': return { says: 'Its applied Mapping can’t run with this Feature version.', details: o.issues.map(describeMappingIssue) }
       case 'invalid_contract': return { says: `${label(o.definition)} can’t be used as a whole here.`, details: o.issues.map((i) => describeDefinitionIssue(i, label)) }
     }
@@ -66,13 +70,51 @@ export function stepStory(step: ExecutionStep, labels: Readonly<Record<string, s
 
 /**
  * What a step was actually handed and actually handed on (evidence), kept apart from what it was
- * meant to hand on (the frozen composition: the version its Example data declares, or its Mapping
- * builds). `meant` is said only when nothing was handed on, and always as not handed on.
+ * meant to hand on (the frozen composition: the version its Input expects, or its Example data declared,
+ * or its Mapping builds). `meant` is said only when nothing was handed on, and always as not handed on.
  */
 export function handoff(step: ExecutionStep): { received: DefinitionRef | null; handedOn: DefinitionRef | null; meant: DefinitionRef | null } {
   const handedOn = step.outcome.kind === 'succeeded' ? step.output ?? null : null
-  const declared = step.kind === 'example' ? step.example ?? null : step.mapping?.output ?? null
+  const declared = step.kind === 'input' ? step.expects ?? null : step.kind === 'example' ? step.example ?? null : step.mapping?.output ?? null
   return { received: step.input ?? null, handedOn, meant: handedOn ? null : declared }
+}
+
+/**
+ * What entered the Workflow and what came out of it, from the record (exact Definition versions,
+ * never Values), and why a Value can't be shown when it isn't here. The output is the last step's
+ * handed-on version, only when the run succeeded: a run that stopped has no output.
+ */
+export function runEnds(e: Pick<ExecutionView, 'outcome' | 'run' | 'stoppedAt'>, label: (r: DefinitionRef) => string) {
+  const first = e.run[0]
+  const last = e.run.at(-1)
+  const legacy = first?.kind === 'example'
+  const input = first ? (first.kind === 'input' ? first.expects ?? null : first.kind === 'example' ? first.example ?? null : null) : null
+  const output = e.outcome === 'succeeded' && last?.outcome.kind === 'succeeded' ? last.output ?? null : null
+  return {
+    input,
+    output,
+    /** Why the Value it started with isn't shown here. */
+    inputAbsent: legacy
+      ? 'It started from its Example data. That isn’t kept with the run, so it can’t be shown.'
+      : 'What it was given is shown only to whoever ran it, in the browser tab they ran it from, until that tab reloads or closes, or they sign out. Orbit doesn’t keep it.',
+    /** Why there's no output to show. */
+    outputAbsent: e.outcome !== 'succeeded'
+      ? `It stopped${e.stoppedAt ? ` at ${e.stoppedAt}` : ''}, so the Workflow handed nothing on.`
+      : 'What it handed on is shown only to whoever ran it, in the browser tab they ran it from, until that tab reloads or closes, or they sign out. Orbit doesn’t keep it.',
+  }
+}
+
+/**
+ * Why the boundary refused a Value, said plainly (its structured reason: paths and kinds, never the
+ * Value). Nothing ran, and nothing was recorded.
+ */
+export function rejectionWords(rejection: Rejection, label: (r: DefinitionRef) => string): { says: string; details: string[] } {
+  switch (rejection.reason) {
+    case 'invalid_value': return { says: 'It isn’t quite what its Input expects, so nothing ran.', details: rejection.issues.map(issueWords) }
+    case 'too_large': return { says: rejection.limit === 'text' ? 'Some of its text is longer than Orbit takes, so nothing ran.' : 'It holds more values than Orbit takes at once, so nothing ran.', details: [] }
+    case 'not_found': return { says: 'What its Input expects can’t be found in this workspace, so nothing ran.', details: [] }
+    case 'invalid_contract': return { says: `${label(rejection.definition)} can’t be used as a whole here, so nothing ran.`, details: rejection.issues.map((i) => describeDefinitionIssue(i, label)) }
+  }
 }
 
 /**

@@ -5,16 +5,20 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 ## What runs
 
 - **The Workflow as saved.** Its saved draft runs, never unsaved work in someone's Designer. The run records which draft revision it was.
-- **From Example data, along its connections.** The path starts at the Workflow's Example data step and follows each connection. Steps not on that path aren't part of the run. A Workflow with no Example data, or nothing connected after it, has nothing to run: Orbit says so and records nothing.
+- **From its Input, with a Value it's given, along its connections.** The path starts at the Workflow's Input and follows each connection. Steps not on that path aren't part of the run. The run starts with a Value supplied when it starts (today, given by hand), for exactly the Definition version the Input expects ([workflow-input.md](workflow-input.md)). A Workflow with no Input, an Input that doesn't say what it starts with, or nothing connected after it has nothing to run: Orbit says so and records nothing. So does a Value for another version than the Input expects now, or one the boundary refuses.
 - **Exact versions, frozen.** Each step runs its exact Feature version. Each Transform step runs exactly the Mapping version it has **applied**: a Mapping draft never runs, and a step with nothing applied doesn't run. The run's record freezes all of this as references:
   - the step order;
   - each Feature version;
-  - the Definition version its Example data says it is;
+  - the Definition version its Input expected, and how its Value was supplied (`manual`);
   - each applied Mapping version, with the exact Definition versions it reads and builds.
+
+  Runs recorded before the Input started from Example data, and froze the Definition version it said it was. They're read as they were recorded, for good.
 
 ## The execution boundary
 
-Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)). For each Feature step, in order:
+Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)).
+
+A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run. Then, for each Feature step, in order:
 1. What it's handed resolves in this workspace, exactly, as a whole contract.
 2. It's validated against that exact Definition version, whoever made it.
 3. For a step configured by a Mapping: the applied version must read exactly that Definition version ("alike isn't enough"), and the running Feature version must accept the Mapping.
@@ -38,11 +42,19 @@ The record keeps what ran and what happened:
 - the exact Definition versions each step was actually handed, and actually handed on;
 - which properties those had, by name.
 
-It never keeps the information itself. Example data's values and every step's input and output aren't recorded, so **no run's values can be recovered from its record later**, by anyone. Validation problems name paths and kinds, never data ([`Issue`](../../shared/features/definitions.ts)).
+It never keeps the information itself. The Value a run was given and every step's input and output aren't recorded, so **no run's values can be recovered from its record later**, by anyone. It does keep how the Value was supplied (`manual`): evidence of how the run started, not the information. Validation problems name paths and kinds, never data ([`Issue`](../../shared/features/definitions.ts)).
 
-Evidence and expectation stay apart. A step's `output` is recorded only when it succeeded: it's what it actually handed on. What a step was meant to hand on (the version its Example data declares, the version its applied Mapping builds) is part of the frozen composition, and is shown as "nothing handed on" when it didn't. Example data that isn't complete or valid hands nothing on.
+Evidence and expectation stay apart. A step's `output` is recorded only when it succeeded: it's what it actually handed on. What a step was meant to hand on (the version its Input expects, the version its applied Mapping builds) is part of the frozen composition, and is shown as "nothing handed on" when it didn't.
 
-**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). Opening the run later shows that it was shown, never what. In the browser it's held only in that tab's memory, for the account that ran it. It's forgotten on reload, on sign-out, when the session ends, and when another account signs in. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
+**What a Console shows** goes to the person who ran it, in the answer to running it, and isn't kept (Console v1's specified effect). In the browser it's held only in the memory of the tab it was run from, for the account that ran it: coming back to the run in that tab shows it again. It's forgotten when the tab reloads or closes, on sign-out, when the session ends, and when another account signs in. Anywhere else (another tab, another device, anyone else), the run's page says that it was shown, never what. Every `/api/workspaces/**` answer, this one included, is `private, no-store`.
+
+**Input and Output** go the same way. The answer to running carries the accepted Value the run started with, and its output:
+- The output is what the last step handed on, and only when every step succeeded. The boundary knows it, so no Console is needed.
+- A run that stopped has no output. An earlier step's Value is never presented as the Workflow's.
+
+The run's page shows both in collapsible sections, beside the exact versions from the record, only for the account that ran it, in that tab, with the same protections: a late answer after the account or workspace changed is never kept or shown. After the tab reloads, in another tab, or for anyone else, the page says truthfully why a Value isn't there.
+
+A pending run may present its answer only while the context it started in lasts. Changing account or workspace, signing out, or leaving the page ends that, for good: coming back to the same account and workspace doesn't revive it. A late answer is then never kept, shown or followed, and a late 401 never signs out a context it isn't from. Neither is ever recorded.
 
 ## Recording
 
@@ -50,13 +62,13 @@ A run is recorded in the same transaction that read what it ran, in one snapshot
 
 A "running" state, waiting, retrying, resuming and recovery from interruption arrive with the first run that can outlive its request or reach outside Orbit.
 
-**Run again** starts a new run of the Workflow as it's saved now. It never replays an earlier run, which stays as it ran.
+**Run again** opens a new run of the Workflow as it's saved now, already chosen, with nothing given yet. The earlier run's Value isn't kept, and nothing given is ever reused. It never replays an earlier run, which stays as it ran.
 
 When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
 ## Who may
 
-Any member of the workspace may run any of its Workflows, and read every run. Members can already read every Workflow and its Example data, and a run changes nothing outside its own record. That's right for today's Features (Console v1 and Transform v1), not a general rule: a Feature with effects outside Orbit will need its own decision about who may run it.
+Any member of the workspace may run any of its Workflows with a Value they give, and read every run. Members can already read every Workflow, and a run changes nothing outside its own record. That's right for today's Features (Console v1 and Transform v1), not a general rule: a Feature with effects outside Orbit will need its own decision about who may run it.
 
 ## Where it lives
 
@@ -70,4 +82,4 @@ Any member of the workspace may run any of its Workflows, and read every run. Me
 
 ## Not yet
 
-Scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs. The list shows the newest 50, without paging.
+Test suites, scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs. The list shows the newest 50, without paging.

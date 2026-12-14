@@ -54,31 +54,31 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * levels, within the size bounds. Whether it fits its Definition is checked separately, against the
  * workspace's versions (authoredProblems).
  */
-export function parseExampleConfig(input: unknown, where: string): { config: ExampleConfig } | { problems: string[] } {
+export function parseExampleConfig(input: unknown, where: string, what = 'its example'): { config: ExampleConfig } | { problems: string[] } {
   const no = (problem: string) => ({ problems: [`${where}: ${problem}`] })
-  if (!isPlainObject(input) || Object.keys(input).sort().join() !== 'definition,values') return no('its example needs a Definition and its values.')
+  if (!isPlainObject(input) || Object.keys(input).sort().join() !== 'definition,values') return no(`${what} needs a Definition and its values.`)
   const d = input.definition
   if (!isPlainObject(d) || Object.keys(d).sort().join() !== 'id,version' || typeof d.id !== 'string' || !UUID.test(d.id)
     || typeof d.version !== 'number' || !Number.isSafeInteger(d.version) || d.version < 1) {
-    return no('its example must name exactly one version of a Definition.')
+    return no(`${what} must name exactly one version of a Definition.`)
   }
   let count = 0
   const read = (raw: unknown, level: number): AuthoredObject | string => {
-    if (!isPlainObject(raw)) return 'its example values must be properties.'
-    if (level > MAX_OBJECT_LEVELS) return `its example values go deeper than ${MAX_OBJECT_LEVELS} levels.`
+    if (!isPlainObject(raw)) return `${what} values must be properties.`
+    if (level > MAX_OBJECT_LEVELS) return `${what} values go deeper than ${MAX_OBJECT_LEVELS} levels.`
     const out: AuthoredObject = {}
     for (const [key, value] of Object.entries(raw)) {
-      if (++count > EXAMPLE_PROPERTIES_MAX) return `its example has more than ${EXAMPLE_PROPERTIES_MAX} values.`
-      if (!key || [...key].length > 64) return 'its example has a property name Orbit can’t use.'
+      if (++count > EXAMPLE_PROPERTIES_MAX) return `${what} has more than ${EXAMPLE_PROPERTIES_MAX} values.`
+      if (!key || [...key].length > 64) return `${what} has a property name Orbit can’t use.`
       if (typeof value === 'string') {
-        if ([...value].length > EXAMPLE_TEXT_MAX) return `its example has text longer than ${EXAMPLE_TEXT_MAX.toLocaleString('en')} characters.`
+        if ([...value].length > EXAMPLE_TEXT_MAX) return `${what} has text longer than ${EXAMPLE_TEXT_MAX.toLocaleString('en')} characters.`
         out[key] = value
       } else if (typeof value === 'boolean') out[key] = value
       else if (isPlainObject(value)) {
         const inner = read(value, level + 1)
         if (typeof inner === 'string') return inner
         out[key] = inner
-      } else return 'its example values are kept as authored: text, yes or no, or properties.'
+      } else return `${what} values are kept as authored: text, yes or no, or properties.`
     }
     return out
   }

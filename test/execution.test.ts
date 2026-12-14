@@ -3,14 +3,13 @@
 // touches storage (executions-persistence.test.ts records runs).
 import { describe, expect, it } from 'vitest'
 import { type DefinitionVersion, type Field, type Resolve, deepFreeze, refOf, sameDefinition } from '../shared/features/definitions'
-import type { ExampleConfig } from '../shared/features/exampleData'
 import { resolveFeature } from '../shared/features/featureCatalogue'
 import { mappingImplementationFor } from '../shared/features/featureImplementations'
 import type { MappingProperty } from '../shared/features/mappings'
 import { build } from '../server/execution/evaluate'
 import { executionFor, executionProblems } from '../server/execution/features'
 import { TRANSFORM_V1_BEHAVIOUR } from '../server/execution/operations'
-import { type AppliedMapping, type FrozenStep, presentPaths, runComposition } from '../server/execution/run'
+import { type AppliedMapping, type FrozenStep, acceptValue, presentPaths, runComposition } from '../server/execution/run'
 
 const W = '11111111-1111-4111-8111-111111111111'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -48,13 +47,17 @@ const PROPERTIES: MappingProperty[] = [
 const APPLIED: AppliedMapping = { mappingId: id(90), version: 3, input: refOf(PERSON), output: refOf(BADGE) }
 
 const STEPS: FrozenStep[] = [
-  { id: id(10), kind: 'example', title: 'Example data', example: refOf(PERSON) },
+  { id: id(10), kind: 'input', title: 'Input', expects: refOf(PERSON), source: 'manual' },
   { id: id(11), kind: 'feature', title: 'Transform', feature: { id: 'orbit.transform', version: 1 }, mapping: APPLIED },
   { id: id(12), kind: 'feature', title: 'Console', feature: { id: 'orbit.console', version: 1 } },
 ]
-const ADA: ExampleConfig = { definition: refOf(PERSON), values: { firstName: '  ada ', lastName: 'Lovelace', age: '36' } }
-const run = (example: ExampleConfig | undefined, steps = STEPS, properties: readonly MappingProperty[] | null = PROPERTIES) =>
-  runComposition(steps, { resolve, example, properties: (m) => (m.mappingId === APPLIED.mappingId && m.version === APPLIED.version ? properties : null) })
+const ADA = { firstName: '  ada ', lastName: 'Lovelace', age: 36 }
+/** A run started with `value`, supplied as `definition` (accepted by the boundary first, as every run is). */
+function run(value: unknown, steps = STEPS, properties: readonly MappingProperty[] | null = PROPERTIES, definition = refOf(PERSON)) {
+  const accepted = acceptValue(definition, value, resolve)
+  if (!accepted.ok) throw new Error(`refused: ${accepted.rejection.reason}`)
+  return runComposition(steps, { resolve, start: accepted.value, properties: (m) => (m.mappingId === APPLIED.mappingId && m.version === APPLIED.version ? properties : null) })
+}
 const outcomes = (r: ReturnType<typeof run>) => r.steps.map((s) => (s.outcome.kind === 'succeeded' ? 'succeeded' : `${s.outcome.kind}:${s.outcome.reason}`))
 
 describe('Orbit.Transform v1 and Orbit.Console v1 run, exactly as specified', () => {
@@ -81,8 +84,8 @@ describe('Orbit.Transform v1 and Orbit.Console v1 run, exactly as specified', ()
   })
 })
 
-describe('A run, from Example data to its end', () => {
-  it('runs Example data → Transform → Console, and succeeds only on evidence: each step’s output checked against its exact contract', () => {
+describe('A run, from its Input to its end', () => {
+  it('runs Input → Transform → Console, and succeeds only on evidence: each step’s output checked against its exact contract', () => {
     const r = run(ADA)
     expect(r.outcome).toBe('succeeded')
     expect(outcomes(r)).toEqual(['succeeded', 'succeeded', 'succeeded'])
@@ -99,20 +102,18 @@ describe('A run, from Example data to its end', () => {
   })
 
   it('copies a whole value exactly, and leaves an absent optional object out rather than making it empty', () => {
-    const r = run({ ...ADA, values: { ...ADA.values, nickname: 'Countess', home: { street: 'St James’s Square', city: 'London' } } })
+    const r = run({ ...ADA, nickname: 'Countess', home: { street: 'St James’s Square', city: 'London' } })
     expect(r.shown[0]!.data).toMatchObject({ nickname: 'Countess', office: { street: 'St James’s Square', city: 'London' } })
     expect(r.steps[2]!.present).toContainEqual(['office', 'city'])
     expect(presentPaths({ a: {}, b: 'x' })).toEqual([['a'], ['b']])
   })
 
   it('tells refused from failed from never reached, and never makes anything up to keep going', () => {
-    expect(outcomes(run(undefined))).toEqual(['not_attempted:not_configured', 'not_attempted:not_reached', 'not_attempted:not_reached'])
-    const incomplete = run({ definition: refOf(PERSON), values: { firstName: 'Ada', age: 'thirty' } })
-    expect(outcomes(incomplete)).toEqual(['not_attempted:invalid_input', 'not_attempted:not_reached', 'not_attempted:not_reached'])
-    // It handed nothing on: the version it declares is never evidence of an output.
-    expect(incomplete.steps[0]).not.toHaveProperty('output')
-    expect(incomplete.steps[0]).not.toHaveProperty('present')
-    expect(incomplete.steps[0]!.outcome).toMatchObject({ issues: expect.arrayContaining([{ problem: 'missing', path: ['lastName'], expected: 'string' }, { problem: 'wrong_type', path: ['age'], expected: 'number', actual: 'string' }]) })
+    // A Value for another version than the Input expects never starts: nothing is handed on, and that's not evidence of an output.
+    const other = run({ firstName: 'Ada' }, STEPS, PROPERTIES, refOf(PERSON_2))
+    expect(outcomes(other)).toEqual(['not_attempted:contract_mismatch', 'not_attempted:not_reached', 'not_attempted:not_reached'])
+    expect(other.steps[0]).not.toHaveProperty('output')
+    expect(other.steps[0]).not.toHaveProperty('present')
     // A step without an applied Mapping has nothing to run: its draft never runs.
     const unapplied = run(ADA, [STEPS[0]!, { ...STEPS[1]!, mapping: null }, STEPS[2]!])
     expect(outcomes(unapplied)).toEqual(['succeeded', 'not_attempted:not_configured', 'not_attempted:not_reached'])
@@ -121,7 +122,7 @@ describe('A run, from Example data to its end', () => {
   })
 
   it('refuses what isn’t exactly what the Mapping reads: alike isn’t enough', () => {
-    const r = run({ definition: refOf(PERSON_2), values: { firstName: 'Ada' } })
+    const r = run({ firstName: 'Ada' }, [{ ...STEPS[0]!, expects: refOf(PERSON_2) }, STEPS[1]!, STEPS[2]!], PROPERTIES, refOf(PERSON_2))
     expect(outcomes(r)).toEqual(['succeeded', 'not_attempted:contract_mismatch', 'not_attempted:not_reached'])
     expect(r.steps[1]!.outcome).toEqual({ kind: 'not_attempted', reason: 'contract_mismatch', expected: refOf(PERSON), actual: refOf(PERSON_2) })
   })
@@ -135,5 +136,64 @@ describe('A run, from Example data to its end', () => {
   it('refuses a step whose Feature version doesn’t run in Orbit, and one whose Mapping version can’t be found', () => {
     expect(outcomes(run(ADA, [STEPS[0]!, { ...STEPS[2]!, feature: { id: 'orbit.console', version: 2 } }]))).toEqual(['succeeded', 'not_attempted:not_executable'])
     expect(outcomes(run(ADA, STEPS, null))).toEqual(['succeeded', 'not_attempted:not_found', 'not_attempted:not_reached'])
+  })
+})
+
+describe('The boundary’s one way in for a supplied Value (acceptValue)', () => {
+  it('accepts exactly what its version describes, frozen, and converts nothing', () => {
+    const accepted = acceptValue(refOf(PERSON), { ...ADA, nickname: '' }, resolve)
+    expect(accepted).toMatchObject({ ok: true, value: { definition: refOf(PERSON), data: { firstName: '  ada ', lastName: 'Lovelace', age: 36, nickname: '' } } })
+    expect(accepted.ok && Object.isFrozen(accepted.value.data)).toBe(true)
+  })
+
+  it('refuses everything else with a structured reason: paths and kinds, never the Value', () => {
+    const reasons = (definition: { id: string; version: number }, value: unknown) => {
+      const r = acceptValue(definition, value, resolve)
+      return r.ok ? 'accepted' : r.rejection
+    }
+    const wrong = reasons(refOf(PERSON), { firstName: 'Ada', age: '36', shoeSize: 9 })
+    expect(wrong).toEqual({ reason: 'invalid_value', issues: expect.arrayContaining([
+      { problem: 'missing', path: ['lastName'], expected: 'string' },
+      { problem: 'wrong_type', path: ['age'], expected: 'number', actual: 'string' },
+      { problem: 'unexpected', path: ['shoeSize'] },
+    ]) })
+    expect(JSON.stringify(wrong)).not.toContain('Ada')
+    expect(reasons(refOf(PERSON), null)).toEqual({ reason: 'invalid_value', issues: [{ problem: 'not_an_object', path: [], actual: 'null' }] })
+    expect(reasons(refOf(PERSON), [ADA])).toMatchObject({ reason: 'invalid_value' })
+    // Not this workspace's, or no such version: never told apart.
+    expect(reasons({ id: id(99), version: 1 }, ADA)).toEqual({ reason: 'not_found' })
+    expect(reasons({ id: PERSON.id, version: 7 }, ADA)).toEqual({ reason: 'not_found' })
+    // Larger than Orbit takes in one Value.
+    expect(reasons(refOf(PERSON), { ...ADA, firstName: 'a'.repeat(10_001) })).toEqual({ reason: 'too_large', limit: 'text' })
+    expect(reasons(refOf(PERSON), { ...ADA, firstName: 'a'.repeat(10_000) })).toBe('accepted')
+  })
+
+  it('refuses a version that can’t be used as a whole here', () => {
+    const broken = version(5, 1, 'Broken', [{ name: 'at', type: 'reference', definition: { id: id(98), version: 1 } }])
+    const r = acceptValue(refOf(broken), { at: {} }, (ref) => (sameDefinition(ref, broken) ? broken : resolve(ref)))
+    expect(r).toMatchObject({ ok: false, rejection: { reason: 'invalid_contract', definition: refOf(broken) } })
+  })
+})
+
+describe('What entered the Workflow, and what came out of it (for the person who ran it, never evidence)', () => {
+  it('gives the accepted Value it started with, and what its last step handed on when every step succeeded', () => {
+    const r = run(ADA)
+    expect(r.values).toEqual({
+      input: { definition: refOf(PERSON), data: ADA },
+      output: { definition: refOf(BADGE), data: { initials: 'aL', displayName: 'ada LOVELACE', age: 36 } },
+    })
+    // Without a Console at the end, the output is still what the boundary saw handed on.
+    expect(run(ADA, STEPS.slice(0, 2)).values.output).toEqual({ definition: refOf(BADGE), data: { initials: 'aL', displayName: 'ada LOVELACE', age: 36 } })
+    expect(JSON.stringify(r.steps)).not.toContain('Lovelace')
+  })
+
+  it('never calls an earlier step’s Value the output of a run that stopped', () => {
+    const unapplied = run(ADA, [STEPS[0]!, { ...STEPS[1]!, mapping: null }, STEPS[2]!])
+    expect(unapplied.outcome).toBe('failed')
+    expect(unapplied.values).toEqual({ input: { definition: refOf(PERSON), data: ADA }, output: null })
+    const refused = run(ADA, STEPS, [...PROPERTIES.slice(1), { name: 'initials', source: call('reverse', prop('firstName')) }])
+    expect(refused.values.output).toBeNull()
+    const mismatch = run({ firstName: 'Ada' }, STEPS, PROPERTIES, refOf(PERSON_2))
+    expect(mismatch.values).toEqual({ input: { definition: refOf(PERSON_2), data: { firstName: 'Ada' } }, output: null })
   })
 })

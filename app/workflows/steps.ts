@@ -4,35 +4,36 @@
 // a new step is first drawn.
 import {
   type StepPosition, type WorkflowGraph, type WorkflowStep, WORKFLOW_STEPS_MAX,
-  connectionsOf, featureKey, isStartStep, pathFrom, stepLabel,
+  connectionsOf, featureKey, inputFromExample, isStartStep, pathFrom, stepLabel,
 } from '#shared/features/workflowGraph'
 import { type Feature, type FeatureRef, type FeatureVersion, offeredVersions, resolveFeature } from '#shared/features/featureCatalogue'
 import type { DefinitionRef, Resolve } from '#shared/features/definitions'
-import { exampleReadiness } from '#shared/features/exampleData'
 import type { Appearance } from '../definitions/appearance'
-import { standingWords } from './exampleEditor'
 import type { MappingStanding } from '../mappings/standing'
 import { featurePath } from '../features/library'
 
-/** Example data's icon, or a Feature's glyph as its catalogue entry names it. */
-export type StepIconName = 'example' | Feature['glyph']
+/** The Input's icon (and Example data's, in runs recorded before it), or a Feature's glyph as its catalogue entry names it. */
+export type StepIconName = 'input' | 'example' | Feature['glyph']
+
+/** What the Input asks, until it knows what a Workflow starts with. */
+export const INPUT_QUESTION = 'What are we starting with?'
 
 /**
- * What can be added: Example data, then every Feature version offered for new steps, as Orbit's
- * Feature catalogue has them (featureCatalogue.ts). A version no longer offered isn't here, but a step
- * that already uses it stays valid.
+ * What can be added: the Input, then every Feature version offered for new steps, as Orbit's Feature
+ * catalogue has them (featureCatalogue.ts). A version no longer offered isn't here, but a step that
+ * already uses it stays valid.
  */
 export interface StepChoice {
-  /** Example data, or the Feature version's exact identity ("orbit.console@1"). */
+  /** The Input, or the Feature version's exact identity ("orbit.console@1"). */
   key: string
   icon: StepIconName
   title: string
   /** What it is, in a few words. */
   text: string
-  step: { kind: 'example' } | { kind: 'feature'; feature: FeatureRef }
+  step: { kind: 'input' } | { kind: 'feature'; feature: FeatureRef }
 }
 export const STEP_CHOICES: readonly StepChoice[] = [
-  { key: 'example', icon: 'example', title: 'Example data', text: 'Where the flow starts', step: { kind: 'example' } },
+  { key: 'input', icon: 'input', title: 'Input', text: 'Where the journey begins', step: { kind: 'input' } },
   ...offeredVersions().map(({ feature, version }): StepChoice => ({
     key: featureKey(version),
     icon: feature.glyph,
@@ -45,13 +46,13 @@ export const STEP_CHOICES: readonly StepChoice[] = [
 /** Why a choice can't be added to this graph now; null when it can. */
 export function unavailable(graph: WorkflowGraph, choice: StepChoice): string | null {
   if (graph.steps.length >= WORKFLOW_STEPS_MAX) return `A Workflow has at most ${WORKFLOW_STEPS_MAX} steps.`
-  if (choice.step.kind === 'example' && graph.steps.some(isStartStep)) return 'This Workflow already starts with one.'
+  if (choice.step.kind === 'input' && graph.steps.some(isStartStep)) return 'This Workflow already has its Input.'
   return null
 }
 
-export const iconOf = (step: WorkflowStep): StepIconName => (step.kind === 'example' ? 'example' : resolveFeature(step.feature)?.feature.glyph ?? 'transform')
+export const iconOf = (step: WorkflowStep): StepIconName => (step.kind !== 'feature' ? 'input' : resolveFeature(step.feature)?.feature.glyph ?? 'transform')
 
-/** A Feature step's version, as Orbit's catalogue specifies it (null for Example data, or one that doesn't resolve). */
+/** A Feature step's version, as Orbit's catalogue specifies it (null for the Input, or one that doesn't resolve). */
 export const specOf = (step: WorkflowStep): FeatureVersion | null => (step.kind === 'feature' ? resolveFeature(step.feature)?.version ?? null : null)
 
 /** Whether a step is a Feature step configured by a Mapping that Orbit can make now (its implementation says so). */
@@ -100,10 +101,10 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
     badge: at === 0 ? 'Start' : at > 0 ? String(at) : '–',
     icon: iconOf(step),
     title: stepLabel(graph, step.id),
-    kind: step.kind === 'example' ? 'Start step' : `Feature v${step.feature.version}`,
+    kind: step.kind !== 'feature' ? 'Where it begins' : `Feature v${step.feature.version}`,
     identity: step.kind === 'feature' ? featureKey(step.feature) : null,
   }
-  if (step.kind !== 'example') {
+  if (step.kind === 'feature') {
     const spec = specOf(step)
     const mapping = configuredByMapping(step) ? look?.mapping?.(step.id) : null
     if (mapping) {
@@ -112,15 +113,15 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
     }
     return { ...base, note: spec?.configuration === null ? 'Nothing to set up' : 'Not set up yet', tone: 'quiet', contract: null }
   }
-  if (!step.example) return { ...base, note: 'Choose a Definition', tone: 'quiet', contract: null }
-  const definition = step.example.definition
-  const standing = look ? standingWords(exampleReadiness(step.example, look.resolve)) : { label: 'Loading its Definition…', tone: 'quiet' as const }
-  return {
-    ...base,
-    note: standing.label,
-    tone: standing.tone,
-    contract: { label: look ? look.label(definition) : `v${definition.version}`, appearance: look?.appearance(definition) ?? null },
-  }
+  // The Input: what it expects, never a Value (one is given each time it runs). Its sample is said apart, quietly.
+  const input = step.kind === 'example' ? inputFromExample(step) : step
+  const definition = input.definition
+  if (!definition) return { ...base, note: INPUT_QUESTION, tone: 'quiet', contract: null }
+  const contract = { label: look ? look.label(definition) : `v${definition.version}`, appearance: look?.appearance(definition) ?? null }
+  const detail = input.sample ? 'With a sample' : null
+  if (!look) return { ...base, note: 'Loading its Definition…', tone: 'quiet', contract, detail }
+  if (!look.resolve(definition)) return { ...base, note: 'Its Definition can’t be found here', tone: 'problem', contract, detail }
+  return { ...base, note: 'Given each time it runs', tone: 'ready', contract, detail }
 }
 
 /** A step's connections, in words, for its inspector: what it receives from and hands on to. */

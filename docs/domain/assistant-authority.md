@@ -170,7 +170,7 @@ The Feature domain's meanings hold for assistants as for people, and assistants 
 - A pass-through Feature hands on what it received, with the same Definition version. A configured one takes its contracts from its configuration.
 - Choosing a Feature version for a step doesn't make the step ready to run.
 - An assistant's recommendation isn't evidence of compatibility or execution.
-- Example data is not a Feature: it's a step that starts a flow.
+- A Workflow's Input is not a Feature: it's the step that says what a Workflow starts with.
 
 The workspace is still named on every request, though Orbit's own Features are the same everywhere today. Authority is decided per workspace, and Features from other origins (installed Providers, published reusable Workflows) will be per workspace.
 
