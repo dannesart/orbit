@@ -3,7 +3,7 @@ import {
 } from '#shared/features/workflows'
 import { authoredProblems } from '#shared/features/exampleData'
 import { randomUUID } from 'node:crypto'
-import { FIRST_INPUT_POSITION, startDefinitions } from '#shared/features/workflowGraph'
+import { FIRST_INPUT_POSITION, startDefinitions, withInput } from '#shared/features/workflowGraph'
 import { SQL_MAY, type Standing, mayCreateWorkflows, mayEditWorkflowDraft } from './authority'
 import { workspaceVersions } from './definitions'
 import type { Db, Queryable } from './db'
@@ -136,7 +136,11 @@ export async function saveWorkflowDraft(
   if (!content.ok) return { ok: false, reason: 'invalid_workflow', problems: content.problems }
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
   const basedOn = base.revision
-  const { name, description, graph } = content.value
+  // A graph from an older client may still start with Example data: accepted for now, and kept as the
+  // Input it is (withInput, exactly as migration 022 turns it), so Example data is never written again.
+  // Identities, places, connections and what's authored are kept; Mappings belong to Transform steps.
+  const { name, description } = content.value
+  const graph = withInput(content.value.graph)
 
   return db.begin(async (tx): Promise<SaveDraftResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
@@ -155,7 +159,7 @@ export async function saveWorkflowDraft(
     // them (unfinished is fine; something the contract doesn't have isn't). Another workspace's is never found.
     const examples = await startProblems(tx, workspaceId, graph)
     if (examples.length) return { ok: false, reason: 'invalid_workflow', problems: examples }
-    if (sameDraft(current, content.value)) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
+    if (sameDraft(current, { name, description, graph })) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
 
     const [saved] = await tx<{ revision: number }[]>`
       UPDATE orbit.workflow_drafts d

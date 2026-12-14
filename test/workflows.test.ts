@@ -218,7 +218,7 @@ describe('Saving a draft', () => {
     const made = await w.make(w.member)
     const graph = {
       steps: [
-        { id: S1, kind: 'example', position: { x: 0, y: 0 } },
+        { id: S1, kind: 'input', position: { x: 0, y: 0 } },
         { id: S2, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 300, y: -40 } },
         { id: S3, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 600, y: 0 } },
       ],
@@ -310,10 +310,12 @@ describe('Saving a draft', () => {
   })
 })
 
-describe('Example data', () => {
+// The Input's Definition and sample keep every rule Example data had: an exact version, pinned, and what's
+// authored kept exactly as authored (the same model, exampleData.ts). Written here as an Input.
+describe('The Input’s Definition and its sample', () => {
   const STEP = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9b01'
-  const graphWith = (example?: unknown) => ({
-    steps: [{ id: STEP, kind: 'example', position: { x: 0, y: 0 }, ...(example ? { example } : {}) }],
+  const graphWith = (example?: { definition: unknown; values: Record<string, unknown> }) => ({
+    steps: [{ id: STEP, kind: 'input', position: { x: 0, y: 0 }, ...(example ? { definition: example.definition, ...(Object.keys(example.values).length ? { sample: example.values } : {}) } : {}) }],
     connections: [],
   })
   async function definitions(w: Awaited<ReturnType<typeof world>>) {
@@ -330,16 +332,16 @@ describe('Example data', () => {
     return { person: person.definition.id, contact: contact.definition.id }
   }
 
-  it('keeps an incomplete example exactly as authored, and a complete one, on any member’s own Workflow', async () => {
+  it('keeps an incomplete sample exactly as authored, and a complete one, on any member’s own Workflow', async () => {
     const w = await world()
     const d = await definitions(w)
     const made = await w.make(w.member) // a member may use the workspace's Definitions, though they can't make them
     const incomplete = { definition: { id: d.person, version: 1 }, values: { name: '', age: '12a', subscribed: false, address: {} } }
     expect(await w.save(w.member, made.id, { graph: graphWith(incomplete) })).toMatchObject({ ok: true, changed: true })
-    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toEqual({ id: STEP, kind: 'example', position: { x: 0, y: 0 }, example: incomplete })
+    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toEqual({ id: STEP, kind: 'input', position: { x: 0, y: 0 }, definition: incomplete.definition, sample: incomplete.values })
     const complete = { definition: { id: d.person, version: 1 }, values: { name: 'Ada', age: '0', address: { street: 'Main street 1' }, manager: { email: 'a@b' } } }
     expect(await w.save(w.member, made.id, { basedOn: 2, graph: graphWith(complete) })).toMatchObject({ ok: true, changed: true, workflow: { draft: { revision: 3 } } })
-    expect((await getWorkflow(sql(), w.member.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: complete })
+    expect((await getWorkflow(sql(), w.member.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ definition: complete.definition, sample: complete.values })
   })
 
   it('keeps number text that isn’t ordinary decimal notation exactly as typed, across saving and loading', async () => {
@@ -349,7 +351,7 @@ describe('Example data', () => {
     for (const [basedOn, typed] of [[1, '1e3'], [2, ' 0x10 '], [3, 'Infinity'], [4, '+5'], [5, '.5']] as const) {
       const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada', age: typed, address: { street: 'x' } } }
       expect(await w.save(w.owner, made.id, { basedOn, graph: graphWith(example) })).toMatchObject({ ok: true, changed: true })
-      expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: { values: { age: typed } } })
+      expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ sample: { age: typed } })
     }
   })
 
@@ -361,7 +363,7 @@ describe('Example data', () => {
     expect((await w.save(w.owner, made.id, { graph: graphWith(example) })).ok).toBe(true)
     const v2 = await createDefinitionVersion(sql(), w.owner.id, w.ws, d.person, 1, [{ name: 'name', type: 'string' }, { name: 'email', type: 'string' }])
     expect(v2.ok).toBe(true)
-    expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example: { definition: { id: d.person, version: 1 } } })
+    expect((await getWorkflow(sql(), w.owner.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ definition: { id: d.person, version: 1 } })
     // An earlier version stays choosable, and so does the new one.
     expect((await w.save(w.owner, made.id, { basedOn: 2, graph: graphWith({ definition: { id: d.person, version: 2 }, values: {} }) })).ok).toBe(true)
   })
@@ -372,7 +374,7 @@ describe('Example data', () => {
     const theirs = await definitions(elsewhere)
     const ours = await definitions(w)
     const made = await w.make(w.owner)
-    const refused = { ok: false, reason: 'invalid_workflow', problems: ['Step 1: its example’s Definition version isn’t one of this workspace’s.'] }
+    const refused = { ok: false, reason: 'invalid_workflow', problems: ['Step 1: its Input’s Definition version isn’t one of this workspace’s.'] }
     expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: theirs.person, version: 1 }, values: {} }) })).toEqual(refused)
     expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9fff', version: 1 }, values: {} }) })).toEqual(refused)
     expect(await w.save(w.owner, made.id, { graph: graphWith({ definition: { id: ours.person, version: 9 }, values: {} }) })).toEqual(refused)
@@ -389,7 +391,7 @@ describe('Example data', () => {
     expect(await at({ manager: { phone: '1' } })).toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1: manager › phone isn’t one of its Definition’s properties.'] })
     expect(await at({ age: 12 })).toMatchObject({ ok: false, reason: 'invalid_workflow' }) // numbers are kept as typed text
     expect((await draftRow(made.id))!.revision).toBe(1)
-    expect(await at({})).toMatchObject({ ok: true, changed: true }) // nothing authored yet: a legitimate draft
+    expect(await at({})).toMatchObject({ ok: true, changed: true }) // a Definition, no sample: a legitimate draft
   })
 
   it('may be looked at by every member, and changed only by those who may change the draft', async () => {
@@ -398,7 +400,7 @@ describe('Example data', () => {
     const made = await w.make(w.member)
     const example = { definition: { id: d.person, version: 1 }, values: { name: 'Ada' } }
     expect((await w.save(w.member, made.id, { graph: graphWith(example) })).ok).toBe(true)
-    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ example })
+    expect((await getWorkflow(sql(), w.other.id, w.ws, made.id))!.draft.graph.steps[0]).toMatchObject({ definition: example.definition, sample: example.values })
     expect(await w.save(w.other, made.id, { basedOn: 2, graph: graphWith({ ...example, values: {} }) })).toEqual({ ok: false, reason: 'forbidden' })
   })
 })

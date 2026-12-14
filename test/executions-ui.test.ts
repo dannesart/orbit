@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ExecutionStep } from '../server/utils/executions'
-import { isShownKey, shownFor, shownKey } from '../app/executions/shown'
+import { isShownKey, shownFor, shownKey, stillCurrent } from '../app/executions/shown'
 import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, stepState, stepStory } from '../app/executions/words'
 
 const PERSON = { id: 'p', version: 1 }
@@ -123,5 +123,52 @@ describe('The Executions pages', () => {
   })
   it('tell a pass-through step by its contract kind, never by which Feature it is', () => {
     for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/executions/words.ts']) expect(source(f)).not.toContain('\'orbit.console\'')
+  })
+})
+
+describe('A run’s answer belongs to who started it, where (#101 review)', () => {
+  const started = { account: 'robin@example.com', workspace: 'w1' }
+  it('is current only for the same account, signed in, in the same workspace', () => {
+    expect(stillCurrent(started, { account: 'robin@example.com', workspace: 'w1' })).toBe(true)
+    expect(stillCurrent(started, { account: 'daniel@example.com', workspace: 'w1' })).toBe(false) // another account signed in
+    expect(stillCurrent(started, { account: null, workspace: 'w1' })).toBe(false) // signed out
+    expect(stillCurrent(started, { account: undefined, workspace: 'w1' })).toBe(false)
+    expect(stillCurrent(started, { account: 'robin@example.com', workspace: 'w2' })).toBe(false) // another workspace
+    expect(stillCurrent(null, { account: 'robin@example.com', workspace: 'w1' })).toBe(false)
+  })
+
+  const run = readFileSync(join(import.meta.dirname, '..', 'app/pages/w/[id]/executions/new.vue'), 'utf8').replace(/\r\n/g, '\n')
+  const body = (from: string, to: string) => run.slice(run.indexOf(from), run.indexOf(to, run.indexOf(from)))
+  it('captures who and where before asking, and never keeps, shows or follows a late answer', () => {
+    const fn = body('async function run()', '\n}\n')
+    const capture = fn.indexOf('const started: RunContext = { account: account.value.email, workspace: ws.value.id }')
+    expect(capture).toBeGreaterThan(-1)
+    expect(capture).toBeLessThan(fn.indexOf('await $fetch'))
+    expect(fn).toContain('`/api/workspaces/${started.workspace}/executions`')
+    // Success: checked before anything is kept or followed, and kept for the account that started it.
+    const success = fn.slice(fn.indexOf('await $fetch'), fn.indexOf('} catch (e) {'))
+    expect(success.indexOf('if (!current()) return')).toBeGreaterThan(-1)
+    expect(success.indexOf('if (!current()) return')).toBeLessThan(success.indexOf('useState<KeptShown'))
+    expect(success).toContain('() => ({ account: started.account, shown: answer.shown })')
+    expect(success).toContain('navigateTo(executionPath(started.workspace,')
+    expect(success).not.toMatch(/account\.value!?\.email|ws\.value\.id/)
+    // A refusal is said only where it was asked.
+    const failure = fn.slice(fn.indexOf('} catch (e) {'))
+    expect(failure.indexOf('if (!here) return')).toBeLessThan(failure.indexOf('problem.value ='))
+  })
+
+  it('clears what was given, and what was said, when the account or the workspace changes', () => {
+    expect(run).toContain('watch(() => `${account.value?.email ?? \'\'}|${ws.value.id}`, (now, before) => {')
+    const cleared = body('watch(() => `${account.value?.email', '\n})\n')
+    for (const reset of ['values.value = {}', 'problem.value = null', 'confirmingSample.value = false', 'chosen.value = null']) expect(cleared).toContain(reset)
+  })
+
+  it('reads the contract again in full after a stale answer or a failure: the Workflow and the Definitions, starting empty', () => {
+    const again = body('async function readContractAgain()', '\n}\n')
+    expect(again).toContain('values.value = {}')
+    expect(again).toContain('await Promise.all([refreshDetail(), refreshCatalogue()])')
+    expect(body("else if (reason === 'stale_contract')", '} else if')).toContain('await readContractAgain()')
+    expect((run.match(/data-read-again @click="readContractAgain\(\)"/g) ?? []).length).toBe(2) // could not read it; a version not found
+    expect(run).not.toContain('@click="refreshDetail()"')
   })
 })

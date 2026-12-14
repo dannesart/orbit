@@ -14,3 +14,13 @@ export const isShownKey = (key: string) => key.startsWith(PREFIX)
 export function shownFor(kept: KeptShown | null | undefined, account: string | null | undefined): readonly ShownStep[] | null {
   return kept && account && kept.account === account ? kept.shown : null
 }
+
+/**
+ * Who started a run, and in which workspace. Its answer (what a Console showed, the way to its record,
+ * why it was refused) belongs to that context only: a late answer, arriving after the account changed
+ * or signed out, or after the page moved to another workspace, is never shown, kept or followed.
+ */
+export interface RunContext { readonly account: string; readonly workspace: string }
+export function stillCurrent(started: RunContext | null, now: { account: string | null | undefined; workspace: string }): boolean {
+  return !!started && !!now.account && started.account === now.account && started.workspace === now.workspace
+}

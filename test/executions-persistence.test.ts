@@ -180,15 +180,40 @@ describe('Running a Workflow', () => {
     expect(r.shown[0]!.data).toEqual({ initials: 'AL', age: 7719 })
   })
 
-  it('runs a Workflow still saved with Example data (by an older client) as the Input it is, never with its values', async () => {
+  it('runs a Workflow still saved with Example data (before migration 022) as the Input it is, never with its values', async () => {
     const w = await world()
     await w.applyProperties([w.INITIALS, P('age', prop('age'))])
     const g = w.graph()
     const example = { id: w.start, kind: 'example', position: { x: 0, y: 0 }, example: { definition: w.person1, values: { firstName: 'Grace', lastName: 'Hopper', age: '85' } } }
-    await w.saveWorkflow({ ...g, steps: [example, ...g.steps.slice(1)] })
+    // As the previous release saved it (this release's save would keep it as an Input).
+    await app.sql`UPDATE orbit.workflow_drafts SET graph = ${app.sql.json({ ...g, steps: [example, ...g.steps.slice(1)] } as never)}, revision = revision + 1 WHERE workflow_id = ${w.workflow}`
     const r = await w.run(w.maker)
     if (!r.ok) throw new Error(JSON.stringify(r))
     expect(r.execution.run[0]).toMatchObject({ id: w.start, kind: 'input', title: 'Input', expects: w.person1, source: 'manual' })
+    expect(r.shown[0]!.data).toEqual({ initials: 'AL', age: 7719 })
+  })
+
+  it('keeps a save from an older client (with Example data) as the Input it is: Example data is never written again', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const g = w.graph()
+    const values = { firstName: 'Grace', lastName: 'Hopper', age: '85' }
+    const legacy = { ...g, steps: [{ id: w.start, kind: 'example', position: { x: 4, y: 5 }, example: { definition: w.person1, values } }, ...g.steps.slice(1)] }
+    const revision = async () => (await app.sql<{ revision: number }[]>`SELECT revision FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow}`)[0]!.revision
+    const stored = async () => (await app.sql<{ graph: { steps: unknown[]; connections: unknown[] } }[]>`SELECT graph FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow}`)[0]!.graph
+    const save = (basedOn: number) => saveWorkflowDraft(w.db, w.maker.id, w.ws, w.workflow, { basedOn, name: 'Badges', description: '', graph: legacy })
+    const before = await revision()
+    expect(await save(before)).toMatchObject({ ok: true, changed: true, workflow: { draft: { revision: before + 1 } } })
+    // The same identity, place, connections and authored values, as the Input's sample.
+    expect(await stored()).toEqual({ ...g, steps: [{ id: w.start, kind: 'input', position: { x: 4, y: 5 }, definition: w.person1, sample: values }, ...g.steps.slice(1)] })
+    expect(JSON.stringify(await stored())).not.toContain('"example"')
+    // Sent again, it's exactly what's saved: no new revision. From an earlier revision, it's stale.
+    expect(await save(before + 1)).toMatchObject({ ok: true, changed: false })
+    expect(await save(before)).toMatchObject({ ok: false, reason: 'stale', latest: before + 1 })
+    // The Transform step keeps its applied Mapping: it still runs.
+    const r = await w.run(w.maker)
+    if (!r.ok) throw new Error(JSON.stringify(r))
+    expect(r.execution.run[1]!.mapping).toMatchObject({ version: 1 })
     expect(r.shown[0]!.data).toEqual({ initials: 'AL', age: 7719 })
   })
 

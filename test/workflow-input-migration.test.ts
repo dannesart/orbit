@@ -35,12 +35,12 @@ describe('Migration 022: Example data becomes the Input', () => {
       // Drafts as Workflows were saved before the Input: Example data with values (nested and as typed),
       // with none, unconfigured, and a Workflow already starting with an Input (untouched).
       const saved: Record<string, { id: string; graph: WorkflowGraph; revision: number }> = {}
+      // Written as the previous release wrote them: this release's save keeps Example data as its Input.
       const save = async (key: string, graph: WorkflowGraph) => {
         const made = await createWorkflow(db, account.id, ws, { name: key })
         if (!made.ok) throw new Error('not made')
-        const r = await saveWorkflowDraft(db, account.id, ws, made.workflow.id, { basedOn: 1, name: key, description: '', graph })
-        if (!r.ok) throw new Error(JSON.stringify(r))
-        saved[key] = { id: made.workflow.id, graph, revision: r.workflow.draft.revision }
+        const [r] = await db<{ revision: number }[]>`UPDATE orbit.workflow_drafts SET graph = ${db.json(graph as never)}, revision = revision + 1 WHERE workflow_id = ${made.workflow.id} RETURNING revision`
+        saved[key] = { id: made.workflow.id, graph, revision: r!.revision }
       }
       const [a, t, c] = [randomUUID(), randomUUID(), randomUUID()]
       await save('values', {

@@ -65,9 +65,14 @@ Example data held one fixed set of information inside the draft, and ran with it
 
 The transition is staged, so no deployed code ever meets a kind of step it doesn't know:
 
-1. **This release** reads both. It still accepts Example data in a draft, so a save from an older client is never refused for it. The Designer opens Example data as the Input it has become (`inputFromExample`), without calling that an unsaved change, and the next save keeps it as an Input. A Workflow still saved with Example data runs as its Input: with a Value given by hand, never with its old values.
+1. **This release** reads both, and writes only Inputs.
+   - It still accepts Example data in a save, so an older client is never refused for it. The server keeps what it accepts as the Input it is (`withInput`, before anything is compared or stored). So Example data is never written again, including into a draft migration 022 didn't need to change. Revision checks, step identities, connections, places, authored values and Mappings are untouched.
+   - The Designer opens Example data as the Input it has become, without calling that an unsaved change.
+   - A Workflow still saved with Example data runs as its Input: with a Value given by hand, never with its old values.
 2. **Migration 022** ([`server/db/migrations/022_workflow_input.sql`](../../server/db/migrations/022_workflow_input.sql)), applied only once this release is deployed, turns every remaining Example data step into its Input, exactly as `inputFromExample` does. Each changed draft moves to its next revision, so a save made from before is refused as stale and never written over it. Nothing else changes.
 3. **A later release** stops accepting Example data in drafts.
+
+**Rolling back isn't safe once this release has written anything.** The release before it doesn't know the Input: it refuses to save a graph holding one, and finds nothing to run. This release writes Inputs from the start: every new Workflow, and every save. So deploying the previous release becomes unsafe even before migration 022 is applied. Roll forward with a fix instead. Should a rollback ever be unavoidable, Input is turned back into Example data without loss (the Definition, and the sample as the values), but that conversion isn't built.
 
 **Recorded runs are never touched.** Runs that started from Example data stay exactly as recorded, and are read as such for good: "Started with Person · v1, from its Example data."
 

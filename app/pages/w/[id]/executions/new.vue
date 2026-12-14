@@ -22,7 +22,7 @@ import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { catalogueKey, statusOf } from '~/definitions/library'
-import { type KeptShown, type ShownStep, shownKey } from '~/executions/shown'
+import { type KeptShown, type RunContext, type ShownStep, shownKey, stillCurrent } from '~/executions/shown'
 import { UNCONFIRMED_RUN, executionPath, executionsKey, executionsPath, rejectionWords } from '~/executions/words'
 import { clearPlace, exampleFields, problemsOf, setAuthored } from '~/workflows/exampleEditor'
 import ExampleValues from '~/workflows/ExampleValues.vue'
@@ -57,7 +57,7 @@ const { data: detail, pending: detailPending, error: detailError, refresh: refre
 )
 watch(chosen, (id) => { if (id) refreshDetail() })
 watch(detailError, (e) => { if (statusOf(e) === 401) signedOut() })
-const { data: catalogueAnswer, error: catalogueError } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, { key: catalogueKey(ws.value.id), lazy: true })
+const { data: catalogueAnswer, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, { key: catalogueKey(ws.value.id), lazy: true })
 const catalogue = computed(() => (catalogueAnswer.value ? definitionCatalogue(ws.value.id, catalogueAnswer.value) : null))
 const detailFor = computed(() => (detail.value && detail.value.id === chosen.value ? detail.value : null))
 const entry = computed(() => (detailFor.value ? workflowEntry(detailFor.value.draft.graph) : null))
@@ -84,6 +84,23 @@ function useSample() {
   problem.value = null
 }
 
+// What's given belongs to who's giving it, here: when the signed-in account or the workspace changes
+// (signing out included), it's cleared, and so is anything said about the last run.
+watch(() => `${account.value?.email ?? ''}|${ws.value.id}`, (now, before) => {
+  if (now === before) return
+  values.value = {}
+  problem.value = null
+  confirmingSample.value = false
+  if (before && now.split('|')[1] !== before.split('|')[1]) chosen.value = null
+})
+
+// What it starts with, read again: the Workflow and the workspace's Definitions together (a version
+// published since this page loaded must resolve too), with nothing given yet.
+async function readContractAgain() {
+  values.value = {}
+  await Promise.all([refreshDetail(), refreshCatalogue()])
+}
+
 // Running: once, with its answer said as it is.
 const running = ref(false)
 const problem = ref<{ words: string; details: string[]; workflowId: string; unconfirmed: boolean; designer: boolean } | null>(null)
@@ -91,18 +108,24 @@ watch(chosen, () => { problem.value = null })
 const canRun = computed(() => !!choice.value && !!expects.value && readiness.value?.state === 'ready' && !running.value)
 async function run() {
   if (!canRun.value || readiness.value?.state !== 'ready') return
+  if (!account.value) return
   const workflowId = choice.value!.id
+  // Who started it, and where: its answer is only ever theirs, here (stillCurrent).
+  const started: RunContext = { account: account.value.email, workspace: ws.value.id }
+  const current = () => stillCurrent(started, { account: account.value?.email, workspace: ws.value.id })
   running.value = true
   problem.value = null
   try {
-    const answer = await $fetch<{ execution: ExecutionView; shown: ShownStep[] }>(`/api/workspaces/${ws.value.id}/executions`, {
+    const answer = await $fetch<{ execution: ExecutionView; shown: ShownStep[] }>(`/api/workspaces/${started.workspace}/executions`, {
       method: 'POST',
       body: { workflowId, input: { definition: { id: expects.value!.id, version: expects.value!.version }, value: readiness.value.data } },
     })
-    // What the Console showed: for this account, in this tab, until it reloads or the account changes.
-    if (account.value) useState<KeptShown | null>(shownKey(answer.execution.id), () => ({ account: account.value!.email, shown: answer.shown }))
-    clearNuxtData(executionsKey(ws.value.id))
-    await navigateTo(executionPath(ws.value.id, answer.execution.id))
+    clearNuxtData(executionsKey(started.workspace))
+    // A late answer, after the account or the workspace changed: never kept, shown or followed.
+    if (!current()) return
+    // What the Console showed: for the account that ran it, in this tab, until it reloads or the account changes.
+    useState<KeptShown | null>(shownKey(answer.execution.id), () => ({ account: started.account, shown: answer.shown }))
+    await navigateTo(executionPath(started.workspace, answer.execution.id))
   } catch (e) {
     const status = statusOf(e)
     const answered = (e as { data?: { statusMessage?: string; data?: { reason?: string; rejection?: Rejection } } }).data
@@ -110,15 +133,17 @@ async function run() {
     // Only the server's own refusals (409, 422), a Workflow not found here (404) or not being signed in
     // (401) say nothing ran. Anything else (no answer, a server error): it may have run, and been recorded.
     const unconfirmed = !((status === 409 || status === 422) && reason) && status !== 401 && status !== 404
+    if (unconfirmed) clearNuxtData(executionsKey(started.workspace)) // Executions shows what really happened
+    const here = current()
     if (status === 401) account.value = null
-    if (unconfirmed) clearNuxtData(executionsKey(ws.value.id)) // Executions shows what really happened
+    if (!here) return // said to whoever started it, here, or not at all
     const base = { workflowId, unconfirmed, designer: false, details: [] as string[] }
     if (unconfirmed) problem.value = { ...base, words: UNCONFIRMED_RUN }
     else if (status === 404) problem.value = { ...base, words: 'This Workflow can’t be found here, so nothing ran.' }
     else if (status === 401) problem.value = { ...base, words: 'You’ve been signed out. Sign in again, then run it.' }
     else if (reason === 'stale_contract') {
       problem.value = { ...base, words: `${answered!.statusMessage} It’s been read again: give it what it starts with now. Nothing ran.` }
-      await refreshDetail()
+      await readContractAgain()
     } else if (reason === 'rejected' && answered?.data?.rejection) {
       const said = rejectionWords(answered.data.rejection, label)
       problem.value = { ...base, words: said.says, details: said.details }
@@ -173,7 +198,7 @@ const updated = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
           <div v-if="(detailPending && !detailFor) || (expects && !catalogue && !catalogueError)" class="mt-3 flex items-center gap-2 text-sm text-slate-500" role="status"><Spinner />Reading what it expects…</div>
           <div v-else-if="!detailFor || catalogueError" class="mt-3 rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert">
             <p class="font-medium text-slate-900">We couldn’t read what it expects</p>
-            <button type="button" class="link mt-2 text-sm" @click="refreshDetail()">Try again</button>
+            <button type="button" class="link mt-2 text-sm" data-read-again @click="readContractAgain()">Try again</button>
           </div>
           <p v-else-if="!expects" class="mt-3 text-sm text-slate-600" data-run-unconfigured>
             Its Input doesn’t say what it starts with yet.
@@ -181,6 +206,7 @@ const updated = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
           </p>
           <p v-else-if="!version" class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
             {{ label(expects) }} can’t be found in this workspace, so there’s nothing to give it.
+            <button type="button" class="link ml-1" data-read-again @click="readContractAgain()">Look again</button>
           </p>
           <template v-else>
             <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
