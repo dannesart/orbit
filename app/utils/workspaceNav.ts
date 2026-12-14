@@ -1,5 +1,5 @@
 /** The places inside a workspace, in the order the navigation shows them. */
-export type Place = 'home' | 'workflows' | 'definitions' | 'features' | 'knowledge' | 'people' | 'settings'
+export type Place = 'home' | 'workflows' | 'executions' | 'definitions' | 'features' | 'knowledge' | 'people' | 'settings'
 
 export interface PlaceLink {
   key: Place
@@ -8,7 +8,7 @@ export interface PlaceLink {
 }
 
 /**
- * Home, the workspace's Workflows, the Definitions and Features they use, its Knowledge, People and its settings. Settings is named for what you can
+ * Home, the workspace's Workflows and their Executions (runs), the Definitions and Features they use, its Knowledge, People and its settings. Settings is named for what you can
  * do there: "Settings" for the owner and stewards, "About" for members (it's read-only for them).
  */
 export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceLink[] {
@@ -16,6 +16,7 @@ export function workspacePlaces(workspaceId: string, canManage: boolean): PlaceL
   return [
     { key: 'home', label: 'Home', to: base },
     { key: 'workflows', label: 'Workflows', to: `${base}/workflows` },
+    { key: 'executions', label: 'Executions', to: `${base}/executions` },
     { key: 'definitions', label: 'Definitions', to: `${base}/definitions` },
     { key: 'features', label: 'Features', to: `${base}/features` },
     { key: 'knowledge', label: 'Knowledge', to: `${base}/knowledge` },
@@ -39,6 +40,7 @@ export function workspaceBack(path: string, workspaceId: string): WayBack | null
   const base = `/w/${workspaceId}`
   const rest = path.replace(/[?#].*$/, '').replace(/\/+$/, '').slice(base.length)
   if (rest.startsWith('/workflows/')) return { to: `${base}/workflows`, label: 'Back to Workflows' }
+  if (rest.startsWith('/executions/')) return { to: `${base}/executions`, label: 'Back to Executions' }
   if (rest.startsWith('/definitions/')) return { to: `${base}/definitions`, label: 'Back to Definitions' }
   if (rest.startsWith('/features/')) return { to: `${base}/features`, label: 'Back to Features' }
   if (rest.startsWith('/knowledge/')) return { to: `${base}/knowledge`, label: 'Back to Knowledge' }
@@ -50,6 +52,7 @@ export function placeOf(path: string, workspaceId: string): Place {
   const rest = path.replace(/[?#].*$/, '').replace(/\/+$/, '').slice(`/w/${workspaceId}`.length)
   // Each Library and everything in it: a Workflow, a Definition, a Feature or a Knowledge document, or a new one.
   if (rest === '/workflows' || rest.startsWith('/workflows/')) return 'workflows'
+  if (rest === '/executions' || rest.startsWith('/executions/')) return 'executions'
   if (rest === '/definitions' || rest.startsWith('/definitions/')) return 'definitions'
   if (rest === '/features' || rest.startsWith('/features/')) return 'features'
   if (rest === '/knowledge' || rest.startsWith('/knowledge/')) return 'knowledge'
