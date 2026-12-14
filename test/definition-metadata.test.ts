@@ -85,8 +85,8 @@ describe('What metadata may be', () => {
     for (const icon of DEFINITION_ICONS) expect(parseMetadata({ name: 'P', icon }).ok).toBe(true)
     for (const color of DEFINITION_COLORS) expect(parseMetadata({ name: 'P', color }).ok).toBe(true)
     const refused: [Record<string, unknown>, string][] = [
-      [{ icon: '<svg onload=alert(1)>' }, 'Choose one of Orbit’s 24 icons.'],
-      [{ icon: 'rocket' }, 'Choose one of Orbit’s 24 icons.'],
+      [{ icon: '<svg onload=alert(1)>' }, 'Choose one of Orbit’s 56 icons.'],
+      [{ icon: 'rocket' }, 'Choose one of Orbit’s 56 icons.'],
       [{ color: '#ff00ff' }, 'Choose one of Orbit’s 8 colours.'],
       [{ color: 'teal' }, 'Choose one of Orbit’s 8 colours.'],
       [{ description: 'x'.repeat(281) }, 'Keep its description under 280 characters.'],

@@ -5,11 +5,21 @@
 //
 // Only these identifiers exist: the server refuses anything else (never SVG, HTML or CSS from a
 // request), and the app draws each from its own outlines and palette (app/definitions/appearance.ts).
-// The set is the approved experiment's (d166c65, app/dev/definitions/appearance.ts).
+// The first 24 are the approved experiment's (d166c65, app/dev/definitions/appearance.ts); #466 added
+// the rest. An identifier, once offered, is kept for good: people's choices are stored by it. New ones
+// are only ever added (no migration: storage accepts any such identifier, and Orbit decides which exist).
 
 export const DEFINITION_ICONS = [
   'definition', 'person', 'group', 'building', 'receipt', 'document', 'folder', 'box', 'cart', 'tag', 'card', 'money',
   'calendar', 'clock', 'mail', 'phone', 'pin', 'globe', 'truck', 'star', 'heart', 'flag', 'key', 'chart',
+  // #466: knowledge and meaning, direction, communication, identity, architecture, technology, organisation
+  'book', 'lightbulb', 'brain', 'graduation', 'quote', 'bookmark', 'sparkles',
+  'compass', 'target', 'map', 'signpost',
+  'message-circle', 'messages', 'megaphone',
+  'fingerprint',
+  'layers', 'boxes', 'puzzle', 'network', 'hierarchy',
+  'code', 'terminal', 'database', 'server', 'cpu', 'cloud', 'plug', 'link',
+  'briefcase', 'clipboard', 'shield', 'scale',
 ] as const
 export type DefinitionIcon = (typeof DEFINITION_ICONS)[number]
 

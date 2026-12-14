@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { type Field, sameFields } from '../shared/features/definitions'
 import { DEFAULT_APPEARANCE, DEFINITION_COLORS, DEFINITION_ICONS, appearanceOf } from '../shared/features/definitionAppearance'
 import type { DefinitionCatalogue, DefinitionDetail } from '../server/utils/definitions'
-import { COLOR_STYLES, ICONS } from '../app/definitions/appearance'
+import { COLOR_STYLES, ICONS, findIcons } from '../app/definitions/appearance'
 import { definitionCatalogue } from '../app/definitions/catalogue'
 import { addField, draftFrom, fieldsOf, removeField, updateField } from '../app/definitions/draft'
 import { createDefinitionEditor } from '../app/definitions/editor'
@@ -34,8 +34,42 @@ describe('A Definition’s appearance', () => {
   it('draws every icon and colour Orbit offers, and nothing else', () => {
     expect(Object.keys(ICONS)).toEqual([...DEFINITION_ICONS])
     expect(Object.keys(COLOR_STYLES)).toEqual([...DEFINITION_COLORS])
-    expect(DEFINITION_ICONS).toHaveLength(24)
+    expect(DEFINITION_ICONS).toHaveLength(56)
     expect(DEFINITION_COLORS).toEqual(['pink', 'purple', 'blue', 'cyan', 'green', 'yellow', 'orange', 'slate'])
+  })
+
+  it('keeps every icon it ever offered, first and in the same order: people’s choices are stored by them (#466)', () => {
+    expect(DEFINITION_ICONS.slice(0, 24)).toEqual([
+      'definition', 'person', 'group', 'building', 'receipt', 'document', 'folder', 'box', 'cart', 'tag', 'card', 'money',
+      'calendar', 'clock', 'mail', 'phone', 'pin', 'globe', 'truck', 'star', 'heart', 'flag', 'key', 'chart',
+    ])
+    for (const icon of ['compass', 'fingerprint', 'message-circle', 'boxes', 'brain', 'target', 'layers', 'network', 'lightbulb', 'sparkles'])
+      expect(DEFINITION_ICONS).toContain(icon)
+  })
+
+  it('only offers identifiers the database already accepts, each once, with a name of its own and an outline', () => {
+    // migrations 011 and 021: icon ~ '^[a-z][a-z0-9-]{0,31}$', so a new icon needs no migration.
+    for (const icon of DEFINITION_ICONS) {
+      expect(icon).toMatch(/^[a-z][a-z0-9-]{0,31}$/)
+      expect(ICONS[icon].paths.length).toBeGreaterThan(0)
+    }
+    expect(new Set(DEFINITION_ICONS).size).toBe(DEFINITION_ICONS.length)
+    const labels = DEFINITION_ICONS.map((icon) => ICONS[icon].label)
+    expect(new Set(labels).size).toBe(labels.length)
+    for (const icon of DEFINITION_ICONS) expect(appearanceOf({ icon, color: 'blue' })).toEqual({ icon, color: 'blue' })
+  })
+
+  it('finds icons by name, identifier or meaning, in the order offered; nothing typed shows them all', () => {
+    expect(findIcons('')).toEqual([...DEFINITION_ICONS])
+    expect(findIcons('  ')).toEqual([...DEFINITION_ICONS])
+    expect(findIcons('idea')).toEqual(['lightbulb'])
+    expect(findIcons('Direction')).toEqual(['compass', 'signpost'])
+    expect(findIcons('message-circle')).toEqual(['message-circle'])
+    expect(findIcons('ai')).toEqual(['brain', 'sparkles'])
+    expect(findIcons('light')).toEqual(['lightbulb'])
+    expect(findIcons('people')).toEqual(['person', 'group'])
+    expect(findIcons('team people')).toEqual(['group'])
+    expect(findIcons('zebra')).toEqual([])
   })
 
   it('starts neutral, and shows anything it doesn’t know as the default', () => {
