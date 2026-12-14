@@ -1,5 +1,5 @@
 <!--
-  Choosing the Definition an Example data step works with: one of this workspace's own Definitions
+  Choosing the Definition a Workflow's Input starts with: one of this workspace's own Definitions
   (never another's: the catalogue only ever has this workspace's), shown as the Library shows it (its
   tile, name and versions), and one exact version of it. The latest is where the choice starts, but
   what's chosen is that version, pinned: publishing a newer one later changes nothing here. Earlier
@@ -28,7 +28,7 @@ const same = computed(() => !!choice.value && !!props.current && choice.value.id
 <template>
   <div data-definition-picker>
     <p v-if="!catalogue.blocks.length" class="text-sm text-slate-600" data-picker-empty>
-      There are no Definitions in this workspace yet. A Definition describes the information Example data holds.
+      There are no Definitions in this workspace yet. A Definition describes the information a Workflow starts with.
     </p>
     <template v-else>
       <fieldset>

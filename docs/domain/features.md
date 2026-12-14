@@ -17,7 +17,7 @@ What a Feature is in Orbit, how its versions behave over time, and where everyth
 
 Identity is never a name. Each version keeps the name it was published with.
 
-**Step.** A configured use of one exact Feature version in a Workflow. Example data is a step that starts a flow. It is not a Feature.
+**Step.** A configured use of one exact Feature version in a Workflow. A Workflow's Input is a step that says what it starts with ([workflow-input.md](workflow-input.md)). It is not a Feature.
 
 **Contract kinds.** Features don't all have fixed input and output Definitions, and none is forced to:
 - **pass-through:** what it hands on is exactly what it received, with the same Definition version (Console);

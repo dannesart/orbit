@@ -1,15 +1,19 @@
 <!--
   The Designer's small icons, from the approved experiment's DesignerIcon (16×16, 1.5 stroke): what a
-  step is (Example data, Console, Transform), and the few actions the Designer has. Decorative: the
-  control or card they sit in carries the words.
+  step is (the Input, Console, Transform; Example data in runs recorded before the Input), and the few
+  actions the Designer has. Decorative: the control or card they sit in carries the words.
 -->
 <script setup lang="ts">
-defineProps<{ name: 'example' | 'console' | 'transform' | 'plus' | 'minus' | 'fit' | 'trash' | 'undo' | 'close' | 'unlink' }>()
+defineProps<{ name: 'input' | 'example' | 'console' | 'transform' | 'plus' | 'minus' | 'fit' | 'trash' | 'undo' | 'close' | 'unlink' }>()
 </script>
 
 <template>
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <template v-if="name === 'example'">
+    <template v-if="name === 'input'">
+      <path d="M9.5 2.75h2.75a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1H9.5" />
+      <path d="M6.25 4.75 9.5 8l-3.25 3.25M9.5 8H2.75" />
+    </template>
+    <template v-else-if="name === 'example'">
       <rect x="3" y="2.5" width="10" height="11" rx="2" />
       <path d="M5.75 6h4.5M5.75 8.5h4.5M5.75 11h2.5" />
     </template>

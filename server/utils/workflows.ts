@@ -2,7 +2,8 @@ import {
   type WorkflowDraftContent, type WorkflowGraph, parseDraftContent, parseWorkflowDescription, parseWorkflowName, sameDraft, staleDraftWords,
 } from '#shared/features/workflows'
 import { authoredProblems } from '#shared/features/exampleData'
-import { exampleDefinitions } from '#shared/features/workflowGraph'
+import { randomUUID } from 'node:crypto'
+import { FIRST_INPUT_POSITION, startDefinitions } from '#shared/features/workflowGraph'
 import { SQL_MAY, type Standing, mayCreateWorkflows, mayEditWorkflowDraft } from './authority'
 import { workspaceVersions } from './definitions'
 import type { Db, Queryable } from './db'
@@ -66,7 +67,8 @@ export type CreateWorkflowResult =
   | ({ ok: false } & WorkflowProblem)
 
 /**
- * Makes a Workflow and its draft (revision 1: the name and description given, and an empty graph),
+ * Makes a Workflow and its draft (revision 1: the name and description given, and a graph holding only
+ * an unconfigured Input: every journey begins somewhere, and choosing what it starts with comes next),
  * together, in the workspace, for any of its members. The database issues the identity, the revision
  * and the times. Outsiders learn nothing ('not_found', as if the workspace didn't exist).
  */
@@ -89,7 +91,7 @@ export async function createWorkflow(
       RETURNING id
     `
     if (!made) return { ok: false, reason: 'forbidden' }
-    const graph: WorkflowGraph = { steps: [], connections: [] }
+    const graph: WorkflowGraph = { steps: [{ id: randomUUID(), kind: 'input', position: { ...FIRST_INPUT_POSITION } }], connections: [] }
     await tx`
       INSERT INTO orbit.workflow_drafts (workflow_id, workspace_id, name, description, graph, updated_by)
       VALUES (${made.id}, ${workspaceId}, ${name.name}, ${description.description}, ${tx.json(stored(graph))}, ${actorId})
@@ -149,9 +151,9 @@ export async function saveWorkflowDraft(
     if (!mayEditWorkflowDraft(actor, current.createdBy)) return { ok: false, reason: 'forbidden' }
     if (basedOn > current.revision) return { ok: false, reason: 'invalid_base', problems: [`This draft has no revision ${basedOn} to start from.`] }
     if (basedOn < current.revision) return { ok: false, reason: 'stale', latest: current.revision, problems: [staleDraftWords(basedOn, current.revision)] }
-    // Example data names this workspace's own Definition versions, exactly, and what's authored fits them
-    // (unfinished is fine; something the contract doesn't have isn't). Another workspace's is never found.
-    const examples = await exampleProblems(tx, workspaceId, graph)
+    // An Input (or Example data) names this workspace's own Definition versions, exactly, and a sample fits
+    // them (unfinished is fine; something the contract doesn't have isn't). Another workspace's is never found.
+    const examples = await startProblems(tx, workspaceId, graph)
     if (examples.length) return { ok: false, reason: 'invalid_workflow', problems: examples }
     if (sameDraft(current, content.value)) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
 
@@ -171,22 +173,24 @@ export async function saveWorkflowDraft(
 }
 
 /**
- * What can't be kept about a graph's Example data in this workspace: a Definition version that isn't
- * this workspace's (or doesn't exist: the two are never told apart), or values authored for
- * properties the version doesn't have, or of the wrong kind. Whether the information is complete and
- * valid is its readiness, never a reason to refuse a draft.
+ * What can't be kept about a graph's Input (or Example data) in this workspace: a Definition version
+ * that isn't this workspace's (or doesn't exist: the two are never told apart), or a sample (values)
+ * authored for properties the version doesn't have, or of the wrong kind. Whether a sample is complete
+ * and valid is never a reason to refuse a draft: a sample is illustrative, and never runs by itself.
  */
-async function exampleProblems(db: Queryable, workspaceId: string, graph: WorkflowGraph): Promise<string[]> {
-  const refs = exampleDefinitions(graph)
+async function startProblems(db: Queryable, workspaceId: string, graph: WorkflowGraph): Promise<string[]> {
+  const refs = startDefinitions(graph)
   if (!refs.length) return []
   const { resolve } = await workspaceVersions(db, workspaceId, refs)
   const problems: string[] = []
   graph.steps.forEach((step, i) => {
-    if (step.kind !== 'example' || !step.example) return
     const where = `Step ${i + 1}`
-    const version = resolve(step.example.definition)
-    if (!version) return problems.push(`${where}: its example’s Definition version isn’t one of this workspace’s.`)
-    problems.push(...authoredProblems(version.fields, step.example.values, resolve).map((p) => `${where}: ${p}`))
+    const named = step.kind === 'input' && step.definition ? { definition: step.definition, values: step.sample ?? {}, what: 'its Input’s' }
+      : step.kind === 'example' && step.example ? { definition: step.example.definition, values: step.example.values, what: 'its example’s' } : null
+    if (!named) return
+    const version = resolve(named.definition)
+    if (!version) return problems.push(`${where}: ${named.what} Definition version isn’t one of this workspace’s.`)
+    problems.push(...authoredProblems(version.fields, named.values, resolve).map((p) => `${where}: ${p}`))
   })
   return [...new Set(problems)]
 }

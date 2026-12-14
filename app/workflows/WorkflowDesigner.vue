@@ -5,12 +5,13 @@
 
   What's here is what works today: adding steps (Add step), selecting, moving, connecting and
   removing them on the canvas (WorkflowCanvas, through Orbit's graph edits), inspecting a step
-  (StepInspector), its name and description (Details), and Save draft. Example data is configured
-  here: its Definition, chosen from the workspace's own (DefinitionPicker) and pinned to an exact
-  version, and its example information (ExamplePanel). Changing a Definition that already has
-  information asks first: the information is cleared, never reinterpreted for another version. Setting steps up, running and
-  publishing come later, and nothing here offers them. View-only: the canvas can be looked around
-  and steps inspected; nothing changes.
+  (StepInspector), its name and description (Details), and Save draft. The Input is configured here:
+  what the Workflow starts with, a Definition chosen from the workspace's own (DefinitionPicker) and
+  pinned to an exact version, and its optional sample (SamplePanel). Changing the Definition of an
+  Input that has a sample asks first: the sample is cleared, never reinterpreted for another version.
+  A Workflow saved before the Input (with Example data) opens with the Input it has become
+  (draftEditor.ts, withInput). Running and publishing happen elsewhere, and nothing here offers them.
+  View-only: the canvas can be looked around and steps inspected; nothing changes.
 
   The draft as saved and the edits here are kept apart (draftEditor.ts): the toolbar always says
   which you're looking at. Unsaved edits are protected like any unsaved work (definitions/leaving.ts):
@@ -25,15 +26,15 @@ import { createLeaveGuard } from '~/definitions/leaving'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
 import { workflowsKey, workflowsPath } from './library'
 import {
-  type StepPosition, type WorkflowConnection, addStep, configureExample, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
+  type InputStep, type StepPosition, type WorkflowConnection, addStep, configureInput, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
 } from '#shared/features/workflowGraph'
 import type { DefinitionRef } from '#shared/features/definitions'
-import { type ExampleConfig, hasAuthored } from '#shared/features/exampleData'
+import type { AuthoredObject } from '#shared/features/exampleData'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import { catalogueKey } from '~/definitions/library'
 import CanvasToolbar from './CanvasToolbar.vue'
-import ExamplePanel from './ExamplePanel.vue'
+import SamplePanel from './SamplePanel.vue'
 import StepCatalogue from './StepCatalogue.vue'
 import StepIcon from './StepIcon.vue'
 import StepInspector from './StepInspector.vue'
@@ -108,6 +109,12 @@ const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
 const selected = ref<string | null>(null)
 watch(graph, (now) => { if (selected.value && !now.steps.some((s) => s.id === selected.value)) selected.value = null })
 watch(selected, (now) => { if (now) detailsOpen.value = false })
+// Guidance, not a sequence: a Workflow that doesn't say what it starts with yet opens at its Input, where
+// the question is. Anything else can still be done first.
+onMounted(() => {
+  const input = graph.value.steps.find((s) => s.kind === 'input')
+  if (mayEdit.value && input?.kind === 'input' && !input.definition) selected.value = input.id
+})
 /** Why something just couldn't be done on the canvas, briefly; then it goes. */
 const refusal = ref<string | null>(null)
 let refusalTimer: ReturnType<typeof setTimeout> | undefined
@@ -224,24 +231,25 @@ function closeMapping() {
   if (import.meta.client && window.history.state?.back === here) router.back()
   else router.replace({ query: rest })
 }
-/** The selected Example data step's information is open (a panel the page's, never draft content). */
-const exampleOpen = ref(false)
-watch(selected, () => { exampleOpen.value = false })
+/** The selected Input's sample is open (a panel the page's, never draft content). */
+const sampleOpen = ref(false)
+watch(selected, () => { sampleOpen.value = false })
 const selectedStep = computed(() => graph.value.steps.find((s) => s.id === selected.value))
-const selectedExample = computed(() => (selectedStep.value?.kind === 'example' ? selectedStep.value.example : undefined))
-function configure(example: ExampleConfig | undefined) {
-  if (selected.value) change(configureExample(graph.value, selected.value, example))
+const selectedInput = computed<InputStep | undefined>(() => (selectedStep.value?.kind === 'input' ? selectedStep.value : undefined))
+/** The selected Input's sample, as edited (an emptied sample is no sample). */
+function setSample(sample: AuthoredObject) {
+  const input = selectedInput.value
+  if (input?.definition) change(configureInput(graph.value, input.id, { definition: input.definition, sample }))
 }
-/** A Definition chosen for the selected step: pinned, with nothing authored yet. Clearing what was authored asks first. */
+/** What the selected Input starts with: pinned exactly. Clearing a sample asks first; it's never reinterpreted. */
 const replacing = ref<DefinitionRef | null>(null)
 function chooseDefinition(ref: DefinitionRef) {
-  if (hasAuthored(selectedExample.value)) return (replacing.value = ref)
+  if (selectedInput.value?.sample) return (replacing.value = ref)
   useDefinition(ref)
 }
 function useDefinition(ref: DefinitionRef) {
   replacing.value = null
-  configure({ definition: { id: ref.id, version: ref.version }, values: {} })
-  exampleOpen.value = true
+  if (selectedInput.value) change(configureInput(graph.value, selectedInput.value.id, { definition: { id: ref.id, version: ref.version } }))
 }
 const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
 
@@ -299,7 +307,7 @@ async function loadLatest() {
         <div class="pointer-events-auto relative flex max-w-sm animate-rise flex-col items-center gap-3 rounded-3xl surface-glass px-8 py-7 text-center" data-workflow-empty>
           <WorkflowTile />
           <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
-          <p class="text-sm text-pretty text-slate-500">{{ mayEdit ? 'Start with Example data, then add what happens to it.' : 'Nothing has been added to this Workflow yet.' }}</p>
+          <p class="text-sm text-pretty text-slate-500">{{ mayEdit ? 'Every journey begins with an Input. Add one, then what happens next.' : 'Nothing has been added to this Workflow yet.' }}</p>
           <div v-if="mayEdit" class="relative mt-1">
             <button type="button" class="btn-primary" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" data-empty-add-step @click="openCatalogue('empty', $event)">
               <StepIcon name="plus" class="size-4" />
@@ -312,15 +320,16 @@ async function loadLatest() {
     </section>
 
     <!-- The selected step: what it is, and what can be done with it today -->
-    <!-- Example data's information: a focused panel in the inspector's place -->
-    <ExamplePanel
-      v-if="exampleOpen && selectedExample && catalogue"
-      :key="`example-${selected}`"
-      :example="selectedExample"
+    <!-- The Input's sample: a focused panel in the inspector's place -->
+    <SamplePanel
+      v-if="sampleOpen && selectedInput?.definition && catalogue"
+      :key="`sample-${selected}`"
+      :definition="selectedInput.definition"
+      :sample="selectedInput.sample"
       :catalogue="catalogue"
       :editable="mayEdit"
-      @back="exampleOpen = false"
-      @change="configure"
+      @back="sampleOpen = false"
+      @change="setSample"
     />
     <StepInspector
       v-else-if="selected && graph.steps.some((s) => s.id === selected)"
@@ -337,7 +346,7 @@ async function loadLatest() {
       :applied="appliedOutput"
       @close="selected = null"
       @choose="chooseDefinition"
-      @edit-example="exampleOpen = true"
+      @edit-sample="sampleOpen = true"
       @connect="onConnect({ source: selected!, target: $event })"
       @disconnect="onDisconnect([$event])"
       @remove="askRemove(selected!)"
@@ -448,7 +457,7 @@ async function loadLatest() {
     <!-- Why a save didn't happen: what was refused, and, if someone else saved meanwhile, the way on. -->
     <!-- The bottom of the screen: why something couldn't be done, then the canvas tools. Phones: out of the
          way while a sheet (the inspector, or Details) is open. -->
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4" :class="{ 'lg:pr-[34rem]': exampleOpen }">
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4" :class="{ 'lg:pr-[34rem]': sampleOpen }">
       <!-- Why something couldn't be done on the canvas, briefly -->
       <p v-if="refusal" class="pointer-events-auto flex w-[min(34rem,100%)] items-center gap-2 rounded-full border border-red-200 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-red-700 shadow-lg shadow-slate-900/[0.06] backdrop-blur-md" role="status" aria-live="polite" data-canvas-refusal>
         <span class="min-w-0 flex-1">{{ refusal }}</span>
@@ -503,8 +512,8 @@ async function loadLatest() {
     <DiscardDialog
       :open="!!replacing"
       :title="replacing ? `Use ${label(replacing)}?` : ''"
-      :text="selectedExample ? `The example information entered for ${label(selectedExample.definition)} is cleared: it isn’t reinterpreted for another Definition or version. Revert brings it back until you save.` : ''"
-      confirm="Use it and clear"
+      :text="selectedInput?.definition ? `Its sample for ${label(selectedInput.definition)} is cleared: it isn’t reinterpreted for another Definition or version. Revert brings it back until you save.` : ''"
+      confirm="Use it and clear the sample"
       @stay="replacing = null"
       @discard="replacing && useDefinition(replacing)"
     />

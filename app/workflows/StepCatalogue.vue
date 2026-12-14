@@ -1,7 +1,7 @@
 <!--
   Add step: a small menu of what a step can be (steps.ts STEP_CHOICES). A capability selector, not a
   Feature Library. Each choice says what it is in a few words; one that can't be added now says why
-  instead (a second Example data step). Opens from the toolbar or the empty canvas; Escape closes it
+  instead (a second Input). Opens from the toolbar or the empty canvas; Escape closes it
   and returns focus to where it was opened from.
 -->
 <script setup lang="ts">

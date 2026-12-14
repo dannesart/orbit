@@ -1,5 +1,5 @@
 <!--
-  One level of an Example data step's information, laid out by its exact Definition version: a card
+  One level of information (an Input's sample, or what a run is given), laid out by its exact Definition version: a card
   per property (the Definition Preview's ExampleInputs, in the same visual language). Nothing is filled
   in for anyone, and showing a box puts nothing in the information.
   - Required properties are there to fill in: text and number boxes at once (empty is not given; empty

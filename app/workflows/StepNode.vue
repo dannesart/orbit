@@ -1,6 +1,6 @@
 <!--
   One step on the canvas, compact (the approved experiment's StepNode, #54): its place on the path,
-  what it is and its title, and quietly its exact identity. Example data also shows the Definition
+  what it is and its title, and quietly its exact identity. The Input also shows the Definition
   version it's pinned to (its tile and name, as the Library shows it) and how it stands: quiet when
   unconfigured, noticeable when something needs fixing, reassuring when ready. Never a form, never a
   run, and nothing invented: a Feature step says it isn't set up yet.

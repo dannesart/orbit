@@ -14,7 +14,7 @@
 //   - Once saved, what the server answered is what's saved.
 import { computed, ref } from 'vue'
 import { type WorkflowDraftContent, sameDraft, workflowDescriptionProblem, workflowNameProblem } from '#shared/features/workflows'
-import { type WorkflowGraph, parseGraph } from '#shared/features/workflowGraph'
+import { type WorkflowGraph, parseGraph, withInput } from '#shared/features/workflowGraph'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { statusOf } from '../definitions/library'
 import { failureWords } from './failure'
@@ -26,11 +26,18 @@ export interface DraftSaved { changed: boolean; workflow: WorkflowDetail }
 /** A plain copy (never a reactive proxy, which structuredClone can't take). */
 const copy = (graph: WorkflowGraph): WorkflowGraph => JSON.parse(JSON.stringify(graph))
 
+/**
+ * A Workflow as the Designer works with it: a draft saved before the Input (with Example data) is read
+ * as the Input it has become, exactly as migration 022 turns it (withInput), both as saved and as
+ * edited, so opening one isn't an unsaved change. The next save keeps it as an Input.
+ */
+const asInput = (workflow: WorkflowDetail): WorkflowDetail => ({ ...workflow, draft: { ...workflow.draft, graph: withInput(workflow.draft.graph) } })
+
 /** How the draft stands, for the Designer to say. */
 export type DraftStatus = 'saved' | 'unsaved' | 'saving'
 
 export function createDraftEditor(options: { saved: WorkflowDetail; save: (request: DraftRequest) => Promise<DraftSaved> }) {
-  const saved = ref<WorkflowDetail>(options.saved)
+  const saved = ref<WorkflowDetail>(asInput(options.saved))
   const name = ref(saved.value.draft.name)
   const description = ref(saved.value.draft.description)
   const graph = ref<WorkflowGraph>(copy(saved.value.draft.graph))
@@ -63,7 +70,8 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     edit({ name: saved.value.draft.name, description: saved.value.draft.description, graph: copy(saved.value.draft.graph) })
   }
   /** The Workflow as the server has it now, replacing what's here (after a save, or to load the latest). */
-  function reset(workflow: WorkflowDetail) {
+  function reset(answer: WorkflowDetail) {
+    const workflow = asInput(answer)
     saved.value = workflow
     name.value = workflow.draft.name
     description.value = workflow.draft.description

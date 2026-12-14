@@ -2,9 +2,10 @@
   The selected step, minimally: what it is (its exact identity), how it's set up, and its
   connections, with only what can be done today.
 
-  Example data: the Definition version it's pinned to (as the Library shows it) and how its example
-  stands, with the way to its information (ExamplePanel) and, for those who may edit, to choose or
-  change its Definition (DefinitionPicker). A Feature step: what its exact version needs set up, as
+  The Input: what the Workflow starts with, an exact Definition version (as the Library shows it),
+  chosen or changed by those who may edit (DefinitionPicker), asked as a question until it's chosen.
+  It says plainly that the information itself is given each time it runs, and offers its sample
+  (SamplePanel): illustrative, visible to everyone here, never run by itself. A Feature step: what its exact version needs set up, as
   Orbit's Feature catalogue specifies it, and a link to that version's specification in the Feature
   Library (in a new tab, so nothing here, unsaved work included, is left); and what it would receive,
   by intention, from what connects to it (never that anything has run or arrived).
@@ -20,7 +21,7 @@ import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DefinitionPicker from './DefinitionPicker.vue'
 import { incomingContract } from './exampleEditor'
 import StepIcon from './StepIcon.vue'
-import { type StepLook, configuredByMapping, featureSpecPath, iconOf, specOf, stepCard, stepLinks } from './steps'
+import { INPUT_QUESTION, type StepLook, configuredByMapping, featureSpecPath, iconOf, specOf, stepCard, stepLinks } from './steps'
 import type { MappingStanding } from '~/mappings/standing'
 
 const props = defineProps<{
@@ -39,11 +40,13 @@ const props = defineProps<{
   /** What a Transform step applied builds, by step: what it hands on. */
   applied?: (stepId: string) => DefinitionRef | null
 }>()
-const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: []; choose: [ref: DefinitionRef]; editExample: []; openMapping: [] }>()
+const emit = defineEmits<{ close: []; connect: [target: string]; disconnect: [key: string]; remove: []; choose: [ref: DefinitionRef]; editSample: []; openMapping: [] }>()
 
 const step = computed(() => props.graph.steps.find((s) => s.id === props.id)!)
 const card = computed(() => stepCard(props.graph, step.value, props.look))
-const example = computed(() => (step.value.kind === 'example' ? step.value.example : undefined))
+/** The Input's exact Definition version, and whether it has a sample. */
+const expects = computed(() => (step.value.kind === 'input' ? step.value.definition : undefined))
+const hasSample = computed(() => step.value.kind === 'input' && !!step.value.sample)
 const picking = ref(false)
 watch(() => props.id, () => { picking.value = false })
 const incoming = computed(() => (step.value.kind === 'feature' ? incomingContract(props.graph, props.id, props.applied) : null))
@@ -89,35 +92,41 @@ function connectChosen() {
     </div>
 
     <div class="px-5 pt-3 pb-5 text-sm">
-      <!-- Example data: its Definition, pinned, and how its example stands -->
-      <section v-if="step.kind === 'example'" aria-label="Its example" data-inspector-example>
+      <!-- The Input: what the Workflow starts with (an exact Definition version), and its sample -->
+      <section v-if="step.kind === 'input'" aria-label="What it starts with" data-inspector-input>
         <p v-if="catalogueFailed" class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">This workspace’s Definitions couldn’t be loaded. Nothing was changed.</p>
         <p v-else-if="!catalogue" class="text-xs text-slate-500">Loading this workspace’s Definitions…</p>
-        <template v-else-if="example && !picking">
+        <template v-else-if="expects && !picking">
+          <p class="mb-2 text-xs font-medium text-slate-500">It starts with</p>
           <div class="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200/70" data-inspector-contract>
-            <DefinitionTile :appearance="appearanceOf(example.definition)" size="sm" />
+            <DefinitionTile :appearance="appearanceOf(expects)" size="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium text-slate-900">{{ label(example.definition) }}</span>
+              <span class="block truncate font-medium text-slate-900">{{ label(expects) }}</span>
               <span class="block text-xs text-slate-500">This exact version, whatever is published later</span>
             </span>
           </div>
-          <p
-            class="mt-2.5 flex items-center gap-1.5 text-xs font-medium"
-            :class="card.tone === 'problem' ? 'text-amber-800' : card.tone === 'ready' ? 'text-emerald-700' : 'text-slate-500'"
-            :data-inspector-standing="card.tone"
-          >{{ card.note }}</p>
-          <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="button" class="btn-primary btn-compact" data-edit-example @click="emit('editExample')">
-              {{ editable ? 'Edit example information' : 'View example information' }}
+          <p v-if="card.tone === 'problem'" class="mt-2.5 text-xs font-medium text-amber-800" data-inspector-standing="problem">{{ card.note }}</p>
+          <p class="mt-2.5 text-xs text-slate-600" data-inspector-given>The information itself is given each time the Workflow runs.</p>
+          <div v-if="editable" class="mt-3">
+            <button type="button" class="link text-sm" data-change-definition @click="picking = true">Change what it starts with</button>
+          </div>
+          <!-- Its sample: illustrative, visible here, never run by itself -->
+          <div class="mt-4 border-t border-slate-100 pt-3" data-inspector-sample>
+            <p class="text-xs font-medium text-slate-500">Sample <span class="font-normal">· optional</span></p>
+            <p class="mt-1 text-xs text-pretty text-slate-600">
+              {{ hasSample ? 'Illustrative information, offered when someone runs it. It never runs by itself.' : 'Illustrative information someone can choose to start from when running it. It never runs by itself.' }}
+            </p>
+            <button v-if="hasSample || editable" type="button" class="btn-secondary btn-compact mt-2.5" data-edit-sample @click="emit('editSample')">
+              {{ hasSample ? (editable ? 'Edit sample' : 'View sample') : 'Add a sample' }}
             </button>
-            <button v-if="editable" type="button" class="link text-sm" data-change-definition @click="picking = true">Change Definition</button>
           </div>
         </template>
         <template v-else-if="editable">
-          <p v-if="!example" class="mb-3 text-slate-600">Choose the Definition its example information follows.</p>
-          <DefinitionPicker :catalogue="catalogue" :current="example?.definition ?? null" id-prefix="inspector" @choose="choose" @cancel="picking = false" />
+          <p v-if="!expects" class="mb-1 font-medium text-slate-900" data-input-question>{{ INPUT_QUESTION }}</p>
+          <p v-if="!expects" class="mb-3 text-xs text-pretty text-slate-600">Choose the Definition, and its exact version, that this Workflow expects. The information itself is given each time it runs.</p>
+          <DefinitionPicker :catalogue="catalogue" :current="expects ?? null" id-prefix="inspector" @choose="choose" @cancel="picking = false" />
         </template>
-        <p v-else class="text-slate-600">No Definition has been chosen yet.</p>
+        <p v-else class="text-slate-600">It doesn’t say what it starts with yet.</p>
       </section>
       <!-- A Transform step: its Mapping, applied and draft said apart, and the way into Mapping Studio -->
       <section v-else-if="mapped" aria-label="Its Mapping" data-inspector-mapping>
@@ -163,7 +172,7 @@ function connectChosen() {
           <span class="truncate">{{ label(incoming.definition) }}</span>
         </p>
         <p v-else class="mt-1 text-slate-600">
-          {{ incoming.reason === 'configured' ? `What ${stepLabel(graph, incoming.from)} makes isn’t known until it’s set up.` : incoming.reason === 'unconfigured_example' ? 'Its Example data has no Definition yet.' : 'Nothing reaches it yet.' }}
+          {{ incoming.reason === 'configured' ? `What ${stepLabel(graph, incoming.from)} makes isn’t known until it’s set up.` : incoming.reason === 'unconfigured_input' ? 'Its Input doesn’t say what it starts with yet.' : 'Nothing reaches it yet.' }}
         </p>
         <p class="mt-1 text-slate-500">What it’s meant to get, from how the steps are connected. Nothing has run.</p>
       </div>
@@ -172,7 +181,7 @@ function connectChosen() {
         <div class="flex items-center gap-2">
           <dt class="w-24 shrink-0 text-xs text-slate-500">Receives from</dt>
           <dd class="flex min-w-0 flex-1 items-center gap-2">
-            <span class="truncate text-slate-900">{{ step.kind === 'example' ? 'Nothing: it starts the flow' : links.from?.label ?? 'Nothing yet' }}</span>
+            <span class="truncate text-slate-900">{{ step.kind !== 'feature' ? 'Nothing: it begins here' : links.from?.label ?? 'Nothing yet' }}</span>
             <button v-if="editable && links.from" type="button" class="link ml-auto shrink-0 text-xs" data-disconnect="from" @click="emit('disconnect', links.from.key)">Disconnect</button>
           </dd>
         </div>

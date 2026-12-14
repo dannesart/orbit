@@ -56,7 +56,7 @@ describe('What a draft may hold', () => {
     for (const graph of [null, [], 'empty', {}, { steps: [] }, { steps: [], connections: [], layout: {} }, { steps: {}, connections: [] }]) {
       expect(parseWorkflowGraph(graph)).toEqual({ problems: ['Send its graph as its steps and connections.'] })
     }
-    expect(parseWorkflowGraph({ steps: [{ id: 'a' }], connections: [] })).toEqual({ problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
+    expect(parseWorkflowGraph({ steps: [{ id: 'a' }], connections: [] })).toEqual({ problems: ['Step 1 isn’t a kind of step Orbit has: an Input, or a Feature.'] })
     expect(parseWorkflowGraph({ steps: [], connections: [{ from: 'a', to: 'b' }] })).toEqual({ problems: ['Connection 1 must name the step it’s from and the step it’s to.'] })
   })
 
@@ -80,14 +80,14 @@ describe('What a draft may hold', () => {
 })
 
 describe('Making a Workflow', () => {
-  it('makes its identity and its draft together: revision 1, the name and description given, an empty graph', async () => {
+  it('makes its identity and its draft together: revision 1, the name and description given, and an Input that doesn’t say what it starts with yet', async () => {
     const w = await world()
     const made = await w.make(w.member, '  Welcome a new employee ', ' From offer to first day. ')
     expect(made).toEqual({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       createdAt: expect.any(String),
       createdBy: { you: true, name: 'Member' },
-      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [], connections: [] }, updatedAt: expect.any(String) },
+      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
       mayEdit: true,
     })
     expect(await count(w.ws)).toEqual({ workflows: 1, drafts: 1 })
@@ -96,10 +96,13 @@ describe('Making a Workflow', () => {
     expect(await draftRow(made.id)).toMatchObject({ revision: 1, updated_by: w.member.id })
   })
 
-  it('needs only a name: no description is none, and nothing else is chosen first', async () => {
+  it('needs only a name: no description is none, and nothing else is chosen first (its Input asks later)', async () => {
     const w = await world()
     const made = await w.make(w.owner, 'Empty')
-    expect(made.draft).toMatchObject({ name: 'Empty', description: '', graph: emptyGraph() })
+    expect(made.draft).toMatchObject({ name: 'Empty', description: '', graph: { steps: [{ kind: 'input' }], connections: [] } })
+    expect(made.draft.graph.steps[0]).not.toHaveProperty('definition')
+    const other = await w.make(w.owner, 'Other')
+    expect(other.draft.graph.steps[0]!.id).not.toBe(made.draft.graph.steps[0]!.id) // each its own identity
   })
 
   it('may share its name with another: names are never identity', async () => {
@@ -135,7 +138,7 @@ describe('Looking at Workflows', () => {
     for (const who of [w.owner, w.steward, w.member]) {
       const library = await listWorkflows(sql(), who.id, w.ws)
       expect(library!.mayCreate).toBe(true)
-      expect(library!.workflows.map((x) => [x.name, x.description, x.steps, x.revision])).toEqual([['Alpha', '', 0, 1], ['beta', 'Second.', 0, 1]])
+      expect(library!.workflows.map((x) => [x.name, x.description, x.steps, x.revision])).toEqual([['Alpha', '', 1, 1], ['beta', 'Second.', 1, 1]])
     }
   })
 
@@ -187,7 +190,7 @@ describe('Saving a draft', () => {
     const w = await world()
     const made = await w.make(w.owner, 'Same', 'As before.')
     const before = await draftRow(made.id)
-    const saved = await w.save(w.owner, made.id, { name: '  Same ', description: 'As before. ' })
+    const saved = await w.save(w.owner, made.id, { name: '  Same ', description: 'As before. ', graph: made.draft.graph })
     expect(saved).toMatchObject({ ok: true, changed: false, workflow: { draft: { revision: 1, name: 'Same' } } })
     expect(await draftRow(made.id)).toEqual(before)
   })
@@ -261,7 +264,7 @@ describe('Saving a draft', () => {
     const w = await world()
     const made = await w.make(w.owner)
     expect(await w.save(w.owner, made.id, { name: 'With a step', graph: { steps: [{ id: 's1', feature: 'console' }], connections: [] } }))
-      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
+      .toEqual({ ok: false, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: an Input, or a Feature.'] })
     expect(await w.save(w.owner, made.id, { name: '', description: undefined })).toMatchObject({ ok: false, reason: 'invalid_workflow' })
     expect((await draftRow(made.id))!.revision).toBe(1)
   })
@@ -542,7 +545,7 @@ describe('What the database holds, whatever code writes', () => {
         versions: await db`SELECT * FROM orbit.definition_versions ORDER BY definition_id, version`,
       })
       const before = await facts()
-      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql'])
+      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql', '022_workflow_input.sql'])
       expect(await facts()).toEqual(before)
       expect(await count(ws, db)).toEqual({ workflows: 0, drafts: 0 })
     } finally {

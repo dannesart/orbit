@@ -60,7 +60,7 @@ async function made(w: Awaited<ReturnType<typeof world>>, who: Person, value: un
 }
 
 describe('making a Workflow', () => {
-  it('answers 201 with its server-issued identity and its draft: revision 1, an empty graph', async () => {
+  it('answers 201 with its server-issued identity and its draft: revision 1, an Input that doesn’t say what it starts with yet', async () => {
     const w = await world()
     const res = await create(w.ws, w.member, { name: ' Welcome a new employee ', description: 'From offer to first day.' })
     expect(res.status).toBe(201)
@@ -69,7 +69,7 @@ describe('making a Workflow', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       createdAt: expect.any(String),
       createdBy: { you: true, name: 'Alex' },
-      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: EMPTY, updatedAt: expect.any(String) },
+      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
       mayEdit: true,
     })
   })
@@ -106,7 +106,7 @@ describe('the Library and a Workflow', () => {
       const answer = await res.json()
       expect(answer.mayCreate).toBe(true)
       expect(answer.workflows.map((x: { name: string; description: string; steps: number; revision: number }) => [x.name, x.description, x.steps, x.revision]))
-        .toEqual([['Alpha', '', 0, 1], ['beta', 'Second.', 0, 1]])
+        .toEqual([['Alpha', '', 1, 1], ['beta', 'Second.', 1, 1]])
     }
   })
 
@@ -142,7 +142,7 @@ describe('saving a draft', () => {
   it('answers a draft exactly as saved without a new revision', async () => {
     const w = await world()
     const workflow = await made(w, w.owner)
-    const res = await save(w.ws, workflow.id, w.owner, draft())
+    const res = await save(w.ws, workflow.id, w.owner, draft({ graph: workflow.draft.graph }))
     expect(await res.json()).toMatchObject({ changed: false, workflow: { draft: { revision: 1 } } })
   })
 
@@ -163,7 +163,7 @@ describe('saving a draft', () => {
     expect(await failure(await save(w.ws, workflow.id, w.owner, draft({ basedOn: 9 })))).toMatchObject({ http: 422, reason: 'invalid_base' })
     expect(await failure(await save(w.ws, workflow.id, w.owner, { basedOn: 1, name: 'No graph', description: '' }))).toMatchObject({ http: 422, reason: 'invalid_workflow' })
     expect(await failure(await save(w.ws, workflow.id, w.owner, draft({ graph: { steps: [{ id: 'a' }], connections: [] } }))))
-      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: Example data, or a Feature.'] })
+      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1 isn’t a kind of step Orbit has: an Input, or a Feature.'] })
     expect((await (await read(w.ws, workflow.id, w.owner)).json()).draft.revision).toBe(1)
   })
 
@@ -172,7 +172,7 @@ describe('saving a draft', () => {
     const workflow = await made(w, w.member)
     const graph = {
       steps: [
-        { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', kind: 'example', position: { x: 0, y: 0 } },
+        { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', kind: 'input', position: { x: 0, y: 0 } },
         { id: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a02', kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 288, y: 0 } },
       ],
       connections: [{ source: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01', target: '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a02' }],
@@ -185,7 +185,7 @@ describe('saving a draft', () => {
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.graph).toEqual(graph)
   })
 
-  it('keeps Example data for this workspace’s own Definition across sessions, and refuses another workspace’s (422)', async () => {
+  it('keeps an Input and its sample for this workspace’s own Definition across sessions, and refuses another workspace’s (422)', async () => {
     const w = await world()
     const elsewhere = await world()
     const ours = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'name', type: 'string' }, { name: 'age', type: 'number', optional: true }])
@@ -193,12 +193,14 @@ describe('saving a draft', () => {
     if (!ours.ok || !theirs.ok) throw new Error('not made')
     const workflow = await made(w, w.member)
     const step = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9c01'
-    const graph = (definition: unknown, values: unknown) => ({ steps: [{ id: step, kind: 'example', position: { x: 0, y: 0 }, example: { definition, values } }], connections: [] })
-    const example = graph({ id: ours.definition.id, version: 1 }, { age: '12a' }) // incomplete and not yet valid: kept as authored
-    expect((await save(w.ws, workflow.id, w.member, draft({ graph: example }))).status).toBe(200)
-    expect((await (await read(w.ws, workflow.id, w.other)).json()).draft.graph).toEqual(example)
-    expect(await failure(await save(w.ws, workflow.id, w.member, draft({ basedOn: 2, graph: graph({ id: theirs.definition.id, version: 1 }, {}) }))))
-      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1: its example’s Definition version isn’t one of this workspace’s.'] })
+    const graph = (definition: unknown, sample?: unknown) => ({ steps: [{ id: step, kind: 'input', position: { x: 0, y: 0 }, definition, ...(sample ? { sample } : {}) }], connections: [] })
+    const input = graph({ id: ours.definition.id, version: 1 }, { age: '12a' }) // a sample incomplete and not yet valid: kept as authored
+    expect((await save(w.ws, workflow.id, w.member, draft({ graph: input }))).status).toBe(200)
+    expect((await (await read(w.ws, workflow.id, w.other)).json()).draft.graph).toEqual(input)
+    expect(await failure(await save(w.ws, workflow.id, w.member, draft({ basedOn: 2, graph: graph({ id: theirs.definition.id, version: 1 }) }))))
+      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1: its Input’s Definition version isn’t one of this workspace’s.'] })
+    expect(await failure(await save(w.ws, workflow.id, w.member, draft({ basedOn: 2, graph: graph({ id: ours.definition.id, version: 1 }, { shoeSize: '9' }) }))))
+      .toEqual({ http: 422, reason: 'invalid_workflow', problems: ['Step 1: shoeSize isn’t one of its Definition’s properties.'] })
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.revision).toBe(2)
   })
 
@@ -411,28 +413,31 @@ describe('A Transform step’s Mapping over HTTP', () => {
 })
 
 describe('Running a Workflow over HTTP', () => {
-  it('answers a run with what the Console showed, never cached; reading the run later never has it', async () => {
+  it('runs with a Value given by hand, answers with what the Console showed, never cached; reading the run later never has it', async () => {
     const w = await world()
     const person = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'name', type: 'string' }])
     if (!person.ok) throw new Error('not made')
     const workflow = await made(w, w.member)
-    const [example, consoleStep] = [randomUUID(), randomUUID()]
+    const [start, consoleStep] = [randomUUID(), randomUUID()]
+    const v1 = { id: person.definition.id, version: 1 }
     const graph = {
       steps: [
-        { id: example, kind: 'example', position: { x: 0, y: 0 }, example: { definition: { id: person.definition.id, version: 1 }, values: { name: 'Zelda Quill 7719' } } },
+        { id: start, kind: 'input', position: { x: 0, y: 0 }, definition: v1, sample: { name: 'Sample Sam' } },
         { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 200, y: 0 } },
       ],
-      connections: [{ source: example, target: consoleStep }],
+      connections: [{ source: start, target: consoleStep }],
     }
     expect((await save(w.ws, workflow.id, w.member, draft({ graph }))).status).toBe(200)
+    const given = (value: unknown, definition: unknown = v1) => body({ workflowId: workflow.id, input: { definition, value } })
 
     const runs = `/api/workspaces/${w.ws}/executions`
-    const res = await api(runs, w.other, { method: 'POST', body: body({ workflowId: workflow.id }) })
+    const res = await api(runs, w.other, { method: 'POST', body: given({ name: 'Zelda Quill 7719' }) })
     expect(res.status).toBe(201)
     expect(res.headers.get('cache-control')).toBe('private, no-store')
     const answer = await res.json()
     expect(answer.execution.outcome).toBe('succeeded')
     expect(answer.shown).toEqual([{ stepId: consoleStep, data: { name: 'Zelda Quill 7719' } }])
+    expect(answer.execution.run[0]).toMatchObject({ kind: 'input', expects: v1, source: 'manual' })
 
     for (const path of [runs, `${runs}/${answer.execution.id}`]) {
       const later = await api(path, w.member)
@@ -440,10 +445,23 @@ describe('Running a Workflow over HTTP', () => {
       expect(later.headers.get('cache-control')).toBe('private, no-store')
       expect(await later.text()).not.toContain('Zelda')
     }
-    // Refusals are never cached either, and say nothing ran.
-    const refused = await api(runs, w.outsider, { method: 'POST', body: body({ workflowId: workflow.id }) })
+    // Refusals are never cached either, and say nothing ran: an outsider, no one signed in, no Value, a
+    // Value for another version (409, with what it expects), a Value that isn't what it expects (422, why).
+    const refused = await api(runs, w.outsider, { method: 'POST', body: given({ name: 'x' }) })
     expect(refused.status).toBe(404)
     expect(refused.headers.get('cache-control')).toBe('private, no-store')
-    expect((await api(runs, undefined, { method: 'POST', body: body({ workflowId: workflow.id }) })).status).toBe(401)
+    expect((await api(runs, undefined, { method: 'POST', body: given({ name: 'x' }) })).status).toBe(401)
+    expect((await api(runs, w.other, { method: 'POST', body: body({ workflowId: workflow.id }) })).status).toBe(400)
+    expect((await api(runs, w.other, { method: 'POST', body: body({ workflowId: workflow.id, input: { definition: 'v1', value: {} } }) })).status).toBe(400)
+    const stale = await api(runs, w.other, { method: 'POST', body: given({ name: 'x' }, { id: person.definition.id, version: 2 }) })
+    expect(stale.status).toBe(409)
+    expect((await stale.json()).data).toEqual({ reason: 'stale_contract', expected: v1 })
+    const wrong = await api(runs, w.other, { method: 'POST', body: given({ name: 'Zelda Quill 7719', age: 7 }) })
+    expect(wrong.status).toBe(422)
+    expect(wrong.headers.get('cache-control')).toBe('private, no-store')
+    const said = await wrong.json()
+    expect(said.data).toEqual({ reason: 'rejected', rejection: { reason: 'invalid_value', issues: [{ problem: 'unexpected', path: ['age'] }] } })
+    expect(JSON.stringify(said)).not.toContain('Zelda')
+    expect((await (await api(runs, w.member)).json()).executions).toHaveLength(1)
   })
 })

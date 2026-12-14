@@ -4,6 +4,7 @@
 // holds row locks to force each order, and pg_stat_activity proves who waits for whom.
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { createDefinition } from '../../server/utils/definitions'
 import { startExecution } from '../../server/utils/executions'
 import { createWorkflow, saveWorkflowDraft } from '../../server/utils/workflows'
 import { type Session, startPostgres } from './postgres'
@@ -36,21 +37,25 @@ async function world() {
   const made = await createWorkflow(db, M.id, ws, { name: 'Badges' })
   if (!made.ok) throw new Error('not made')
   const id = made.workflow.id
-  const [example, consoleStep] = [randomUUID(), randomUUID()]
+  const defined = await createDefinition(db, O.id, ws, 'Note', [{ name: 'text', type: 'string' }])
+  if (!defined.ok) throw new Error('not defined')
+  const note = { id: defined.definition.id, version: 1 }
+  const [start, consoleStep] = [randomUUID(), randomUUID()]
   const saved = await saveWorkflowDraft(db, M.id, ws, id, {
     basedOn: 1, name: 'Badges', description: '',
     graph: {
       steps: [
-        { id: example, kind: 'example', position: { x: 0, y: 0 } },
+        { id: start, kind: 'input', position: { x: 0, y: 0 }, definition: note },
         { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 200, y: 0 } },
       ],
-      connections: [{ source: example, target: consoleStep }],
+      connections: [{ source: start, target: consoleStep }],
     },
   })
   if (!saved.ok) throw new Error('not saved')
   const runs = async () => (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM orbit.executions WHERE workspace_id = ${ws}`)[0]!.n
   const remove = (s: Session) => s.sql`DELETE FROM orbit.memberships WHERE user_id = ${M.id} AND workspace_id = ${ws}`
-  return { O, M, ws, id, runs, remove }
+  const run = (s: Session) => startExecution(s.sql, M.id, ws, id, { definition: note, value: { text: 'hello' }, source: 'manual' })
+  return { O, M, ws, id, runs, remove, run }
 }
 
 afterEach(async () => expect(await pg.waiting()).toBe(0)) // nothing left waiting
@@ -62,14 +67,14 @@ describe('a member removed while they run a Workflow', () => {
     await X.sql`BEGIN`
     await X.sql`SELECT 1 FROM orbit.workflows WHERE id = ${w.id} FOR UPDATE`
 
-    const running = startExecution(A.sql, w.M.id, w.ws, w.id)
+    const running = w.run(A)
     await pg.waitsFor(A, X)
     const removing = w.remove(R).execute()
     await pg.waitsFor(R, A) // the standing is held by the run
     await X.sql`ROLLBACK`
 
     const result = await running
-    expect(result).toMatchObject({ ok: true, execution: { outcome: 'failed', startedBy: { you: true } } })
+    expect(result).toMatchObject({ ok: true, execution: { outcome: 'succeeded', startedBy: { you: true } } })
     await removing
     expect(await w.runs()).toBe(1)
   })
@@ -79,7 +84,7 @@ describe('a member removed while they run a Workflow', () => {
     await R.sql`BEGIN`
     await w.remove(R)
 
-    const running = startExecution(A.sql, w.M.id, w.ws, w.id)
+    const running = w.run(A)
     await pg.waitsFor(A, R)
     await R.sql`COMMIT`
 

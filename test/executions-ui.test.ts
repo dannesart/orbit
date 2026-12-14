@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ExecutionStep } from '../server/utils/executions'
 import { isShownKey, shownFor, shownKey } from '../app/executions/shown'
-import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, stepState, stepStory } from '../app/executions/words'
+import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, stepState, stepStory } from '../app/executions/words'
 
 const PERSON = { id: 'p', version: 1 }
 const BADGE = { id: 'b', version: 1 }
@@ -21,7 +21,10 @@ describe('What happened at a step, in words', () => {
   })
 
   it('says what each step did, and why one didn’t, with the exact versions', () => {
-    expect(stepStory(step({ kind: 'example', title: 'Example data', feature: undefined, output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1.')
+    expect(stepStory(step({ kind: 'input', title: 'Input', feature: undefined, expects: PERSON, source: 'manual', output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1, given by hand.')
+    // Runs recorded before the Input, as they were recorded.
+    expect(stepStory(step({ kind: 'example', title: 'Example data', feature: undefined, output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1, from its Example data.')
+    expect(stepStory(step({ kind: 'input', feature: undefined, outcome: { kind: 'not_attempted', reason: 'contract_mismatch', expected: PERSON, actual: { id: 'p', version: 2 } } }), labels).says).toMatch(/given v2, and it expects Person · v1/)
     expect(stepStory(step({ output: BADGE, mapping: { mappingId: 'm', version: 2, input: PERSON, output: BADGE }, outcome: { kind: 'succeeded' } }), labels).says).toBe('Made Badge · v1, with Mapping v2.')
     expect(stepStory(step({ feature: { id: 'orbit.console', version: 1 }, outcome: { kind: 'succeeded' } }), labels).says).toMatch(/Showed what reached it/)
     expect(stepStory(step({ outcome: { kind: 'not_attempted', reason: 'not_configured' } }), labels).says).toMatch(/no Mapping applied.*A draft never runs/)
@@ -38,12 +41,24 @@ describe('What happened at a step, in words', () => {
       .toEqual({ received: null, handedOn: null, meant: PERSON })
     expect(handoff(step({ kind: 'example', feature: undefined, example: PERSON, output: PERSON, outcome: { kind: 'succeeded' } })))
       .toEqual({ received: null, handedOn: PERSON, meant: null })
+    // The Input: what it was given and handed on; what it expected, only when nothing was.
+    expect(handoff(step({ kind: 'input', feature: undefined, expects: PERSON, output: PERSON, outcome: { kind: 'succeeded' } }))).toEqual({ received: null, handedOn: PERSON, meant: null })
+    expect(handoff(step({ kind: 'input', feature: undefined, expects: PERSON, outcome: { kind: 'not_attempted', reason: 'contract_mismatch', expected: PERSON, actual: BADGE } }))).toEqual({ received: null, handedOn: null, meant: PERSON })
     // A Transform that received Person v1 and failed: its Mapping builds Badge v1, and nothing was handed on.
     expect(handoff(step({ input: PERSON, mapping, outcome: { kind: 'failed', reason: 'invalid_output', issues: [] } })))
       .toEqual({ received: PERSON, handedOn: null, meant: BADGE })
     // Even an output on a step that didn't succeed is never said as handed on.
     expect(handoff(step({ input: PERSON, output: BADGE, mapping, outcome: { kind: 'failed', reason: 'threw', error: 'TypeError' } })).handedOn).toBeNull()
     expect(handoff(step({ input: PERSON, output: BADGE, mapping, outcome: { kind: 'succeeded' } }))).toEqual({ received: PERSON, handedOn: BADGE, meant: null })
+  })
+
+  it('says why a Value was refused plainly, by place and kind, never the Value; and that nothing ran', () => {
+    const label = (r: { id: string; version: number }) => labels[`${r.id}@${r.version}` as keyof typeof labels] ?? `v${r.version}`
+    expect(rejectionWords({ reason: 'invalid_value', issues: [{ problem: 'missing', path: ['lastName'], expected: 'string' }] }, label))
+      .toEqual({ says: 'It isn’t quite what its Input expects, so nothing ran.', details: ['lastName is missing, and it’s required.'] })
+    expect(rejectionWords({ reason: 'too_large', limit: 'text' }, label).says).toMatch(/longer than Orbit takes.*nothing ran/)
+    expect(rejectionWords({ reason: 'not_found' }, label).says).toMatch(/can’t be found.*nothing ran/)
+    expect(rejectionWords({ reason: 'invalid_contract', definition: PERSON, issues: [] }, label).says).toBe('Person · v1 can’t be used as a whole here, so nothing ran.')
   })
 
   it('never says nothing ran when running couldn’t be confirmed', () => {
@@ -86,12 +101,25 @@ describe('The Executions pages', () => {
     expect(page).not.toMatch(/localStorage|sessionStorage/)
     expect(source('app/pages/w/[id]/executions/new.vue')).not.toMatch(/localStorage|sessionStorage/)
   })
-  it('never claim nothing ran unless the server said so; Run again says it starts a new run', () => {
-    for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/pages/w/[id]/executions/new.vue']) {
-      expect(source(f)).not.toContain('That didn’t work, and nothing ran')
-      expect(source(f)).toContain('UNCONFIRMED_RUN')
-    }
-    expect(source('app/pages/w/[id]/executions/[executionId].vue')).toContain('Run again starts a new execution of the Workflow as it’s saved now. This one stays as it ran.')
+  it('never claim nothing ran unless the server said so; Run again opens a new run, with nothing given yet', () => {
+    const run = source('app/pages/w/[id]/executions/new.vue')
+    expect(run).not.toContain('That didn’t work, and nothing ran')
+    expect(run).toContain('UNCONFIRMED_RUN')
+    const page = source('app/pages/w/[id]/executions/[executionId].vue')
+    expect(page).toContain('Run again starts a new execution of the Workflow as it’s saved now, with what you give it then. This one stays as it ran.')
+    expect(page).toContain(':to="newExecutionPath(ws.id, e.workflow.id)"')
+    expect(page).not.toContain('method: \'POST\'') // it runs nothing itself
+  })
+
+  it('starts every run empty, uses the sample only when chosen, keeps nothing given, and sends the Value itself', () => {
+    const run = source('app/pages/w/[id]/executions/new.vue')
+    expect(run).toContain('const values = ref<AuthoredObject>({})')
+    expect(run).toMatch(/watch\(\(\) => `\$\{chosen\.value\}\|\$\{expects\.value\?\.id\}@\$\{expects\.value\?\.version\}`, \(\) => \{ values\.value = \{\} \}\)/)
+    // The sample is copied in by one deliberate action, and nowhere else.
+    expect(run.match(/entry\.value\.sample/g)).toHaveLength(1)
+    expect(run).toContain('data-use-sample')
+    expect(run).toContain('body: { workflowId, input: { definition: { id: expects.value!.id, version: expects.value!.version }, value: readiness.value.data } }')
+    expect(run).not.toMatch(/useState<[^>]*Authored|localStorage|sessionStorage|useCookie/)
   })
   it('tell a pass-through step by its contract kind, never by which Feature it is', () => {
     for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/executions/words.ts']) expect(source(f)).not.toContain('\'orbit.console\'')

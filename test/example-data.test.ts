@@ -9,7 +9,7 @@ import type { DefinitionVersion, Field, Resolve } from '../shared/features/defin
 import {
   type AuthoredObject, type ExampleConfig, authoredProblems, exampleReadiness, hasAuthored, parseExampleConfig, valueOf,
 } from '../shared/features/exampleData'
-import { type WorkflowGraph, addStep, canonicalGraph, configureExample, connect, emptyGraph, exampleDefinitions, moveSteps, parseGraph } from '../shared/features/workflowGraph'
+import { type WorkflowGraph, addStep, canonicalGraph, configureInput, connect, emptyGraph, moveSteps, parseGraph, startDefinitions } from '../shared/features/workflowGraph'
 import { sameDraft } from '../shared/features/workflows'
 import {
   authoredAt, clearPlace, completeWhenEmpty, exampleFields, fieldAt, givenValue, incomingContract, leaveOut, presenceAt, problemsOf, setAuthored, standingWords, typedValue,
@@ -88,7 +88,7 @@ describe('What the information is, and how it stands', () => {
     expect(standingWords(empty)).toEqual({ label: '2 still needed', tone: 'quiet' })
     const ready = exampleReadiness(config(COMPLETE), resolve)
     expect(ready).toMatchObject({ state: 'ready', data: { name: 'Ada', address: { street: 'Main street 1' } } })
-    expect(standingWords(ready)).toEqual({ label: 'Example ready', tone: 'ready' })
+    expect(standingWords(ready)).toEqual({ label: 'Complete', tone: 'ready' })
     expect(standingWords({ state: 'unconfigured' })).toEqual({ label: 'Choose a Definition', tone: 'quiet' })
   })
 
@@ -129,9 +129,9 @@ describe('What the information is, and how it stands', () => {
   })
 })
 
-describe('Example data in the graph', () => {
+describe('The Input in the graph: what it expects, and its sample (authored as Example data was)', () => {
   function graph(example?: ExampleConfig): WorkflowGraph {
-    let g = addStep(emptyGraph(), { kind: 'example' }, ID(1), { x: 0, y: 0 })
+    let g = addStep(emptyGraph(), { kind: 'input' }, ID(1), { x: 0, y: 0 })
     g = addStep(g, { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(2), { x: 300, y: 0 })
     g = addStep(g, { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }, ID(3), { x: 600, y: 0 })
     g = addStep(g, { kind: 'feature', feature: { id: 'orbit.transform', version: 1 } }, ID(4), { x: 900, y: 0 })
@@ -141,22 +141,24 @@ describe('Example data in the graph', () => {
       if (!r.ok) throw new Error(r.reason)
       g = r.graph
     }
-    return example ? configureExample(g, ID(1), example) : g
+    return example ? configureInput(g, ID(1), { definition: example.definition, sample: example.values }) : g
   }
 
-  it('reads every earlier draft (unconfigured Example data included) exactly as before', () => {
+  it('reads an unconfigured Input, and every earlier draft (Example data included), exactly as they are', () => {
     const g = graph()
     expect(parseGraph(JSON.parse(JSON.stringify(g)))).toEqual({ graph: g })
-    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 } })
+    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'input', position: { x: 0, y: 0 } })
+    const earlier = { steps: [{ id: ID(1), kind: 'example', position: { x: 0, y: 0 }, example: config({ name: 'Ada' }) }], connections: [] }
+    expect(parseGraph(JSON.parse(JSON.stringify(earlier)))).toEqual({ graph: earlier })
   })
 
   it('keeps a configuration exactly, and configuring keeps identity, place and connections', () => {
     const g = graph(config({ name: 'Ada', age: '12a', address: {} }))
     expect(parseGraph(JSON.parse(JSON.stringify(g)))).toEqual({ graph: g })
-    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 }, example: config({ name: 'Ada', age: '12a', address: {} }) })
+    expect(g.steps[0]).toEqual({ id: ID(1), kind: 'input', position: { x: 0, y: 0 }, definition: { id: PERSON, version: 1 }, sample: { name: 'Ada', age: '12a', address: {} } })
     expect(g.connections).toEqual(graph().connections)
-    expect(configureExample(g, ID(1), undefined).steps[0]).toEqual({ id: ID(1), kind: 'example', position: { x: 0, y: 0 } })
-    expect(exampleDefinitions(g)).toEqual([{ id: PERSON, version: 1 }])
+    expect(configureInput(g, ID(1), {}).steps[0]).toEqual({ id: ID(1), kind: 'input', position: { x: 0, y: 0 } })
+    expect(startDefinitions(g)).toEqual([{ id: PERSON, version: 1 }])
     expect(parseGraph({ steps: [{ id: ID(1), kind: 'example', position: { x: 0, y: 0 }, example: { definition: { id: PERSON, version: 1 }, values: { age: 12 } } }], connections: [] }))
       .toEqual({ problems: ['Step 1: its example values are kept as authored: text, yes or no, or properties.'] })
     expect(parseGraph({ steps: [{ id: ID(2), kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 0, y: 0 }, example: {} }], connections: [] }))
@@ -175,7 +177,7 @@ describe('Example data in the graph', () => {
   })
 
   it('tells downstream steps what they would receive, by intention, never as evidence', () => {
-    expect(incomingContract(graph(), ID(2))).toEqual({ kind: 'unknown', reason: 'unconfigured_example' })
+    expect(incomingContract(graph(), ID(2))).toEqual({ kind: 'unknown', reason: 'unconfigured_input' })
     const g = graph(config({}))
     expect(incomingContract(g, ID(1))).toEqual({ kind: 'none' })
     expect(incomingContract(g, ID(2))).toEqual({ kind: 'known', definition: { id: PERSON, version: 1 }, from: ID(1) }) // even with nothing authored yet
@@ -191,12 +193,14 @@ describe('Example data in the graph', () => {
     expect(incomingContract(linked.graph, ID(8))).toEqual({ kind: 'unknown', reason: 'nothing_before' })
   })
 
-  it('shows its pinned contract and standing on the card, quietly, noticeably or reassuringly', () => {
-    const look = { resolve, label: (r: { id: string; version: number }) => `${resolve(r)!.name} · v${r.version}`, appearance: () => null }
-    expect(stepCard(graph(), graph().steps[0]!, look)).toMatchObject({ note: 'Choose a Definition', tone: 'quiet', contract: null })
-    expect(stepCard(graph(config({})), graph(config({})).steps[0]!, look)).toMatchObject({ note: '2 still needed', tone: 'quiet', contract: { label: 'Person · v1' } })
-    expect(stepCard(graph(config({ age: '1e3' })), graph(config({ age: '1e3' })).steps[0]!, look)).toMatchObject({ note: '1 thing to fix', tone: 'problem' })
-    expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[0]!, look)).toMatchObject({ note: 'Example ready', tone: 'ready' })
+  it('shows what it expects on the card, asks until it knows, and says its sample apart, quietly', () => {
+    const look = { resolve, label: (r: { id: string; version: number }) => `${resolve(r)?.name ?? 'Unknown'} · v${r.version}`, appearance: () => null }
+    expect(stepCard(graph(), graph().steps[0]!, look)).toMatchObject({ note: 'What are we starting with?', tone: 'quiet', contract: null })
+    expect(stepCard(graph(config({})), graph(config({})).steps[0]!, look)).toMatchObject({ note: 'Given each time it runs', tone: 'ready', contract: { label: 'Person · v1' }, detail: null })
+    // A sample, complete or not, never changes how the Input stands: it's illustrative.
+    expect(stepCard(graph(config({ age: '1e3' })), graph(config({ age: '1e3' })).steps[0]!, look)).toMatchObject({ note: 'Given each time it runs', tone: 'ready', detail: 'With a sample' })
+    const gone = configureInput(graph(), ID(1), { definition: { id: ID(77), version: 1 } })
+    expect(stepCard(gone, gone.steps[0]!, look)).toMatchObject({ note: 'Its Definition can’t be found here', tone: 'problem' })
     expect(stepCard(graph(config(COMPLETE)), graph(config(COMPLETE)).steps[1]!, look)).toMatchObject({ note: 'Nothing to set up', tone: 'quiet', contract: null }) // a Console: pass-through, nothing to configure
   })
 })
@@ -250,7 +254,7 @@ describe('Authoring a number', () => {
     expect(exampleReadiness(config({ ...COMPLETE, age: ' ' }), resolve)).toMatchObject({ state: 'incomplete', invalid: [], pending: [{ path: ['age'] }] })
     expect(exampleReadiness(config({ ...COMPLETE, age: '-0.5' }), resolve)).toMatchObject({ state: 'ready', data: { age: -0.5 } })
     // The parsed graph keeps what was typed; nothing is coerced on the way in or out.
-    const g = configureExample(addStep(emptyGraph(), { kind: 'example' }, ID(1), { x: 0, y: 0 }), ID(1), config({ age: '0x10' }))
+    const g = configureInput(addStep(emptyGraph(), { kind: 'input' }, ID(1), { x: 0, y: 0 }), ID(1), { definition: { id: PERSON, version: 1 }, sample: { age: '0x10' } })
     expect(parseGraph(JSON.parse(JSON.stringify(g)))).toEqual({ graph: g })
   })
 })
@@ -279,9 +283,9 @@ describe('Authoring required and optional properties', () => {
     expect(untouched).toMatchObject({ state: 'incomplete', invalid: [] }) // untouched is incomplete, never a mistake
     expect(problemsOf(untouched).needed).toEqual(['title', 'count', 'active', 'prefs', 'home'])
     expect(standingWords(untouched)).toEqual({ label: '5 still needed', tone: 'quiet' })
-    // Opening the panel emits nothing: the configuration changes only from set(), which only an action calls.
-    const panel = readFileSync(join(__dirname, '..', 'app/workflows/ExamplePanel.vue'), 'utf8')
-    expect(panel.match(/emit\('change'/g)).toHaveLength(1)
+    // Opening the panel emits nothing: the sample changes only from set() and Remove the sample, which only an action calls.
+    const panel = readFileSync(join(__dirname, '..', 'app/workflows/SamplePanel.vue'), 'utf8')
+    expect(panel.match(/emit\('change'/g)).toHaveLength(2)
     expect(panel).not.toMatch(/watch\(|onMounted\([^)]*set\(/)
   })
 

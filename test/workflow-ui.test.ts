@@ -14,7 +14,7 @@ import { createDraftEditor } from '../app/workflows/draftEditor'
 import { newWorkflowPath, searchWorkflows, workflowPath, workflowsPath, workflowsState, workflowsViewOf } from '../app/workflows/library'
 import { createNewWorkflowForm } from '../app/workflows/newWorkflow'
 import { CARD, STEP_CHOICES, committedMoves, placeNewStep, stepCard, stepLinks, unavailable } from '../app/workflows/steps'
-import { type WorkflowGraph, WORKFLOW_STEPS_MAX, addStep, configureExample, connect, isStepId, moveSteps, removeStep } from '../shared/features/workflowGraph'
+import { type WorkflowGraph, WORKFLOW_STEPS_MAX, addStep, configureInput, connect, isStepId, moveSteps, removeStep } from '../shared/features/workflowGraph'
 
 const at = '2026-12-06T10:00:00.000Z'
 const DETAIL: WorkflowDetail = {
@@ -244,7 +244,7 @@ describe('Editing the graph in the Designer', () => {
   const CONSOLE = STEP_CHOICES[1]!.step
   const TRANSFORM = STEP_CHOICES[2]!.step
   function built(): WorkflowGraph {
-    let g = addStep(emptyGraph(), { kind: 'example' }, ID(1), { x: 0, y: 0 })
+    let g = addStep(emptyGraph(), { kind: 'input' }, ID(1), { x: 0, y: 0 })
     g = addStep(g, CONSOLE, ID(2), { x: 300, y: 0 })
     g = addStep(g, TRANSFORM, ID(3), { x: 600, y: 0 })
     const r = connect(g, { source: ID(1), target: ID(2) })
@@ -254,14 +254,14 @@ describe('Editing the graph in the Designer', () => {
   const editorWith = (save: (r: { graph: WorkflowGraph }) => Promise<{ changed: boolean; workflow: WorkflowDetail }>, saved = DETAIL) =>
     createDraftEditor({ saved, save: save as never })
 
-  it('offers three kinds of step, by exact identity, and only one Example data', () => {
+  it('offers three kinds of step, by exact identity, and only one Input', () => {
     expect(STEP_CHOICES.map((c) => [c.title, c.step])).toEqual([
-      ['Example data', { kind: 'example' }],
+      ['Input', { kind: 'input' }],
       ['Console', { kind: 'feature', feature: { id: 'orbit.console', version: 1 } }],
       ['Transform', { kind: 'feature', feature: { id: 'orbit.transform', version: 1 } }],
     ])
     const g = built()
-    expect(unavailable(g, STEP_CHOICES[0]!)).toBe('This Workflow already starts with one.')
+    expect(unavailable(g, STEP_CHOICES[0]!)).toBe('This Workflow already has its Input.')
     expect(unavailable(g, STEP_CHOICES[1]!)).toBeNull()
     const full = { steps: Array.from({ length: WORKFLOW_STEPS_MAX }, (_, i) => ({ id: ID(i + 1), kind: 'feature' as const, feature: { id: 'orbit.console' as const, version: 1 as const }, position: { x: i * 300, y: 0 } })), connections: [] }
     expect(unavailable(full, STEP_CHOICES[1]!)).toContain('at most')
@@ -281,11 +281,11 @@ describe('Editing the graph in the Designer', () => {
   it('shows a card for what a step is, its place on the path, and nothing invented', () => {
     const g = built()
     expect(g.steps.map((s) => stepCard(g, s))).toEqual([
-      { badge: 'Start', icon: 'example', title: 'Example data', kind: 'Start step', identity: null, note: 'Choose a Definition', tone: 'quiet', contract: null },
+      { badge: 'Start', icon: 'input', title: 'Input', kind: 'Where it begins', identity: null, note: 'What are we starting with?', tone: 'quiet', contract: null },
       { badge: '1', icon: 'console', title: 'Console', kind: 'Feature v1', identity: 'orbit.console@1', note: 'Nothing to set up', tone: 'quiet', contract: null },
       { badge: '–', icon: 'transform', title: 'Transform', kind: 'Feature v1', identity: 'orbit.transform@1', note: 'Not set up yet', tone: 'quiet', contract: null },
     ])
-    expect(stepLinks(g, ID(2))).toEqual({ from: { key: `${ID(1)}->${ID(2)}`, label: 'Example data' }, to: null, count: 1 })
+    expect(stepLinks(g, ID(2))).toEqual({ from: { key: `${ID(1)}->${ID(2)}`, label: 'Input' }, to: null, count: 1 })
   })
 
   it('keeps a move only once it ends, in whole units, and only when it’s really somewhere else', () => {
@@ -340,7 +340,7 @@ describe('Editing the graph in the Designer', () => {
     const g = built()
     editor.edit({ graph: { steps: g.steps, connections: [...g.connections, { source: ID(2), target: ID(1) }] } })
     expect(editor.ready.value).toBe(false)
-    expect(editor.shown.value).toEqual(['Connection 2: Example data is where the flow starts. Nothing hands on to it.'])
+    expect(editor.shown.value).toEqual(['Connection 2: Input is where the flow starts. Nothing hands on to it.'])
   })
 
   it('protects unsaved graph edits when leaving and signing out', async () => {
@@ -385,13 +385,23 @@ describe('Editing the graph in the Designer', () => {
   })
 })
 
-describe('Example data in the Designer', () => {
+describe('The Input in the Designer', () => {
   const STEP = '00000000-0000-4000-8000-000000000001'
   const PERSON = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a10'
   const configured = (values: Record<string, unknown>) =>
-    configureExample(addStep(emptyGraph(), { kind: 'example' }, STEP, { x: 0, y: 0 }), STEP, { definition: { id: PERSON, version: 1 }, values: values as never })
+    configureInput(addStep(emptyGraph(), { kind: 'input' }, STEP, { x: 0, y: 0 }), STEP, { definition: { id: PERSON, version: 1 }, sample: values as never })
   const root = join(__dirname, '..')
   const source = (file: string) => readFileSync(join(root, file), 'utf8')
+
+  it('opens a Workflow saved with Example data as the Input it has become, without calling that an unsaved change', () => {
+    const example = { steps: [{ id: STEP, kind: 'example' as const, position: { x: 0, y: 0 }, example: { definition: { id: PERSON, version: 1 }, values: { name: 'Ada' } } }], connections: [] }
+    const editor = createDraftEditor({ saved: { ...DETAIL, draft: { ...DETAIL.draft, graph: example } }, save: async () => { throw new Error('never') } })
+    expect(editor.graph.value).toEqual(configured({ name: 'Ada' }))
+    expect(editor.status.value).toBe('saved')
+    // The next save sends it as the Input it is.
+    editor.edit({ name: 'Renamed' })
+    expect(editor.request().graph).toEqual(configured({ name: 'Ada' }))
+  })
 
   it('keeps every authored value when someone else saved meanwhile, and Revert brings back what was saved', async () => {
     const saved = { ...DETAIL, draft: { ...DETAIL.draft, graph: configured({ name: 'Ada' }) } }
@@ -404,7 +414,7 @@ describe('Example data in the Designer', () => {
     expect([editor.status.value, editor.graph.value]).toEqual(['saved', saved.draft.graph])
   })
 
-  it('makes the draft unsaved with any example change, and saved again once it’s back as it was', () => {
+  it('makes the draft unsaved with any change to the sample, and saved again once it’s back as it was', () => {
     const saved = { ...DETAIL, draft: { ...DETAIL.draft, graph: configured({ name: 'Ada' }) } }
     const editor = createDraftEditor({ saved, save: async () => { throw new Error('never') } })
     editor.edit({ graph: configured({ name: 'Ada', subscribed: false }) })
@@ -417,22 +427,22 @@ describe('Example data in the Designer', () => {
     const card = source('app/workflows/StepNode.vue')
     expect(card).not.toMatch(/<input|<textarea|<select/) // never a form on the canvas
     const designer = source('app/workflows/WorkflowDesigner.vue')
-    expect(designer).toContain('<ExamplePanel')
-    expect(designer).toContain('if (hasAuthored(selectedExample.value)) return (replacing.value = ref)')
-    expect(designer).toContain('confirm="Use it and clear"')
-    for (const file of ['app/workflows/ExamplePanel.vue', 'app/workflows/ExampleValues.vue', 'app/workflows/StepInspector.vue', 'app/workflows/DefinitionPicker.vue']) {
+    expect(designer).toContain('<SamplePanel')
+    expect(designer).toContain('if (selectedInput.value?.sample) return (replacing.value = ref)')
+    expect(designer).toContain('confirm="Use it and clear the sample"')
+    for (const file of ['app/workflows/SamplePanel.vue', 'app/workflows/ExampleValues.vue', 'app/workflows/StepInspector.vue', 'app/workflows/DefinitionPicker.vue']) {
       const shown = source(file).slice(source(file).indexOf('<template>'))
       for (const claim of [/\bRun\b/, /Executed/i, /passed through/i, /Succe/i, /Received\b/]) expect(shown, file).not.toMatch(claim)
     }
     expect(source('app/workflows/StepInspector.vue')).toContain('Nothing has run.')
   })
 
-  it('lets someone who may only look read the example, never change it', () => {
-    const panel = source('app/workflows/ExamplePanel.vue')
+  it('lets someone who may only look read the sample, never change it', () => {
+    const panel = source('app/workflows/SamplePanel.vue')
     expect(panel).toContain('if (!props.editable) return')
     const values = source('app/workflows/ExampleValues.vue')
     expect((values.match(/:disabled="!editable"/g) ?? []).length).toBeGreaterThanOrEqual(3)
-    expect(source('app/workflows/StepInspector.vue')).toMatch(/<button v-if="editable"[^>]*data-change-definition/)
+    expect(source('app/workflows/StepInspector.vue')).toMatch(/<div v-if="editable"[^>]*>\s*<button[^>]*data-change-definition/)
   })
 })
 
