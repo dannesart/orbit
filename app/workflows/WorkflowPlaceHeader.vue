@@ -3,8 +3,9 @@
   not to the place. What it is (name, description), its draft as saved (a draft revision, never a
   published version), editing its details (for those who may: a pencil, beside Run, opening the
   details by themselves and returning here), its ways onward (Run, the manual start with it chosen;
-  Open Designer, where it's built; in its Test suite, New Test case), one of them primary (the one the
-  place is for), and the way between its places: Overview, Test suite, Executions.
+  Open Designer, where it's built, primary), and the way between its places: Overview, Test suite,
+  Executions. Its actions stay put from place to place: the same ones, in the same order, styled alike;
+  only the current place changes. An action of a place's own content (New Test case) is that content's.
   Each place is its own address (navigation, not tabs): the current one says so, and that establishes
   what the page below is about, so the page doesn't repeat it. The Workflow's name is the page's heading.
   The Designer stays its own immersive place, entered from here.
@@ -12,7 +13,7 @@
 <script setup lang="ts">
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { newExecutionPath } from '~/executions/words'
-import { designerPath, newTestCasePath, testSuitePath, workflowDetailsPath, workflowPath, workflowRunsPath } from './library'
+import { designerPath, testSuitePath, workflowDetailsPath, workflowPath, workflowRunsPath } from './library'
 import { savedWords } from './overview'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import WorkflowTile from './WorkflowTile.vue'
@@ -28,21 +29,6 @@ const places = computed(() => [
   { key: 'tests', label: 'Test suite', to: testSuitePath(props.workspaceId, props.workflow.id) },
   { key: 'executions', label: 'Executions', to: workflowRunsPath(props.workspaceId, props.workflow.id) },
 ] as const)
-// One primary action per place, the one that place is for; every other is neutral. Each action once:
-// the place's own content doesn't repeat it (its Test suite's first Test case, its first run).
-const PRIMARY = { overview: 'designer', tests: 'new-test-case', executions: 'run' } as const
-const actions = computed(() => {
-  const all = [
-    { key: 'run', label: 'Run', to: newExecutionPath(props.workspaceId, props.workflow.id), data: 'data-overview-run' },
-    { key: 'designer', label: 'Open Designer', to: designerPath(props.workspaceId, props.workflow.id), data: 'data-overview-designer' },
-    // Whoever may change the Workflow may write its Test cases (mayEditWorkflowDraft, both).
-    ...(props.current === 'tests' && props.workflow.mayEdit
-      ? [{ key: 'new-test-case', label: 'New Test case', to: newTestCasePath(props.workspaceId, props.workflow.id), data: 'data-new-test-case' }]
-      : []),
-  ]
-  // The primary last: at the right, where the eye ends.
-  return [...all.filter((a) => a.key !== PRIMARY[props.current]), ...all.filter((a) => a.key === PRIMARY[props.current])]
-})
 const madeBy = computed(() => (props.workflow.createdBy.you ? 'you' : props.workflow.createdBy.name ?? 'someone no longer here'))
 const tab = 'inline-flex h-9 shrink-0 items-center justify-center rounded-full px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 </script>
@@ -96,16 +82,14 @@ const tab = 'inline-flex h-9 shrink-0 items-center justify-center rounded-full p
       >
         <DefinitionsIcon name="pencil" class="size-4" />
       </NuxtLink>
-      <NuxtLink
-        v-for="a in actions"
-        :key="a.key"
-        :to="a.to"
-        :class="[a.key === PRIMARY[current] ? 'btn-primary' : 'btn-secondary', 'flex-1 sm:flex-none']"
-        v-bind="{ [a.data]: '' }"
-      >
-        <DefinitionsIcon v-if="a.key === 'new-test-case'" name="plus" class="size-4" />
-        <WorkspaceNavIcon v-else :name="a.key === 'run' ? 'executions' : 'workflows'" class="size-4" />
-        {{ a.label }}
+      <!-- The same in every place: Run neutral, Open Designer the Workflow's primary, at the right -->
+      <NuxtLink :to="newExecutionPath(workspaceId, workflow.id)" class="btn-secondary flex-1 sm:flex-none" data-overview-run>
+        <WorkspaceNavIcon name="executions" class="size-4" />
+        Run
+      </NuxtLink>
+      <NuxtLink :to="designerPath(workspaceId, workflow.id)" class="btn-primary flex-1 sm:flex-none" data-overview-designer>
+        <WorkspaceNavIcon name="workflows" class="size-4" />
+        Open Designer
       </NuxtLink>
     </div>
   </header>

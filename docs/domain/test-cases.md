@@ -72,6 +72,10 @@ The `kind` of an expectation leaves room for these without changing existing Tes
 - **Writing:** whoever may change the Workflow's draft may write and change them: its maker while they belong to the workspace, the owner and stewards.
 - **9.3.3, not decided here:** whether members may also *run* existing Test cases under today's pure execution capabilities is 9.3.3's to establish.
 
+## The Test suite
+
+A Workflow's Test cases, listed with what each expects ("Expects success", "Expects a refusal: …"), never as if it had run. Its own toolbar holds its count and, for whoever may write them, New Test case, outlined in the accent: an action of the suite, not of the Workflow, so it isn't in the Workflow's header.
+
 ## Writing one
 
 Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".

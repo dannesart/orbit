@@ -310,14 +310,23 @@ describe('The places and pages, as built', () => {
   it('moves between a Workflow’s places by address, saying which is current; the Designer is entered from there', () => {
     expect(header).toContain(':aria-current="current === p.key ? \'page\' : undefined"')
     for (const place of ['Overview', 'Test suite', 'Executions']) expect(header).toContain(`label: '${place}'`)
-    expect(header).toContain("to: designerPath(props.workspaceId, props.workflow.id)")
+    expect(header).toContain(':to="designerPath(workspaceId, workflow.id)"')
   })
 
-  it('gives each place one primary action, its own: Open Designer, New Test case, Run; each action once', () => {
-    expect(header).toContain("const PRIMARY = { overview: 'designer', tests: 'new-test-case', executions: 'run' } as const")
-    expect(header).toContain(":class=\"[a.key === PRIMARY[current] ? 'btn-primary' : 'btn-secondary'")
-    expect(header).toContain("props.current === 'tests' && props.workflow.mayEdit")
-    expect(suite).not.toMatch(/<NuxtLink[^>]*newTestCasePath/)
+  it('keeps the Workflow’s actions the same in every place: the pencil, Run neutral, Open Designer primary; nothing of a place’s own', () => {
+    expect(header).not.toMatch(/PRIMARY|current ===\s*'(tests|executions|overview)'\s*\?\s*'btn-/)
+    expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
+    expect(header).toContain('class="btn-primary flex-1 sm:flex-none" data-overview-designer')
+    expect(header.indexOf('data-overview-run')).toBeLessThan(header.indexOf('data-overview-designer'))
+    expect(header).not.toMatch(/newTestCasePath|data-new-test-case/)
     expect(source('app/executions/ExecutionsList.vue')).toContain('<NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(')
+  })
+
+  it('puts New Test case in the Test suite’s own toolbar, outlined in the accent, once, for whoever may write them', () => {
+    expect(suite).toContain('data-test-suite-toolbar')
+    expect(suite).toContain('<NuxtLink v-if="suite!.mayEdit" :to="newTestCasePath(ws.id, workflow!.id)" class="btn-outline max-sm:flex-1" data-new-test-case>')
+    expect(suite.match(/newTestCasePath\(/g)).toHaveLength(1)
+    expect(suite.indexOf('data-test-suite-count')).toBeLessThan(suite.indexOf('data-new-test-case'))
+    expect(source('app/assets/css/main.css')).toMatch(/\.btn-outline \{\s*@apply border-accent-300 bg-white text-accent-700/)
   })
 })

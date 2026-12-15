@@ -37,6 +37,7 @@ const inputExpects = computed(() => {
   return step?.kind === 'input' ? step.definition ?? null : null
 })
 const writtenForOther = (ref: DefinitionRef) => !!inputExpects.value && (inputExpects.value.id !== ref.id || inputExpects.value.version !== ref.version)
+const countWords = (n: number) => (n === 0 ? 'No Test cases yet' : n === 1 ? '1 Test case' : `${n} Test cases`)
 const retryingSuite = ref(false)
 async function retrySuite() {
   retryingSuite.value = true
@@ -54,8 +55,17 @@ async function retrySuite() {
       <section class="mt-8" aria-labelledby="suite-title" data-test-suite>
         <!-- Its place (Test suite, in the header) already says what this is: no heading or introduction to repeat it -->
         <h2 id="suite-title" class="sr-only">Test suite</h2>
-        <div v-if="state === 'ready'" class="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <p class="text-sm text-slate-500" data-test-suite-count>{{ suite!.testCases.length === 1 ? '1 Test case' : `${suite!.testCases.length} Test cases` }}</p>
+        <!--
+          The suite's own toolbar: an action of this content, not of the Workflow, so it's here and not in
+          the header. Its count to the left; New Test case to the right, outlined in the accent (important
+          here, but not the page's primary). Whoever may change the Workflow may write its Test cases.
+        -->
+        <div v-if="state === 'ready' || state === 'empty'" class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-3" data-test-suite-toolbar>
+          <p class="text-sm text-slate-500" data-test-suite-count>{{ countWords(suite!.testCases.length) }}</p>
+          <NuxtLink v-if="suite!.mayEdit" :to="newTestCasePath(ws.id, workflow!.id)" class="btn-outline max-sm:flex-1" data-new-test-case>
+            <DefinitionsIcon name="plus" class="size-4" />
+            New Test case
+          </NuxtLink>
         </div>
 
         <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" role="status" data-test-suite-loading><Spinner />Loading its Test cases…</div>
@@ -66,7 +76,7 @@ async function retrySuite() {
         </div>
 
         <!-- None yet: what a Test case is, and, for those who may, the way to write the first -->
-        <div v-else-if="state === 'empty'" class="mx-auto mt-4 flex max-w-lg flex-col items-center text-center" data-test-suite-empty>
+        <div v-else-if="state === 'empty'" class="mx-auto mt-6 flex max-w-lg flex-col items-center text-center" data-test-suite-empty>
           <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="workflows" class="size-7" /></span>
           <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">Challenge this Workflow</p>
           <p class="mt-1.5 text-sm text-pretty text-slate-500">

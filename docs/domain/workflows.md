@@ -5,22 +5,22 @@ A Workflow has a home of its own and places beside it: its **Overview**, its **T
 Every one of its places carries the same Workflow header at the top. The header belongs to the Workflow, not to the place, so it reads the same on all three:
 - its name and description, and its draft as saved;
 - for its maker, the owner and stewards, a pencil beside Run to edit its name and description;
-- Run and Open Designer, and in its Test suite, New Test case;
+- Run and Open Designer;
 - the way between its places.
 
 Each place is its own address, so this is navigation, not tabs. The Workflow's name is the page's heading, and the current place establishes what the page is about, so the page doesn't repeat it with a heading or an introduction of its own.
 
 **Layout.** Places use the page's full width, as the Definitions Library does. Where there's room (88rem and wider), the header is three zones on one line: the Workflow to the left, its places in the centre, its actions to the right. Narrower, the actions sit beside the Workflow (on phones, beneath it) and the places follow below.
 
-**One primary action per place**, the one that place is for; every other action is neutral:
+**Actions belong to what they act on** (#97, superseding the earlier "one primary action per place"). Moving between places changes only which place is current; the header's actions stay put, the same ones in the same order, styled alike, in every place (`WorkflowPlaceHeader`):
 
-| Place | Primary |
+| Action | Style |
 |---|---|
-| Overview | Open Designer |
-| Test suite | New Test case |
-| Executions | Run |
+| Edit details (the pencil) | neutral icon button |
+| Run | neutral (`btn-secondary`) |
+| Open Designer | primary, solid accent (`btn-primary`) |
 
-The header decides this from the place it's in (`WorkflowPlaceHeader`), and each action appears once: a place's own content doesn't repeat it (no second "New Test case" in an empty Test suite, no second Run among no Executions).
+An action of a place's own content sits with that content, not in the header. New Test case is the Test suite's: in its toolbar, its count to the left and New Test case to the right, outlined in the accent (`btn-outline`). So there are three levels of action: solid accent for the primary, an accent outline for an important action of the content, neutral for the rest. Each action appears once: an empty Test suite points to New Test case above rather than repeating it, and no Executions yet doesn't repeat Run.
 
 When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio, above the page's own title ("Workflow details", the Test case's name, "New Test case").
 

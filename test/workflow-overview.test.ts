@@ -102,8 +102,8 @@ describe('the ways between places', () => {
     expect(run).toContain('designerPath(ws.id, problem.workflowId)')
     // In the header every one of a Workflow's places shares (WorkflowPlaceHeader).
     const header = source('app/workflows/WorkflowPlaceHeader.vue')
-    expect(header).toContain("{ key: 'run', label: 'Run', to: newExecutionPath(props.workspaceId, props.workflow.id), data: 'data-overview-run' }")
-    expect(header).toContain("{ key: 'designer', label: 'Open Designer', to: designerPath(props.workspaceId, props.workflow.id), data: 'data-overview-designer' }")
+    expect(header).toContain('<NuxtLink :to="newExecutionPath(workspaceId, workflow.id)" class="btn-secondary flex-1 sm:flex-none" data-overview-run>')
+    expect(header).toContain('<NuxtLink :to="designerPath(workspaceId, workflow.id)" class="btn-primary flex-1 sm:flex-none" data-overview-designer>')
     expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="overview" />')
   })
 })
