@@ -247,10 +247,20 @@ describe('The places and pages, as built', () => {
 
   it('reuses the shared pieces: PageActions, .page-columns, the Definition’s own form, one list of runs', () => {
     expect(editor).toContain('<PageActions>')
-    expect(editor).toContain('class="page-columns mt-8"')
+    expect(editor).toContain('<div class="page-columns">')
+    expect(editor).toMatch(/<ExampleValues [^>]* flat \/>/)
     expect(editor).toMatch(/<ExampleValues [^>]*:locked="view\.locked"/)
     expect(source('app/pages/w/[id]/workflows/[workflowId]/executions.vue')).toContain('<ExecutionsList')
     expect(source('app/pages/w/[id]/executions/index.vue')).toContain('<ExecutionsList')
+  })
+
+  it('gives writing a Test case its full attention: quiet context and the way back, never the Workflow’s header', () => {
+    for (const page of ['new.vue', '[testCaseId].vue']) {
+      const file = source(`app/pages/w/[id]/workflows/[workflowId]/tests/${page}`)
+      expect(file, page).toContain('<FocusedContext :back="testSuitePath(ws.id, id)" back-label="Back to its Test suite"')
+      expect(file, page).not.toContain('WorkflowPlaceHeader')
+    }
+    expect(editor).toMatch(/data-test-case-surface[\s\S]*data-test-case-name[\s\S]*data-test-case-input[\s\S]*data-test-case-side[\s\S]*<ExpectationEditor[\s\S]*data-test-case-guidance/)
   })
 
   it('moves between a Workflow’s places by address, saying which is current; the Designer is entered from there', () => {

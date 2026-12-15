@@ -54,28 +54,28 @@ const nameOf = (issue: ExpectedIssue) => issue.path.at(-1) ?? ''
 const LINE_BREAK = /[\n\r]/
 /** How an unexpected property's name reads exactly, when it doesn't read as itself (empty, spaces, characters that don't show). */
 const exactly = (issue: ExpectedIssue) => (nameWords(nameOf(issue)) === nameOf(issue) ? null : nameWords(nameOf(issue)))
-const choice = 'flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500'
+const choice = 'flex cursor-pointer items-start gap-3 rounded-xl px-2 py-2 transition hover:bg-white/70 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500'
 </script>
 
 <template>
   <div class="flex flex-col gap-3" data-expectation-editor>
-    <fieldset class="flex flex-col gap-2" :disabled="!editable">
+    <fieldset class="-mx-2 flex flex-col" :disabled="!editable">
       <legend class="sr-only">What should happen</legend>
-      <label :class="[choice, kind === 'succeeds' ? 'border-accent-300 bg-accent-50/40' : 'border-slate-200 bg-white']">
+      <label :class="choice">
         <input type="radio" name="expectation" class="mt-1 accent-accent-600" :checked="kind === 'succeeds'" data-expect="succeeds" @change="choose('succeeds')">
         <span>
           <span class="block text-sm font-medium text-slate-900">It succeeds</span>
           <span class="block text-xs text-slate-500">Orbit accepts the Value and every step completes.</span>
         </span>
       </label>
-      <label :class="[choice, kind === 'invalid_value' ? 'border-accent-300 bg-accent-50/40' : 'border-slate-200 bg-white']">
+      <label :class="choice">
         <input type="radio" name="expectation" class="mt-1 accent-accent-600" :checked="kind === 'invalid_value'" data-expect="invalid_value" @change="choose('invalid_value')">
         <span>
           <span class="block text-sm font-medium text-slate-900">It’s refused, for what the Value is</span>
           <span class="block text-xs text-slate-500">Orbit refuses it before anything runs, for the reasons you name.</span>
         </span>
       </label>
-      <label :class="[choice, kind === 'too_large' ? 'border-accent-300 bg-accent-50/40' : 'border-slate-200 bg-white']">
+      <label :class="choice">
         <input type="radio" name="expectation" class="mt-1 accent-accent-600" :checked="kind === 'too_large'" data-expect="too_large" @change="choose('too_large')">
         <span>
           <span class="block text-sm font-medium text-slate-900">It’s refused, for its size</span>
@@ -86,9 +86,9 @@ const choice = 'flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py
 
     <!-- Refused for what it is: the reasons -->
     <div v-if="kind === 'invalid_value'" class="flex flex-col gap-2" data-expected-issues>
-      <p class="text-xs text-slate-500">Each reason you name must be among Orbit’s when it’s tested. Orbit may give others too.</p>
+      <p class="text-xs text-slate-500">Each reason you name must be among Orbit’s. It may give others too.</p>
       <ul class="flex flex-col gap-2">
-        <li v-for="(issue, i) in issues" :key="i" class="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2" :data-expected-issue="i">
+        <li v-for="(issue, i) in issues" :key="i" class="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 ring-1 ring-slate-200/60" :data-expected-issue="i">
           <select :value="issue.problem" class="field-compact mt-0 w-auto" :disabled="!editable" :aria-label="`Reason ${i + 1}: the problem`" data-issue-problem @change="changeProblem(i, ($event.target as HTMLSelectElement).value as ExpectedProblem)">
             <option v-for="(words, p) in problemChoiceWords" :key="p" :value="p">{{ words }}</option>
           </select>

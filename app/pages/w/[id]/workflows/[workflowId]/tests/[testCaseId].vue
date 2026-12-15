@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // One Test case, at its own address (TestCaseEditor): its current revision, as saved now. Every member
-// may look; whoever may change the Workflow may save its next revision.
+// may look; whoever may change the Workflow may save its next revision. Working on it has the page's full
+// attention (#97): its Workflow's header, places, Run and Designer step aside for quiet context and the way
+// back to its Test suite (FocusedContext).
 import type { TestCaseDetail } from '~~/server/utils/testCases'
 import { statusOf } from '~/definitions/library'
 import TestCaseEditor from '~/testCases/TestCaseEditor.vue'
 import { testSuiteKey, testSuitePath } from '~/workflows/library'
 import { useWorkflowPlace } from '~/workflows/place'
-import WorkflowPlaceHeader from '~/workflows/WorkflowPlaceHeader.vue'
+import FocusedContext from '~/workflows/FocusedContext.vue'
 import WorkflowPlaceStates from '~/workflows/WorkflowPlaceStates.vue'
 
 const route = useRoute()
@@ -26,10 +28,9 @@ function onSaved(saved: TestCaseDetail) {
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
-    <BackLink :to="testSuitePath(ws.id, id)" label="Back to the Test suite" class="mb-4" />
+  <main class="px-4 pt-6 pb-24 sm:px-6 sm:pt-8 lg:max-w-7xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
-      <WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="tests" />
+      <FocusedContext :back="testSuitePath(ws.id, id)" back-label="Back to its Test suite" :trail="[workflow!.draft.name, 'Test suite']" :title="testCase?.current.name ?? 'Test case'" />
       <section v-if="caseMissing" class="mt-8 max-w-xl card p-8" data-test-case-missing>
         <h1 class="text-xl font-semibold tracking-tight text-slate-900">This Test case can’t be found</h1>
         <p class="mt-2 text-slate-500">It isn’t one of {{ workflow!.draft.name }}’s Test cases.</p>

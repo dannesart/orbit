@@ -1,5 +1,5 @@
 <!--
-  A Workflow's name and description, edited from its overview: the same draft, saved the same way as
+  A Workflow's name and description, edited by themselves (details.vue): the same draft, saved the same way as
   in its Designer (draftEditor.ts). Only the name and description change here; its steps and
   connections are sent back exactly as saved, so the save makes the next draft revision and nothing
   else. Who may, and the server's checks, are unchanged: its maker, the owner and stewards.
@@ -78,36 +78,39 @@ const holding = computed(() => saving.value || loadingLatest.value)
 </script>
 
 <template>
-  <form novalidate class="card p-4 sm:p-6" aria-labelledby="workflow-details-title" data-workflow-details-form @submit.prevent="save">
-    <h1 id="workflow-details-title" class="sr-only">Details of {{ saved.draft.name }}</h1>
-    <label for="workflow-details-name" class="block text-sm font-medium text-slate-700">Name</label>
-    <input
-      id="workflow-details-name"
-      ref="nameInput"
-      :value="name"
-      type="text"
-      :maxlength="WORKFLOW_NAME_MAX"
-      :readonly="holding"
-      autocomplete="off"
-      class="field"
-      data-workflow-details-name
-      @input="editor.edit({ name: ($event.target as HTMLInputElement).value })"
-    >
-    <label for="workflow-details-description" class="mt-5 flex items-baseline justify-between text-sm font-medium text-slate-700">
-      <span>Description <span class="font-normal text-slate-400">Optional</span></span>
-      <span class="text-xs font-normal text-slate-400" aria-hidden="true">{{ [...description].length }}/{{ WORKFLOW_DESCRIPTION_MAX }}</span>
-    </label>
-    <textarea
-      id="workflow-details-description"
-      :value="description"
-      rows="3"
-      :maxlength="WORKFLOW_DESCRIPTION_MAX"
-      :readonly="holding"
-      class="field resize-none"
-      placeholder="What it’s for, in a sentence"
-      data-workflow-details-description
-      @input="editor.edit({ description: ($event.target as HTMLTextAreaElement).value })"
-    />
+  <form novalidate aria-labelledby="workflow-details-title" data-workflow-details-form @submit.prevent="save">
+    <h2 id="workflow-details-title" class="sr-only">Details of {{ saved.draft.name }}</h2>
+    <!-- One white working surface: the name and description, and nothing else -->
+    <div class="card p-5 sm:p-8" data-workflow-details-surface>
+      <label for="workflow-details-name" class="block text-sm font-medium text-slate-700">Name</label>
+      <input
+        id="workflow-details-name"
+        ref="nameInput"
+        :value="name"
+        type="text"
+        :maxlength="WORKFLOW_NAME_MAX"
+        :readonly="holding"
+        autocomplete="off"
+        class="field"
+        data-workflow-details-name
+        @input="editor.edit({ name: ($event.target as HTMLInputElement).value })"
+      >
+      <label for="workflow-details-description" class="mt-5 flex items-baseline justify-between text-sm font-medium text-slate-700">
+        <span>Description <span class="font-normal text-slate-400">Optional</span></span>
+        <span class="text-xs font-normal text-slate-400" aria-hidden="true">{{ [...description].length }}/{{ WORKFLOW_DESCRIPTION_MAX }}</span>
+      </label>
+      <textarea
+        id="workflow-details-description"
+        :value="description"
+        rows="3"
+        :maxlength="WORKFLOW_DESCRIPTION_MAX"
+        :readonly="holding"
+        class="field resize-none"
+        placeholder="What it’s for, in a sentence"
+        data-workflow-details-description
+        @input="editor.edit({ description: ($event.target as HTMLTextAreaElement).value })"
+      />
+    </div>
 
     <PageActions>
       <template v-if="stale !== null" #notice>

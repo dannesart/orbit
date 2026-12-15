@@ -30,6 +30,8 @@ const props = defineProps<{
   set: (path: PropertyPath, value: AuthoredValue | undefined) => void
   /** Places whose value only JSON can show (a Test case's Value: testCaseEditor.ts), with why: shown, never editable here. */
   locked?: Readonly<Record<string, string>>
+  /** One calm surface (a Test case's editor): rows divided by a hairline, not each its own card. */
+  flat?: boolean
 }>()
 
 const at = (f: ExampleField) => authoredAt(props.values, f.path)
@@ -49,12 +51,13 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
 </script>
 
 <template>
-  <ul class="flex flex-col gap-1.5">
+  <ul class="flex flex-col" :class="flat ? 'divide-y divide-slate-100' : 'gap-1.5'">
     <li
       v-for="f in fields"
       :key="f.name"
-      class="rounded-xl border bg-white px-3 py-2.5"
-      :class="problem(f) ? 'border-amber-300' : 'border-slate-200/80'"
+      :class="flat
+        ? ['py-3 first:pt-1 last:pb-1', problem(f) ? 'bg-amber-50/50' : '']
+        : ['rounded-xl border bg-white px-3 py-2.5', problem(f) ? 'border-amber-300' : 'border-slate-200/80']"
       :data-example-field="words(f)"
       :data-example-presence="presence(f)"
     >
@@ -139,7 +142,7 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
         </p>
         <!-- An object or a reference: its own properties -->
         <div v-else class="mt-2 border-l-2 pl-3" :class="f.kind === 'reference' ? 'border-dashed border-slate-200' : 'border-slate-200'">
-          <ExampleValues v-if="f.children.length" :fields="f.children" :values="values" :by-path="byPath" :editable="editable" :catalogue="catalogue" :id-prefix="idPrefix" :set="set" :locked="locked" />
+          <ExampleValues v-if="f.children.length" :fields="f.children" :values="values" :by-path="byPath" :editable="editable" :catalogue="catalogue" :id-prefix="idPrefix" :set="set" :locked="locked" :flat="flat" />
           <p v-else class="py-1 text-xs text-slate-400">No properties: an empty object.</p>
           <!-- Required, and complete with nothing inside: given or cleared deliberately -->
           <template v-if="!f.optional && completeWhenEmpty(f)">

@@ -2,16 +2,21 @@
 
 A Workflow has a home of its own and places beside it: its **Overview**, its **Test suite** and its **Executions** (Missions 9.3.1 and 9.3.2, #104 and #108). Its **Designer** is a place a person enters to build or change the composition.
 
-Every one of its places carries the Workflow's identity at the top: its name, its draft as saved, Run and Open Designer, and the way between its places. Each place is its own address, so this is navigation, not tabs.
+Every one of its places carries the same Workflow header at the top. The header belongs to the Workflow, not to the place, so it reads the same on all three:
+- its name and description, and its draft as saved;
+- for its maker, the owner and stewards, a pencil beside Run to edit its name and description;
+- Run and Open Designer;
+- the way between its places.
+
+Each place is its own address, so this is navigation, not tabs.
+
+When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio.
 
 ## The Overview
 
 Opening a Workflow, from the Library or anywhere else that names it, opens its Overview. It's for understanding the journey at a glance:
 
-- **What it is:** its name and description.
-  - Its maker, the owner and stewards may edit them here, as in the Designer.
-  - Saving makes the next draft revision.
-  - Only the name and description change: the composition is sent back exactly as saved, and a save from an older revision is refused, as in the Designer.
+- **What it is:** its name and description, in the header.
 - **Its draft as saved:** "Draft revision N, saved …". A saved draft revision is never presented as a published version. Published Workflow versions are established in the Domain but not yet available.
 - **The journey as saved,** read-only:
   - its Input, the steps connected after it in order, and the steps not connected to it;
@@ -25,6 +30,13 @@ Opening a Workflow, from the Library or anywhere else that names it, opens its O
 - **Ways onward:** Open Designer, and Run. Run opens the manual start with this Workflow chosen. Whether it can run is the server's to say when a run starts, never assumed here.
 
 Nothing on the Overview saves, applies or runs by itself.
+
+## Its details
+
+The header's pencil opens the Workflow's name and description by themselves, on one white surface, from whichever place it was pressed in. Save and Cancel return there.
+- Its maker, the owner and stewards may edit them, as in the Designer.
+- Saving makes the next draft revision. Only the name and description change: the composition is sent back exactly as saved.
+- A save from an older revision is refused and keeps every edit, with the way to load the latest instead. Leaving with unsaved changes asks first.
 
 ## The Test suite
 
@@ -40,6 +52,7 @@ The Workflow's runs, newest first, each with the draft revision that ran. It's t
 |---|---|
 | Overview | `/w/:id/workflows/:workflowId` |
 | Test suite | `/w/:id/workflows/:workflowId/tests` |
+| Its details | `/w/:id/workflows/:workflowId/details` (`?from=tests` or `?from=executions`: where Save and Cancel return) |
 | A new Test case | `/w/:id/workflows/:workflowId/tests/new` |
 | A Test case | `/w/:id/workflows/:workflowId/tests/:testCaseId` |
 | Executions | `/w/:id/workflows/:workflowId/executions` |

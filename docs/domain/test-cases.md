@@ -74,6 +74,11 @@ The `kind` of an expectation leaves room for these without changing existing Tes
 
 ## Writing one
 
+Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite › its name") and the way back to its Test suite.
+- **One working surface:** the name and the Input (its exact Definition version and its Value) share one white surface.
+- **A side panel:** the expectation, with what Orbit says about the Value now, sits beside it.
+- **Saving:** through PageActions, as everywhere in Orbit.
+
 The editor (`app/testCases/`) edits the Value as **Fields** or as **JSON**, one Value either way.
 
 - **Fields:** Fields uses the Definition's own form (`ExampleValues`). A property is editable there only when its value goes through Fields and back unchanged. Anything else stays exactly as it is and is shown as "Only in JSON": text that reads as a number in a number's place, `null`, a list, or the wrong kind of value. Properties the Definition doesn't have are listed apart.

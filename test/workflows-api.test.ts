@@ -543,8 +543,15 @@ describe('a Workflow’s Test cases (Mission 9.3.2)', () => {
     const suite = await page(`/w/${w.ws}/workflows/${workflow.id}/tests`)
     expect(suite).toContain('data-workflow-places')
     expect(suite).toMatch(/aria-current="page"[^>]*data-workflow-place="tests"/)
+    expect(suite).toContain('data-overview-run') // the same Workflow header in every place
     const one = await page(`/w/${w.ws}/workflows/${workflow.id}/tests/${testCase.id}`)
     expect(one).toContain('What are we testing?')
+    expect(one).toContain('data-focused-context')
+    expect(one).not.toContain('data-workflow-places') // writing one has its full attention
+    const details = await page(`/w/${w.ws}/workflows/${workflow.id}/details?from=tests`)
+    expect(details).toContain('data-focused-context')
+    expect(details).toContain(`/w/${w.ws}/workflows/${workflow.id}/tests`) // back to where it was opened
+    expect(details).toMatch(/data-workflow-details-(form|forbidden)/)
     expect(one).toContain('Ada arrives')
     const runs = await page(`/w/${w.ws}/workflows/${workflow.id}/executions`)
     expect(runs).toMatch(/aria-current="page"[^>]*data-workflow-place="executions"/)

@@ -159,27 +159,20 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
 </script>
 
 <template>
-  <form novalidate class="mt-8" aria-labelledby="test-case-title" data-test-case-editor @submit.prevent="save">
-    <h1 id="test-case-title" class="text-xl font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere]">
-      {{ testCase ? testCase.current.name : 'New Test case' }}
-    </h1>
-    <p class="mt-1 text-sm text-slate-500">
-      <template v-if="testCase">Revision {{ editor.saved.value!.current.revision }} · </template>
-      A Test case says what this Workflow is given, and what should happen. Nothing runs here.
-    </p>
-    <p v-if="!mayEdit" class="mt-2 text-sm text-slate-600" data-test-case-view-only>Only those who may change this Workflow can change its Test cases.</p>
+  <form novalidate class="mt-6" :aria-label="testCase ? testCase.current.name : 'New Test case'" data-test-case-editor @submit.prevent="save">
+    <div class="page-columns">
+      <!-- The working surface: what we're testing, and what we're giving it -->
+      <div class="card p-5 sm:p-8" data-test-case-surface>
+        <p v-if="!mayEdit" class="mb-6 text-sm text-slate-600" data-test-case-view-only>Only those who may change this Workflow can change its Test cases.</p>
 
-    <div class="page-columns mt-8">
-      <!-- What we're testing, and what we're giving it -->
-      <div class="flex flex-col gap-8">
         <section aria-labelledby="testing-title">
-          <h2 id="testing-title" class="text-base font-semibold text-slate-900">What are we testing?</h2>
+          <h2 id="testing-title" class="text-sm font-semibold text-slate-900">What are we testing?</h2>
           <input
             :value="name"
             type="text"
             maxlength="64"
             autocomplete="off"
-            class="field"
+            class="field mt-2"
             :readonly="!editable"
             placeholder="A newcomer without a first name"
             aria-labelledby="testing-title"
@@ -188,47 +181,46 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
           >
         </section>
 
-        <section aria-labelledby="giving-title" data-test-case-input>
-          <h2 id="giving-title" class="text-base font-semibold text-slate-900">What are we giving it?</h2>
+        <section aria-labelledby="giving-title" class="mt-8 border-t border-slate-100 pt-7" data-test-case-input>
+          <h2 id="giving-title" class="text-sm font-semibold text-slate-900">What are we giving it?</h2>
           <p class="mt-1 text-xs text-slate-500" data-test-data-note>{{ TEST_DATA_NOTE }}</p>
 
           <!-- Its exact Definition version -->
-          <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-700" data-test-case-definition>
+          <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700" data-test-case-definition>
             <template v-if="definition">
               <DefinitionTile :appearance="catalogue?.find(definition.id)?.appearance ?? null" size="xs" />
               <span class="font-medium">{{ label(definition) }}</span>
             </template>
             <span v-else class="text-slate-500">No Definition chosen yet.</span>
             <button v-if="editable && catalogue && !choosing" type="button" class="link text-sm" data-test-case-choose-definition @click="choosing = true">
-              {{ definition ? 'Choose another version or Definition' : 'Choose a Definition' }}
+              {{ definition ? 'Change' : 'Choose a Definition' }}
             </button>
           </div>
           <DefinitionPicker v-if="choosing && catalogue" class="mt-3" :catalogue="catalogue" :current="definition" id-prefix="test-case-definition" @choose="chooseDefinition" @cancel="choosing = false" />
-          <p v-if="otherThanInput" class="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200" data-test-case-other-input>
-            Written for {{ label(definition!) }}. The Workflow now starts with {{ label(input!.definition!) }}. It keeps what it was written for:
-            nothing changes it but you.
+          <p v-if="otherThanInput" class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900" data-test-case-other-input>
+            Written for {{ label(definition!) }}, while the Workflow now starts with {{ label(input!.definition!) }}. It stays as written unless you change it.
             <button v-if="editable" type="button" class="link" data-test-case-use-input @click="editor.setDefinition(input!.definition!)">Write it for {{ label(input!.definition!) }}</button>
           </p>
-          <p v-if="catalogueError && !catalogue" class="mt-2 text-sm text-amber-700" role="alert">
+          <p v-if="catalogueError && !catalogue" class="mt-3 text-sm text-amber-700" role="alert">
             This workspace’s Definitions couldn’t be loaded, so its Value can only be edited as JSON. <button type="button" class="link" @click="refreshCatalogue()">Try again</button>
           </p>
 
           <!-- Fields or JSON: one Value -->
-          <div class="mt-4 flex flex-wrap items-center gap-3">
+          <div class="mt-5 flex flex-wrap items-center gap-3">
             <div class="flex rounded-full bg-slate-100 p-1" role="group" aria-label="Edit the Value as">
               <button type="button" :class="[tab, mode === 'fields' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']" :aria-pressed="mode === 'fields'" data-mode="fields" @click="toFields">Fields</button>
               <button type="button" :class="[tab, mode === 'json' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']" :aria-pressed="mode === 'json'" data-mode="json" @click="toJson">JSON</button>
             </div>
-            <button v-if="sampleFits && editable" type="button" class="link text-sm" data-test-case-copy-sample @click="askSample">Start from its sample</button>
+            <button v-if="sampleFits && editable" type="button" class="link ml-auto text-sm" data-test-case-copy-sample @click="askSample">Start from its sample</button>
           </div>
           <p v-if="fieldsRefused" class="mt-2 text-sm text-amber-800" role="status" data-fields-refused>Fields open once the JSON is a Value Orbit can keep exactly. Nothing was changed.</p>
 
           <div v-if="mode === 'fields'" class="mt-3" data-value-fields>
             <p v-if="!definition || !catalogue" class="text-sm text-slate-500">{{ !definition ? 'Choose a Definition to lay the Value out.' : 'Loading this workspace’s Definitions…' }}</p>
-            <p v-else-if="!view.ok" class="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600 ring-1 ring-slate-200" data-fields-unavailable>{{ view.why }}</p>
+            <p v-else-if="!view.ok" class="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600" data-fields-unavailable>{{ view.why }}</p>
             <template v-else>
-              <ExampleValues :fields="layout" :values="view.authored" :by-path="{}" :editable="editable" :catalogue="catalogue" id-prefix="test-case" :set="setField" :locked="view.locked" />
-              <div v-if="view.extra.length" class="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-200" data-fields-extra>
+              <ExampleValues :fields="layout" :values="view.authored" :by-path="{}" :editable="editable" :catalogue="catalogue" id-prefix="test-case" :set="setField" :locked="view.locked" flat />
+              <div v-if="view.extra.length" class="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600" data-fields-extra>
                 <p class="font-medium text-slate-700">Also in this Value, not in {{ label(definition) }} (only JSON shows them):</p>
                 <ul class="mt-1 list-disc pl-5"><li v-for="x in view.extra" :key="x.path.join('/')"><span class="font-mono">{{ x.path.join(' › ') }}</span>: {{ x.kind }}</li></ul>
               </div>
@@ -245,25 +237,25 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
               data-value-json-text
               @input="editor.editJson(($event.target as HTMLTextAreaElement).value)"
             />
-            <div v-if="jsonKind" class="mt-2 rounded-xl px-3 py-2 text-sm ring-1" :class="jsonKind === 'not_json' ? 'bg-slate-50 text-slate-700 ring-slate-200' : 'bg-amber-50 text-amber-900 ring-amber-200'" role="status" :data-json-state="jsonKind">
+            <div v-if="jsonKind" class="mt-2 rounded-xl px-3 py-2 text-sm" :class="jsonKind === 'not_json' ? 'bg-slate-50 text-slate-700' : 'bg-amber-50 text-amber-900'" role="status" :data-json-state="jsonKind">
               <p class="font-medium">{{ JSON_HEADLINE[jsonKind] }}</p>
               <ul class="mt-1 list-disc pl-5 text-xs">
                 <li v-for="p in jsonProblems" :key="p.message">
                   {{ p.message }}<template v-if="p.line"> (line {{ p.line }}, column {{ p.column }})</template>
                 </li>
               </ul>
-              <p class="mt-1 text-xs">It’s kept here as you typed it, and it can’t be saved until it’s a Value.</p>
+              <p class="mt-1 text-xs">It’s kept as you typed it, and can’t be saved until it’s a Value.</p>
             </div>
-            <p v-else class="mt-2 text-xs text-slate-500" data-json-state="ok">This is JSON Orbit keeps exactly. Whitespace and the order of properties aren’t kept: they aren’t part of the Value.</p>
+            <p v-else class="mt-2 text-xs text-slate-500" data-json-state="ok">Orbit keeps this exactly. Spacing and the order of properties aren’t part of the Value.</p>
           </div>
           <p v-if="current.readable && valueProblems.length" class="mt-2 text-sm text-amber-800" role="status">{{ valueProblems[0] }}</p>
         </section>
       </div>
 
-      <!-- What should happen, and how Orbit would meet the Value now -->
-      <div class="flex flex-col gap-8">
+      <!-- Beside it: what should happen, and what Orbit says about the Value now -->
+      <div class="flex flex-col gap-7" data-test-case-side>
         <section aria-labelledby="happen-title">
-          <h2 id="happen-title" class="text-base font-semibold text-slate-900">What should happen?</h2>
+          <h2 id="happen-title" class="text-sm font-semibold text-slate-900">What should happen?</h2>
           <ExpectationEditor
             class="mt-3"
             :expectation="expectation"
@@ -274,15 +266,15 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
           />
         </section>
 
-        <section aria-labelledby="meet-title" class="rounded-2xl bg-white p-4 ring-1 ring-slate-200/70" data-test-case-guidance>
-          <h2 id="meet-title" class="text-sm font-semibold text-slate-900">What Orbit says about this Value now</h2>
-          <p class="mt-1 text-xs text-slate-500">Orbit’s own checks, the ones every run starts with. Nothing has run.</p>
-          <p v-if="!guidance" class="mt-2 text-sm text-slate-500" data-guidance="unknown">
+        <section aria-labelledby="meet-title" class="border-t border-slate-200/70 pt-6" data-test-case-guidance>
+          <h2 id="meet-title" class="text-sm font-semibold text-slate-900">What Orbit says about it now</h2>
+          <p class="mt-1 text-xs text-slate-500">The checks every run starts with. Nothing has run.</p>
+          <p v-if="!guidance" class="mt-3 text-sm text-slate-500" data-guidance="unknown">
             {{ !definition ? 'Choose a Definition first.' : !current.readable ? 'Once the JSON is a Value, this says how Orbit would meet it.' : 'Loading this workspace’s Definitions…' }}
           </p>
-          <p v-else-if="guidance.accepted" class="mt-2 text-sm font-medium text-emerald-700" data-guidance="accepted">Orbit would accept it.</p>
+          <p v-else-if="guidance.accepted" class="mt-3 text-sm font-medium text-emerald-700" data-guidance="accepted">Orbit would accept it.</p>
           <template v-else>
-            <p class="mt-2 text-sm font-medium text-amber-800" data-guidance="refused">Orbit would refuse it:</p>
+            <p class="mt-3 text-sm font-medium text-amber-800" data-guidance="refused">Orbit would refuse it:</p>
             <ul class="mt-1 list-disc pl-5 text-sm text-slate-700" data-guidance-reasons>
               <li v-for="r in rejectionWords(guidance.rejection)" :key="r">{{ r }}</li>
             </ul>
@@ -315,7 +307,8 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
       </template>
       <template #status>
         <p v-if="held && saving" role="status">Still saving. You can leave once Orbit has answered.</p>
-        <p v-else-if="mayEdit" class="hidden sm:block">Saving makes revision {{ nextRevision }}</p>
+        <p v-else-if="mayEdit" class="hidden sm:block" data-test-case-revision>{{ testCase ? `Revision ${nextRevision - 1}. Saving makes revision ${nextRevision}` : 'Saving makes revision 1' }}</p>
+        <p v-else class="hidden sm:block" data-test-case-revision>Revision {{ nextRevision - 1 }}</p>
       </template>
       <NuxtLink :to="testSuitePath(workspaceId, workflow.id)" class="link text-sm" data-test-case-cancel>{{ mayEdit ? 'Cancel' : 'Back to the Test suite' }}</NuxtLink>
       <button v-if="mayEdit" type="submit" class="btn-primary" :disabled="!ready" :aria-busy="saving" data-test-case-save>

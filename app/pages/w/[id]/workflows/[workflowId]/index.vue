@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A Workflow's overview: its home (Mission 9.3.1), one of its places beside its Test suite and its
-// Executions (WorkflowPlaceHeader). What it is (name and description, editable by those who may), its
+// Executions (WorkflowPlaceHeader). What it is (name and description; edited by themselves, at their own
+// address, by those who may: details.vue), its
 // draft as saved (a draft revision, never a published version), and the journey as saved (read-only:
 // its Input, the steps connected after it and the contracts established at each, said with the
 // Designer's own derivations: overview.ts). Beside it, compact summaries leading to their own places:
@@ -13,7 +14,6 @@ import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { ExecutionSummary } from '~~/server/utils/executions'
 import type { MappingStepSummary } from '~~/server/utils/mappings'
 import type { TestSuite } from '~~/server/utils/testCases'
-import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
@@ -21,12 +21,11 @@ import { catalogueKey } from '~/definitions/library'
 import ExecutionMark from '~/executions/ExecutionMark.vue'
 import { executionPath, momentOf, outcomeWords, personWords } from '~/executions/words'
 import { mappingStanding } from '~/mappings/standing'
-import { designerPath, newTestCasePath, testSuiteKey, testSuitePath, workflowRunsPath, workflowsKey } from '~/workflows/library'
+import { designerPath, newTestCasePath, testSuiteKey, testSuitePath, workflowRunsPath } from '~/workflows/library'
 import { journeyOf } from '~/workflows/overview'
 import { useWorkflowPlace } from '~/workflows/place'
 import StepIcon from '~/workflows/StepIcon.vue'
 import type { StepLook } from '~/workflows/steps'
-import WorkflowDetailsForm from '~/workflows/WorkflowDetailsForm.vue'
 import WorkflowPlaceHeader from '~/workflows/WorkflowPlaceHeader.vue'
 import WorkflowPlaceStates from '~/workflows/WorkflowPlaceStates.vue'
 
@@ -36,13 +35,6 @@ const back = computed(() => workspaceBack(route.path, ws.value.id))
 
 if (typeof route.query.mapping === 'string') {
   await navigateTo(designerPath(ws.value.id, id.value, route.query.mapping), { replace: true })
-}
-
-// --- Its name and description: edited in place, by those who may ---
-const editing = ref(false)
-function onSaved(saved: WorkflowDetail) {
-  workflow.value = saved
-  clearNuxtData(workflowsKey(ws.value.id)) // the Library asks again next time
 }
 
 // --- The journey as saved: the Definitions it names and how its Transform steps' Mappings stand ---
@@ -81,14 +73,6 @@ async function retryJourney() {
   await Promise.all([catalogueError.value ? refreshCatalogue() : null, mappingError.value ? refreshMappings() : null])
   retryingJourney.value = false
 }
-// The latest, loaded after a refused save: someone else saved it, perhaps with other steps, other
-// Definitions or other Mappings. What was known about the earlier composition is set aside (the journey
-// says it's loading meanwhile, never the old standing against the new steps) and asked for again.
-async function onLatest(latest: WorkflowDetail) {
-  onSaved(latest)
-  clearNuxtData([catalogueKey(ws.value.id), `workflow-mappings:${id.value}`])
-  await Promise.all([refreshCatalogue(), refreshMappings()])
-}
 const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
 const appearanceOf = (ref: DefinitionRef) => catalogue.value?.find(ref.id)?.appearance ?? null
 const TONE = { quiet: 'text-slate-500', problem: 'text-amber-700', ready: 'text-emerald-700' } as const
@@ -115,12 +99,7 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
 
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
       <!-- What it is, its draft as saved, the ways onward and between its places -->
-      <WorkflowDetailsForm v-if="editing" :workflow="workflow!" :workspace-id="ws.id" @saved="onSaved" @latest="onLatest" @done="editing = false" />
-      <WorkflowPlaceHeader v-else :workflow="workflow!" :workspace-id="ws.id" current="overview" described>
-        <template v-if="workflow!.mayEdit" #meta>
-          · <button type="button" class="link" data-overview-edit @click="editing = true">Edit details</button>
-        </template>
-      </WorkflowPlaceHeader>
+      <WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="overview" />
 
       <!-- The journey and, beside it, its summaries: side by side where there's room (.page-columns), stacked otherwise -->
       <div v-if="workflow" class="page-columns mt-10">

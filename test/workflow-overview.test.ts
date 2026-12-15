@@ -104,7 +104,7 @@ describe('the ways between places', () => {
     const header = source('app/workflows/WorkflowPlaceHeader.vue')
     expect(header).toMatch(/:to="newExecutionPath\(workspaceId, workflow\.id\)"[^>]*data-overview-run/)
     expect(header).toMatch(/:to="designerPath\(workspaceId, workflow\.id\)"[^>]*data-overview-designer/)
-    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader v-else')
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="overview" />')
   })
 })
 
@@ -112,8 +112,18 @@ describe('the overview, as built', () => {
   const page = source('app/pages/w/[id]/workflows/[workflowId]/index.vue')
   const form = source('app/workflows/WorkflowDetailsForm.vue')
 
-  it('offers editing its details only to those who may, saved the Designer’s way (the same draft editor, its steps untouched)', () => {
-    expect(page).toMatch(/<template v-if="workflow!\.mayEdit" #meta>[\s\S]*data-overview-edit/)
+  it('offers editing its details only to those who may, by themselves, saved the Designer’s way (the same draft editor, its steps untouched)', () => {
+    const header = source('app/workflows/WorkflowPlaceHeader.vue')
+    expect(header).toMatch(/v-if="workflow\.mayEdit"\s+:to="workflowDetailsPath\(workspaceId, workflow\.id, current\)"/)
+    expect(header).toMatch(/:aria-label="`Edit the name and description of \$\{workflow\.draft\.name\}`"\s+title="Edit its name and description"/)
+    expect(header).toContain('<p v-if="workflow.draft.description"') // always, in every place
+    expect(page).not.toContain('WorkflowDetailsForm')
+    const details = source('app/pages/w/[id]/workflows/[workflowId]/details.vue')
+    expect(details).toContain('<WorkflowDetailsForm v-else')
+    expect(details).toContain('<FocusedContext')
+    const shown = details.slice(details.indexOf('<template>'))
+    expect(shown).not.toMatch(/WorkflowPlaceHeader|journey|data-workflow-places|data-overview-run|data-overview-designer/i)
+    expect(details).toContain('const done = () => navigateTo(back.value)')
     expect(form).toContain('createDraftEditor({')
     expect(form).not.toMatch(/editor\.edit\(\{ graph/)
     expect(form).toContain('Saving makes draft revision {{ saved.draft.revision + 1 }}')
@@ -135,12 +145,14 @@ describe('the overview, as built', () => {
     expect(page).toMatch(/v-if="mappingError && !mappingAnswer"[^>]*data-journey-mappings-failed/)
   })
 
-  it('asks again for the Definitions and Mappings when the latest is loaded, saying it’s loading meanwhile', () => {
+  it('asks again for the Definitions and Mappings when the latest is loaded in its details, so the Overview says its journey anew', () => {
     expect(form).toContain("emit('latest', latest)")
     expect(form).not.toContain("emit('saved', latest)")
-    expect(page).toContain('@latest="onLatest"')
-    expect(page).toContain('clearNuxtData([catalogueKey(ws.value.id), `workflow-mappings:${id.value}`])\n  await Promise.all([refreshCatalogue(), refreshMappings()])')
-    // The keys cleared are the ones the journey's fetches use.
+    const details = source('app/pages/w/[id]/workflows/[workflowId]/details.vue')
+    expect(details).toContain('@latest="onLatest"')
+    expect(details).toContain('clearNuxtData([catalogueKey(ws.value.id), `workflow-mappings:${id.value}`])')
+    // The keys cleared are the ones the journey's fetches use (its Mappings are asked for anew on every visit).
+    expect(page).toContain('getCachedData: () => undefined,')
     expect(page).toContain('key: catalogueKey(ws.value.id),')
     expect(page).toContain('key: () => `workflow-mappings:${id.value}`,')
   })
