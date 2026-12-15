@@ -13,7 +13,8 @@ import { setSignOutCheck, signOutWith } from '../app/utils/signOut'
 import { createDraftEditor } from '../app/workflows/draftEditor'
 import { newWorkflowPath, searchWorkflows, workflowPath, workflowsPath, workflowsState, workflowsViewOf } from '../app/workflows/library'
 import { createNewWorkflowForm } from '../app/workflows/newWorkflow'
-import { CARD, STEP_CHOICES, committedMoves, placeNewStep, stepCard, stepLinks, unavailable } from '../app/workflows/steps'
+import { CARD, STEP_CHOICES, type StepLook, committedMoves, placeNewStep, stepCard, stepLinks, unavailable } from '../app/workflows/steps'
+import { mappingStanding } from '../app/mappings/standing'
 import { type WorkflowGraph, WORKFLOW_STEPS_MAX, addStep, configureInput, connect, isStepId, moveSteps, removeStep } from '../shared/features/workflowGraph'
 
 const at = '2026-12-06T10:00:00.000Z'
@@ -184,6 +185,31 @@ describe('The Designer’s draft', () => {
     expect(editor.request().basedOn).toBe(4)
   })
 
+  it('keeps edits made while a save is with the server, as unsaved changes to the revision it made', async () => {
+    const answer = deferred<{ changed: boolean; workflow: WorkflowDetail }>()
+    const editor = editorWith(() => answer.promise)
+    editor.edit({ name: 'Sent' })
+    const saving = editor.submit()
+    editor.edit({ name: 'Sent, then more', description: 'Typed while saving.' })
+    answer.resolve({ changed: true, workflow: withDraft({ revision: 4, name: 'Sent' }) })
+    await saving
+    expect([editor.saved.value.draft.revision, editor.saved.value.draft.name]).toEqual([4, 'Sent']) // what's saved: what was sent
+    expect([editor.name.value, editor.description.value, editor.status.value, editor.ready.value]).toEqual(['Sent, then more', 'Typed while saving.', 'unsaved', true])
+    expect(editor.request().basedOn).toBe(4) // the next save starts from the revision just made
+  })
+
+  it('takes what the server answered when nothing was edited while it answered (or an edit was undone)', async () => {
+    const answer = deferred<{ changed: boolean; workflow: WorkflowDetail }>()
+    const editor = editorWith(() => answer.promise)
+    editor.edit({ name: '  Sent ' })
+    const saving = editor.submit()
+    editor.edit({ name: 'Briefly' })
+    editor.edit({ name: '  Sent ' })
+    answer.resolve({ changed: true, workflow: withDraft({ revision: 4, name: 'Sent' }) })
+    await saving
+    expect([editor.name.value, editor.status.value]).toEqual(['Sent', 'saved'])
+  })
+
   it('keeps every edit when a save fails, and says nothing was saved', async () => {
     const editor = editorWith(async () => { throw refusal(503) })
     editor.edit({ name: 'Mine', description: 'All of it.' })
@@ -283,9 +309,32 @@ describe('Editing the graph in the Designer', () => {
     expect(g.steps.map((s) => stepCard(g, s))).toEqual([
       { badge: 'Start', icon: 'input', title: 'Input', kind: 'Where it begins', identity: null, note: 'What are we starting with?', tone: 'quiet', contract: null },
       { badge: '1', icon: 'console', title: 'Console', kind: 'Feature v1', identity: 'orbit.console@1', note: 'Nothing to set up', tone: 'quiet', contract: null },
-      { badge: '–', icon: 'transform', title: 'Transform', kind: 'Feature v1', identity: 'orbit.transform@1', note: 'Not set up yet', tone: 'quiet', contract: null },
+      // Nothing looked up yet: how its Mapping stands isn't known, so it's never "Not set up yet".
+      { badge: '–', icon: 'transform', title: 'Transform', kind: 'Feature v1', identity: 'orbit.transform@1', note: 'Loading its Mapping…', tone: 'quiet', contract: null },
     ])
     expect(stepLinks(g, ID(2))).toEqual({ from: { key: `${ID(1)}->${ID(2)}`, label: 'Input' }, to: null, count: 1 })
+  })
+
+  it('says a Transform step is loading until its Mapping’s standing is known, and “Not set up yet” only when the summary says so', () => {
+    const g = built()
+    const transform = g.steps[2]!
+    const look = (mapping: StepLook['mapping'], extra: Partial<StepLook> = {}): StepLook => ({ resolve: () => null, label: (r) => `v${r.version}`, appearance: () => null, mapping, ...extra })
+    expect(stepCard(g, transform, look(undefined)).note).toBe('Loading its Mapping…')
+    expect(stepCard(g, transform, look(() => null)).note).toBe('Loading its Mapping…') // on its way
+    expect(stepCard(g, transform, look(() => mappingStanding(null))).note).toBe('Not set up yet') // the summary says nothing exists
+    expect(stepCard(g, transform, look(() => ({ note: 'Its Mapping couldn’t be loaded', tone: 'problem', draft: null, builds: null, started: true })))).toMatchObject({ note: 'Its Mapping couldn’t be loaded', tone: 'problem' })
+    // A Console has nothing to set up, whatever is or isn't known.
+    expect(stepCard(g, g.steps[1]!, look(() => null)).note).toBe('Nothing to set up')
+  })
+
+  it('says an Input’s Definition couldn’t be loaded when the Definitions couldn’t be, never that it can’t be found', () => {
+    let g = built()
+    g = configureInput(g, ID(1), { definition: { id: '10000000-0000-4000-8000-000000000001', version: 2 } })
+    const failed: StepLook = { failed: true, resolve: () => null, label: (r) => `v${r.version}`, appearance: () => null, mapping: () => mappingStanding(null) }
+    expect(stepCard(g, g.steps[0]!, failed)).toMatchObject({ note: 'Its Definition couldn’t be loaded', tone: 'problem', contract: { label: 'v2' } })
+    expect(stepCard(g, g.steps[0]!, undefined).note).toBe('Loading its Definition…')
+    // Mappings still stand as their own summary says.
+    expect(stepCard(g, g.steps[2]!, failed).note).toBe('Not set up yet')
   })
 
   it('keeps a move only once it ends, in whole units, and only when it’s really somewhere else', () => {
@@ -475,5 +524,24 @@ describe('What the Designer offers, and doesn’t', () => {
       for (const absent of [/>\s*Run\b/, /Publish/, /Execut/i, /\bhealth/i, /compatib/i]) expect(shown, file).not.toMatch(absent)
     }
     expect(template).toContain('No steps yet')
+  })
+
+  it('holds still while the latest is on its way, then asks again for its Definitions and Mappings', () => {
+    const designer = source('app/workflows/WorkflowDesigner.vue').replace(/\r\n/g, '\n')
+    expect(designer).toContain('const editable = computed(() => mayEdit.value && !loadingLatest.value)')
+    const template = designer.slice(designer.indexOf('<template>'))
+    expect(template).not.toContain(':editable="mayEdit"') // the canvas, inspector, sample and canvas tools all hold still
+    expect(template.match(/:editable="editable"/g)).toHaveLength(4)
+    expect(template.match(/:readonly="loadingLatest"/g)).toHaveLength(2)
+    expect(designer).toContain('if (!editable.value) return // (the Designer holds still')
+    expect(designer).toContain("editor.reset(await $fetch<WorkflowDetail>(url))\n    clearNuxtData([catalogueKey(props.workspace.id), `workflow-mappings:${props.workflow.id}`])\n    void Promise.all([refreshCatalogue(), refreshMappings()])")
+    // The keys cleared are the ones its fetches use.
+    expect(designer).toContain('key: catalogueKey(props.workspace.id),')
+    expect(designer).toContain('key: `workflow-mappings:${props.workflow.id}`,')
+  })
+
+  it('says the Definitions couldn’t be loaded, rather than nothing or “can’t be found”', () => {
+    const designer = source('app/workflows/WorkflowDesigner.vue')
+    expect(designer).toContain("if (catalogueError.value) return { failed: true, resolve: () => null, label: (ref) => `v${ref.version}`, appearance: () => null, mapping: standingOf }")
   })
 })

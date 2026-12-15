@@ -11,10 +11,12 @@
 //   - Each save says which revision it started from. If someone else saved meanwhile, it's refused:
 //     the edits stay here, nothing is merged, and the person chooses to load the latest instead.
 //   - A failed save keeps every edit exactly as made, and says why.
-//   - Once saved, what the server answered is what's saved.
+//   - Once saved, what the server answered is what's saved. Edits made while it was answering were
+//     made on top of exactly what it saved (nobody else saved in between, or it would have refused),
+//     so they stay, as unsaved changes to the new revision: nothing is lost, and nothing is merged.
 import { computed, ref } from 'vue'
 import { type WorkflowDraftContent, sameDraft, workflowDescriptionProblem, workflowNameProblem } from '#shared/features/workflows'
-import { type WorkflowGraph, parseGraph, withInput } from '#shared/features/workflowGraph'
+import { type WorkflowGraph, canonicalGraph, parseGraph, withInput } from '#shared/features/workflowGraph'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { statusOf } from '../definitions/library'
 import { failureWords } from './failure'
@@ -91,9 +93,15 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     if (!ready.value) return null
     saving.value = true
     refused.value = []
+    const sent = { name: name.value, description: description.value, graph: canonicalGraph(graph.value) }
     try {
       const answer = await options.save(request())
-      reset(answer.workflow)
+      const editedMeanwhile = name.value !== sent.name || description.value !== sent.description || canonicalGraph(graph.value) !== sent.graph
+      if (!editedMeanwhile) reset(answer.workflow)
+      else {
+        saved.value = asInput(answer.workflow)
+        stale.value = null
+      }
       return answer
     } catch (error) {
       const data = (error as { data?: { data?: { reason?: unknown; latest?: unknown } } } | null)?.data?.data

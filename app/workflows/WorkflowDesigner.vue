@@ -16,8 +16,12 @@
   The draft as saved and the edits here are kept apart (draftEditor.ts): the toolbar always says
   which you're looking at. Unsaved edits are protected like any unsaved work (definitions/leaving.ts):
   leaving, reloading, closing the tab and signing out ask first; a save that's with the server holds
-  them; a failed or refused save keeps every edit. If someone else saved meanwhile, nothing is
-  merged: you choose to load the latest.
+  them; a failed or refused save keeps every edit, and edits made while a save is with the server stay
+  (as unsaved changes to the revision it makes). If someone else saved meanwhile, nothing is merged:
+  you choose to load the latest, and the Designer holds still until it's here.
+
+  How each step stands is said only once it's known: while the Definitions or the Mappings' summaries
+  are on their way, the cards say they're loading; if they couldn't be loaded, they say that.
 -->
 <script setup lang="ts">
 import type { WorkflowDetail } from '~~/server/utils/workflows'
@@ -56,6 +60,8 @@ const editor = createDraftEditor({
 })
 const { saved, name, description, graph, saving, stale, dirty, shown, ready, status } = editor
 const mayEdit = computed(() => saved.value.mayEdit)
+/** Whether the draft can be changed right now: not while the latest is on its way (see loadLatest). */
+const editable = computed(() => mayEdit.value && !loadingLatest.value)
 const title = computed(() => name.value.trim() || saved.value.draft.name)
 useHead({ title: () => `${saved.value.draft.name} · ${props.workspace.name} · Orbit` })
 
@@ -124,6 +130,7 @@ function refuse(reason: string) {
   refusalTimer = setTimeout(() => { refusal.value = null }, 6000)
 }
 function change(next: typeof graph.value) {
+  if (!editable.value) return // (the Designer holds still while the latest is on its way: nothing offers a change then)
   refusal.value = null
   editor.edit({ graph: next })
 }
@@ -171,7 +178,7 @@ const removingWhat = computed(() => {
   return `${what} with it. Nothing is saved until you save the draft.`
 })
 function askRemove(id: string) {
-  if (!mayEdit.value) return
+  if (!editable.value) return
   if (connectionsOf(graph.value, id).length) removing.value = id
   else finishRemove(id)
 }
@@ -199,9 +206,13 @@ const standingOf = (stepId: string) => {
 }
 /** What a Transform step builds once it has applied a Mapping: what it hands on. */
 const appliedOutput = (stepId: string) => summaryOf(stepId)?.applied?.output ?? null
+// While the Definitions are on their way there's no look (each card says it's loading); if they couldn't
+// be loaded, the cards say so (and Mappings still stand as their own summary says).
 const look = computed<StepLook | undefined>(() => {
   const c = catalogue.value
-  return c ? { resolve: c.resolve, label: c.label, appearance: (ref) => c.find(ref.id)?.appearance ?? null, mapping: standingOf } : undefined
+  if (c) return { resolve: c.resolve, label: c.label, appearance: (ref) => c.find(ref.id)?.appearance ?? null, mapping: standingOf }
+  if (catalogueError.value) return { failed: true, resolve: () => null, label: (ref) => `v${ref.version}`, appearance: () => null, mapping: standingOf }
+  return undefined
 })
 const route = useRoute()
 const router = useRouter()
@@ -258,7 +269,10 @@ function revertAll() {
   refusal.value = null
 }
 
-// Someone else saved meanwhile: load theirs, after asking (it replaces the edits here).
+// Someone else saved meanwhile: load theirs, after asking (it replaces the edits here). While it's on its
+// way the Designer holds still (`editable`): anything done meanwhile would be on top of the draft being
+// replaced. Once it's here, what was known about the earlier composition (its Definitions and how its
+// Mappings stand) is set aside and asked for again; the cards say they're loading meanwhile.
 const confirmingLatest = ref(false)
 const loadingLatest = ref(false)
 const latestFailed = ref(false)
@@ -268,6 +282,8 @@ async function loadLatest() {
   latestFailed.value = false
   try {
     editor.reset(await $fetch<WorkflowDetail>(url))
+    clearNuxtData([catalogueKey(props.workspace.id), `workflow-mappings:${props.workflow.id}`])
+    void Promise.all([refreshCatalogue(), refreshMappings()])
   } catch {
     latestFailed.value = true
   } finally {
@@ -291,7 +307,7 @@ async function loadLatest() {
       <WorkflowCanvas
         ref="canvas"
         :graph="graph"
-        :editable="mayEdit"
+        :editable="editable"
         :selected="selected"
         :look="look"
         @select="selected = $event"
@@ -309,7 +325,7 @@ async function loadLatest() {
           <h2 class="text-base font-semibold text-slate-900">No steps yet</h2>
           <p class="text-sm text-pretty text-slate-500">{{ mayEdit ? 'Every journey begins with an Input. Add one, then what happens next.' : 'Nothing has been added to this Workflow yet.' }}</p>
           <div v-if="mayEdit" class="relative mt-1">
-            <button type="button" class="btn-primary" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" data-empty-add-step @click="openCatalogue('empty', $event)">
+            <button type="button" class="btn-primary" aria-haspopup="menu" :aria-expanded="catalogueOpen === 'empty'" :disabled="!editable" data-empty-add-step @click="openCatalogue('empty', $event)">
               <StepIcon name="plus" class="size-4" />
               Add step
             </button>
@@ -327,7 +343,7 @@ async function loadLatest() {
       :definition="selectedInput.definition"
       :sample="selectedInput.sample"
       :catalogue="catalogue"
-      :editable="mayEdit"
+      :editable="editable"
       @back="sampleOpen = false"
       @change="setSample"
     />
@@ -336,7 +352,7 @@ async function loadLatest() {
       :key="selected"
       :graph="graph"
       :id="selected"
-      :editable="mayEdit"
+      :editable="editable"
       :workspace-id="workspace.id"
       :catalogue="catalogue"
       :catalogue-failed="!!catalogueError"
@@ -389,7 +405,7 @@ async function loadLatest() {
             <path d="M10.9 2.7a1.5 1.5 0 0 1 2.1 2.1L5.6 12.3l-2.8.7.7-2.8 7.4-7.5Z" /><path d="m9.8 3.8 2.3 2.3" />
           </svg>
         </button>
-        <button v-if="mayEdit && dirty" type="button" class="btn-icon btn-compact rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" data-revert-all @click="revertAll">
+        <button v-if="mayEdit && dirty" type="button" class="btn-icon btn-compact rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" :disabled="loadingLatest" data-revert-all @click="revertAll">
           <StepIcon name="undo" class="size-4" />
         </button>
         <button v-if="mayEdit" type="button" class="btn-primary btn-compact ml-1 rounded-full" :disabled="!ready" data-save-draft @click="save" :aria-busy="saving">
@@ -417,12 +433,12 @@ async function loadLatest() {
       <div class="px-5 pt-3 pb-5">
         <template v-if="mayEdit">
           <label for="workflow-name" class="block text-sm font-medium text-slate-700">Name</label>
-          <input id="workflow-name" ref="nameInput" :value="name" type="text" maxlength="64" autocomplete="off" class="field" data-workflow-name-input @input="editor.edit({ name: ($event.target as HTMLInputElement).value })">
+          <input id="workflow-name" ref="nameInput" :value="name" type="text" maxlength="64" autocomplete="off" class="field" :readonly="loadingLatest" data-workflow-name-input @input="editor.edit({ name: ($event.target as HTMLInputElement).value })">
           <label for="workflow-description" class="mt-4 flex items-baseline justify-between text-sm font-medium text-slate-700">
             <span>Description <span class="font-normal text-slate-400">Optional</span></span>
             <span class="text-xs font-normal text-slate-400" aria-hidden="true">{{ [...description].length }}/280</span>
           </label>
-          <textarea id="workflow-description" :value="description" rows="3" maxlength="280" class="field resize-none" placeholder="What it’s for, in a sentence" data-workflow-description-input @input="editor.edit({ description: ($event.target as HTMLTextAreaElement).value })" />
+          <textarea id="workflow-description" :value="description" rows="3" maxlength="280" class="field resize-none" placeholder="What it’s for, in a sentence" :readonly="loadingLatest" data-workflow-description-input @input="editor.edit({ description: ($event.target as HTMLTextAreaElement).value })" />
           <!-- Phones: what the floating message says, here in the sheet that would cover it -->
           <div v-if="shown.length || latestFailed" class="mt-3 rounded-2xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 sm:hidden" data-details-problems>
             <ul class="flex flex-col gap-1"><li v-for="p in shown" :key="p">{{ p }}</li></ul>
@@ -482,7 +498,7 @@ async function loadLatest() {
         class="pointer-events-auto"
         :class="{ 'max-lg:hidden': selected, 'max-sm:hidden': detailsOpen }"
         :graph="graph"
-        :editable="mayEdit"
+        :editable="editable"
         :open="catalogueOpen === 'canvas'"
         @toggle="openCatalogue('canvas', $event)"
         @choose="add"
