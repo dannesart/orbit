@@ -464,5 +464,12 @@ describe('Running a Workflow over HTTP', () => {
     expect(said.data).toEqual({ reason: 'rejected', rejection: { reason: 'invalid_value', issues: [{ problem: 'unexpected', path: ['age'] }] } })
     expect(JSON.stringify(said)).not.toContain('Zelda')
     expect((await (await api(runs, w.member)).json()).executions).toHaveLength(1)
+    // One Workflow's runs (its overview): only its own; an id that isn't one is refused.
+    const its = await api(`${runs}?workflow=${workflow.id}`, w.member)
+    expect(its.status).toBe(200)
+    expect(its.headers.get('cache-control')).toBe('private, no-store')
+    expect((await its.json()).executions.map((e: { workflow: { id: string }; revision: number }) => [e.workflow.id, e.revision])).toEqual([[workflow.id, 2]])
+    expect((await (await api(`${runs}?workflow=${randomUUID()}`, w.member)).json()).executions).toEqual([])
+    expect((await api(`${runs}?workflow=not-an-id`, w.member)).status).toBe(400)
   })
 })

@@ -3,19 +3,36 @@
 // none yet, one thing to do: New execution. Every member may run and look. An empty list is only ever
 // the server's answer; loading and failure are said as what they are. No dashboard: the runs are the
 // thing to see.
+//
+// With ?workflow=<id> (a Workflow overview's "See all its runs"), only that Workflow's runs, said so,
+// with the way to every run.
 import type { ExecutionSummary } from '~~/server/utils/executions'
+import type { WorkflowDetail } from '~~/server/utils/workflows'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
 import ExecutionMark from '~/executions/ExecutionMark.vue'
-import { executionPath, executionsKey, momentOf, newExecutionPath, outcomeWords, personWords } from '~/executions/words'
+import { executionPath, executionsKey, executionsPath, momentOf, newExecutionPath, outcomeWords, personWords } from '~/executions/words'
+import { workflowPath } from '~/workflows/library'
 
 const { workspace: ws } = useCurrentWorkspace()
 useHead({ title: () => `Executions · ${ws.value.name} · Orbit` })
 const account = useAccount()
+const route = useRoute()
+/** One Workflow's runs only, when the address says so. */
+const only = computed(() => (typeof route.query.workflow === 'string' && route.query.workflow ? route.query.workflow : null))
 
-const { data, pending, error, refresh } = useFetch<{ executions: ExecutionSummary[] }>(() => `/api/workspaces/${ws.value.id}/executions`, {
-  key: executionsKey(ws.value.id),
+const { data, pending, error, refresh } = useFetch<{ executions: ExecutionSummary[] }>(() => `/api/workspaces/${ws.value.id}/executions${only.value ? `?workflow=${encodeURIComponent(only.value)}` : ''}`, {
+  key: () => (only.value ? `${executionsKey(ws.value.id)}:workflow:${only.value}` : executionsKey(ws.value.id)),
   lazy: true,
+  // One Workflow's runs are asked afresh each time (a run started elsewhere clears only the full list).
+  getCachedData: only.value ? () => undefined : undefined,
+})
+/** The Workflow whose runs these are, as it's named now (lazily, never blocking the list). */
+const { data: onlyWorkflow } = useFetch<WorkflowDetail>(() => `/api/workspaces/${ws.value.id}/workflows/${only.value}`, {
+  key: () => `workflow:${ws.value.id}:${only.value}:named`,
+  lazy: true,
+  immediate: !!only.value,
+  watch: [only],
 })
 watch(error, (e) => {
   if (statusOf(e) === 401) {
@@ -38,11 +55,16 @@ async function retry() {
   <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="state === 'loading'">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
       <h1 class="page-title">Executions</h1>
-      <NuxtLink v-if="state === 'ready'" :to="newExecutionPath(ws.id)" class="btn-primary ml-auto" data-new-execution>
+      <NuxtLink v-if="state === 'ready'" :to="newExecutionPath(ws.id, only ?? undefined)" class="btn-primary ml-auto" data-new-execution>
         <DefinitionsIcon name="plus" class="size-4" />
         New execution
       </NuxtLink>
     </div>
+    <p v-if="only" class="mt-2 text-sm text-slate-500" data-executions-only>
+      Only the runs of
+      <NuxtLink :to="workflowPath(ws.id, only)" class="link">{{ onlyWorkflow?.draft.name ?? 'one Workflow' }}</NuxtLink>
+      · <NuxtLink :to="executionsPath(ws.id)" class="link" data-executions-show-all>Show every run</NuxtLink>
+    </p>
 
     <div v-if="state === 'loading'" class="mt-8 flex items-center gap-2 text-sm text-slate-500" role="status" data-executions-loading>
       <Spinner />
@@ -58,9 +80,9 @@ async function retry() {
     <!-- None yet: one obvious thing to do -->
     <section v-else-if="state === 'empty'" class="mx-auto mt-16 flex max-w-md flex-col items-center text-center sm:mt-24" data-executions-empty>
       <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="executions" class="size-7" /></span>
-      <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">Run a Workflow, and see what happens</p>
+      <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">{{ only ? 'It hasn’t run yet' : 'Run a Workflow, and see what happens' }}</p>
       <p class="mt-1.5 text-sm text-pretty text-slate-500">It starts with what you give it, and every step runs for real. Each run is kept here.</p>
-      <NuxtLink :to="newExecutionPath(ws.id)" class="btn-primary mt-6" data-first-execution>
+      <NuxtLink :to="newExecutionPath(ws.id, only ?? undefined)" class="btn-primary mt-6" data-first-execution>
         <DefinitionsIcon name="plus" class="size-4" />
         New execution
       </NuxtLink>

@@ -26,7 +26,7 @@ import { type KeptShown, type RunContext, type ShownStep, type ShownValues, runA
 import { UNCONFIRMED_RUN, executionPath, executionsKey, executionsPath, rejectionWords } from '~/executions/words'
 import { clearPlace, exampleFields, problemsOf, setAuthored } from '~/workflows/exampleEditor'
 import ExampleValues from '~/workflows/ExampleValues.vue'
-import { workflowPath, workflowsKey } from '~/workflows/library'
+import { designerPath, workflowsKey } from '~/workflows/library'
 import WorkflowTile from '~/workflows/WorkflowTile.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
@@ -209,7 +209,7 @@ const updated = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
           </div>
           <p v-else-if="!expects" class="mt-3 text-sm text-slate-600" data-run-unconfigured>
             Its Input doesn’t say what it starts with yet.
-            <NuxtLink :to="workflowPath(ws.id, choice.id)" class="link">Choose it in the Designer</NuxtLink>, then run it here.
+            <NuxtLink :to="designerPath(ws.id, choice.id)" class="link">Choose it in the Designer</NuxtLink>, then run it here.
           </p>
           <p v-else-if="!version" class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
             {{ label(expects) }} can’t be found in this workspace, so there’s nothing to give it.
@@ -251,7 +251,7 @@ const updated = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
             <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="alert" data-run-problem>
               {{ problem.words }}
               <NuxtLink v-if="problem.unconfirmed" :to="executionsPath(ws.id)" class="link ml-1" data-check-executions>See Executions</NuxtLink>
-              <NuxtLink v-else-if="problem.designer" :to="workflowPath(ws.id, problem.workflowId)" class="link ml-1">Open it in the Designer</NuxtLink>
+              <NuxtLink v-else-if="problem.designer" :to="designerPath(ws.id, problem.workflowId)" class="link ml-1">Open it in the Designer</NuxtLink>
               <ul v-if="problem.details.length" class="mt-1.5 list-disc pl-5 text-xs" data-run-rejection><li v-for="d in problem.details" :key="d">{{ d }}</li></ul>
             </div>
           </template>

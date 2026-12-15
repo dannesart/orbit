@@ -1,0 +1,120 @@
+// Mission 9.3.1: a Workflow's overview. The journey is said with the Designer's own derivations; the
+// draft is said as a draft; the ways onward lead where they should. What a browser shows is checked
+// by hand (the PR's QA).
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import type { DefinitionRef } from '../shared/features/definitions'
+import type { WorkflowGraph } from '../shared/features/workflowGraph'
+import { designerPath, workflowPath } from '../app/workflows/library'
+import { RUNS_SHOWN, journeyOf, savedWords } from '../app/workflows/overview'
+import type { StepLook } from '../app/workflows/steps'
+
+const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const [START, TRANSFORM, CONSOLE, LOOSE] = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004']
+const PERSON: DefinitionRef = { id: '10000000-0000-4000-8000-000000000001', version: 1 }
+const BADGE: DefinitionRef = { id: '10000000-0000-4000-8000-000000000002', version: 1 }
+const graph: WorkflowGraph = {
+  steps: [
+    { id: CONSOLE, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 400, y: 0 } },
+    { id: START, kind: 'input', position: { x: 0, y: 0 }, definition: PERSON, sample: { firstName: 'Sample' } },
+    { id: TRANSFORM, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 200, y: 0 } },
+    { id: LOOSE, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 0, y: 300 } },
+  ],
+  connections: [{ source: START, target: TRANSFORM }, { source: TRANSFORM, target: CONSOLE }],
+}
+const look: StepLook = {
+  resolve: (ref) => ([PERSON, BADGE].some((d) => d.id === ref.id && d.version === ref.version) ? { fields: [] } as never : null),
+  label: (ref) => (ref.id === PERSON.id ? 'Person · v1' : 'Badge · v1'),
+  appearance: () => null,
+  mapping: (id) => (id === TRANSFORM ? { note: 'Mapping v1 applied', tone: 'ready', draft: null, builds: BADGE, started: true } : null),
+}
+
+describe('the journey, as saved', () => {
+  it('follows the connections from the Input, whatever order the steps are saved in, and keeps unconnected steps apart', () => {
+    const j = journeyOf(graph, look, (id) => (id === TRANSFORM ? BADGE : null))
+    expect(j.path.map((s) => s.id)).toEqual([START, TRANSFORM, CONSOLE])
+    expect(j.apart.map((s) => s.id)).toEqual([LOOSE])
+  })
+
+  it('says what each step expects, receives and builds, only where it’s established', () => {
+    const [input, transform, console] = journeyOf(graph, look, (id) => (id === TRANSFORM ? BADGE : null)).path
+    expect(input!.card).toMatchObject({ note: 'Given each time it runs', tone: 'ready', contract: { label: 'Person · v1' }, detail: 'With a sample' })
+    expect(input!.receives).toBeNull()
+    expect(transform).toMatchObject({ receives: PERSON, mapping: true, card: { note: 'Mapping v1 applied', contract: { label: 'Badge · v1' } } })
+    expect(console).toMatchObject({ receives: BADGE, mapping: false, card: { note: 'Nothing to set up', contract: null } })
+  })
+
+  it('never invents what a step receives: nothing applied, nothing known after it', () => {
+    const [, transform, console] = journeyOf(graph, look, () => null).path
+    expect(transform!.receives).toEqual(PERSON)
+    expect(console!.receives).toBeNull()
+  })
+
+  it('reads an unconfigured Input as the question it is, and a lone Input as a journey not yet connected', () => {
+    const lone: WorkflowGraph = { steps: [{ id: START, kind: 'input', position: { x: 0, y: 0 } }], connections: [] }
+    const j = journeyOf(lone, look)
+    expect(j.path).toHaveLength(1)
+    expect(j.path[0]!.card.note).toBe('What are we starting with?')
+    expect(journeyOf({ steps: [], connections: [] }, look)).toEqual({ path: [], apart: [] })
+  })
+
+  it('says the draft as a draft revision, never a version', () => {
+    expect(savedWords(8, '2026-12-14T22:11:57.082Z')).toBe('Draft revision 8, saved 14 Dec 2026')
+    expect(savedWords(8, '2026-12-14T22:11:57.082Z')).not.toMatch(/version|publish/i)
+    expect(RUNS_SHOWN).toBe(5)
+  })
+})
+
+describe('the ways between places', () => {
+  it('opens a Workflow at its overview; its Designer, and a step’s Mapping in Mapping Studio, are below it', () => {
+    expect(workflowPath('w', 'f')).toBe('/w/w/workflows/f')
+    expect(designerPath('w', 'f')).toBe('/w/w/workflows/f/designer')
+    expect(designerPath('w', 'f', START)).toBe(`/w/w/workflows/f/designer?mapping=${START}`)
+    const library = source('app/pages/w/[id]/workflows/index.vue')
+    expect(library.match(/:to="workflowPath\(ws\.id, w\.id\)"/g)).toHaveLength(2) // grid and list both open the overview
+  })
+
+  it('takes a new Workflow straight into its Designer, and the Designer back to the overview', () => {
+    expect(source('app/pages/w/[id]/workflows/new.vue')).toContain('navigateTo(designerPath(ws.value.id, workflow.id), { replace: true })')
+    const designer = source('app/workflows/WorkflowDesigner.vue')
+    expect(designer).toMatch(/:to="workflowPath\(workspace\.id, saved\.id\)"[\s\S]{0,400}data-back-to-overview/)
+  })
+
+  it('keeps an address from before the overview working: ?mapping= still opens Mapping Studio', () => {
+    const page = source('app/pages/w/[id]/workflows/[workflowId]/index.vue')
+    expect(page).toContain("if (typeof route.query.mapping === 'string') {\n  await navigateTo(designerPath(ws.value.id, id.value, route.query.mapping), { replace: true })")
+  })
+
+  it('sends the Designer links in New execution to the Designer, and Run from the overview to New execution with it chosen', () => {
+    const run = source('app/pages/w/[id]/executions/new.vue')
+    expect(run).toContain('designerPath(ws.id, choice.id)')
+    expect(run).toContain('designerPath(ws.id, problem.workflowId)')
+    const page = source('app/pages/w/[id]/workflows/[workflowId]/index.vue')
+    expect(page).toMatch(/:to="newExecutionPath\(ws\.id, workflow\.id\)"[^>]*data-overview-run/)
+    expect(page).toMatch(/:to="designerPath\(ws\.id, workflow\.id\)"[^>]*data-overview-designer/)
+  })
+})
+
+describe('the overview, as built', () => {
+  const page = source('app/pages/w/[id]/workflows/[workflowId]/index.vue')
+  const form = source('app/workflows/WorkflowDetailsForm.vue')
+
+  it('offers editing its details only to those who may, saved the Designer’s way (the same draft editor, its steps untouched)', () => {
+    expect(page).toMatch(/<template v-if="workflow\.mayEdit">[\s\S]*data-overview-edit/)
+    expect(form).toContain('createDraftEditor({')
+    expect(form).not.toMatch(/editor\.edit\(\{ graph/)
+    expect(form).toContain('Saving makes draft revision {{ saved.draft.revision + 1 }}')
+    expect(form).toContain('<PageActions>')
+  })
+
+  it('shows its runs from the server’s own list of this Workflow’s runs, with the way to all of them', () => {
+    expect(page).toContain('/executions?workflow=${id.value}')
+    expect(page).toMatch(/runs\.length > RUNS_SHOWN[^>]*data-overview-all-runs/)
+    expect(page).toContain('draft revision {{ e.revision }}')
+  })
+
+  it('invents nothing: no published versions, no readiness to run, no counts it doesn’t have, no empty places for what doesn’t exist yet', () => {
+    const template = page.slice(page.indexOf('<template>'))
+    expect(template).not.toMatch(/publish|Version \d|ready to run|Test suite|Tests/i)
+  })
+})

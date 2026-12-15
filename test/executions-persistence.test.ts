@@ -251,6 +251,23 @@ describe('Running a Workflow', () => {
     expect(await getExecution(w.db, w.maker.id, w.ws, r.execution.id)).toMatchObject({ revision: 2, now: { revision: 3 }, outcome: 'succeeded' })
   })
 
+  it('lists one Workflow’s runs for its overview, each with the draft revision that ran; another workspace’s Workflow has none here', async () => {
+    const w = await world()
+    await w.applyProperties([w.INITIALS, P('age', prop('age'))])
+    const second = await createWorkflow(w.db, w.maker.id, w.ws, { name: 'Another' })
+    if (!second.ok) throw new Error('not made')
+    const first = await w.run(w.maker)
+    await w.saveWorkflow(w.graph({ firstName: 'Grace' }))
+    const later = await w.run(w.other)
+    if (!first.ok || !later.ok) throw new Error('no run')
+    const mine = (await listExecutions(w.db, w.other.id, w.ws, w.workflow))!.executions
+    expect(mine.map((e) => [e.id, e.revision])).toEqual([[later.execution.id, 3], [first.execution.id, 2]])
+    expect((await listExecutions(w.db, w.other.id, w.ws, second.workflow.id))!.executions).toEqual([])
+    const elsewhere = await world()
+    expect((await listExecutions(w.db, w.other.id, w.ws, elsewhere.workflow))!.executions).toEqual([])
+    expect(await listExecutions(w.db, w.outsider.id, w.ws, w.workflow)).toBeNull()
+  })
+
   it('is for members of the Workflow’s workspace only', async () => {
     const w = await world()
     const elsewhere = await world()

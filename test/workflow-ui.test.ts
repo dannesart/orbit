@@ -451,7 +451,7 @@ describe('What the Designer offers, and doesn’t', () => {
   const source = (f: string) => readFileSync(join(root, f), 'utf8')
 
   it('is immersive, and the workspace still decides first who may see it', () => {
-    expect(source('app/pages/w/[id]/workflows/[workflowId].vue')).toContain('definePageMeta({ immersive: true })')
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/designer.vue')).toContain('definePageMeta({ immersive: true })')
     const layout = source('app/pages/w/[id].vue')
     expect(layout).toContain('const context = await useWorkspace(String(route.params.id))')
     expect(layout).toMatch(/<NuxtPage v-if="immersive" \/>/)
@@ -462,7 +462,7 @@ describe('What the Designer offers, and doesn’t', () => {
     const template = designer.slice(designer.indexOf('<template>'))
     expect(template).toContain('data-save-draft')
     expect(template).toContain('data-open-details')
-    expect(template).toContain('data-back-to-workflows')
+    expect(template).toContain('data-back-to-overview') // the way back leads to the Workflow's overview, its home
     expect(template).toContain('data-empty-add-step')
     const tools = source('app/workflows/CanvasToolbar.vue')
     for (const tool of ['data-canvas-add-step', 'data-zoom-in', 'data-zoom-out', 'data-fit-view']) expect(tools).toContain(tool)
