@@ -12,6 +12,13 @@ export const designerPath = (workspaceId: string, workflowId: string, mapping?: 
   `/w/${workspaceId}/workflows/${workflowId}/designer${mapping ? `?mapping=${encodeURIComponent(mapping)}` : ''}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const workflowsKey = (workspaceId: string) => `workflows:${workspaceId}`
+/** A Workflow's own places, beside its Overview: its Test suite (and each Test case in it), and its runs. */
+export const testSuitePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests`
+export const newTestCasePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/new`
+export const testCasePath = (workspaceId: string, workflowId: string, testCaseId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/${testCaseId}`
+export const workflowRunsPath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/executions`
+/** A Workflow's Test suite, as asked for: fresh each time (a save elsewhere makes it stale). */
+export const testSuiteKey = (workspaceId: string, workflowId: string) => `test-suite:${workspaceId}:${workflowId}`
 
 /**
  * What the Library shows: still loading, the request failed, there are none, or the list. An empty

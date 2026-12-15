@@ -66,7 +66,7 @@ A "running" state, waiting, retrying, resuming and recovery from interruption ar
 
 When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
-**A Workflow's runs.** Its overview shows its own runs, newest first, each with the saved draft revision that ran. Executions can be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. The same list, filtered by the server: never counted or kept apart.
+**A Workflow's runs.** A Workflow has its own Executions place (`/w/:id/workflows/:workflowId/executions`): its own runs, newest first, each with the saved draft revision that ran. Its Overview shows only its latest run, with the way there. The workspace's Executions can still be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. One list everywhere (`app/executions/ExecutionsList.vue`), filtered by the server: never counted or kept apart.
 
 ## Who may
 

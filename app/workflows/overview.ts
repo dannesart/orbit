@@ -57,5 +57,3 @@ export function savedWords(revision: number, updatedAt: string): string {
   return `Draft revision ${revision}, saved ${when}`
 }
 
-/** How many of a Workflow's runs its overview lists before leading to all of them in Executions. */
-export const RUNS_SHOWN = 5

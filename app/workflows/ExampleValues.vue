@@ -28,6 +28,8 @@ const props = defineProps<{
   catalogue: Catalogue
   idPrefix: string
   set: (path: PropertyPath, value: AuthoredValue | undefined) => void
+  /** Places whose value only JSON can show (a Test case's Value: testCaseEditor.ts), with why: shown, never editable here. */
+  locked?: Readonly<Record<string, string>>
 }>()
 
 const at = (f: ExampleField) => authoredAt(props.values, f.path)
@@ -40,6 +42,7 @@ const id = (f: ExampleField, what: string) => `${props.idPrefix}-${what}-${f.pat
 const words = (f: ExampleField) => f.path.join(' › ')
 const typeLabel = (f: ExampleField) => (f.kind === 'reference' ? props.catalogue.label(f.definition!) : f.kind === 'object' ? 'Object' : { string: 'Text', number: 'Number', boolean: 'Yes or no' }[f.type as 'string'])
 const problem = (f: ExampleField) => props.byPath[pathKey(f.path)]
+const lockedWhy = (f: ExampleField) => props.locked?.[pathKey(f.path)]
 const placeholder = (f: ExampleField) => (f.type === 'number' ? 'A number, like 42 or -3.5' : given(f) ? 'Empty text' : 'Not given yet')
 const control = 'field-compact'
 const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
@@ -63,7 +66,7 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
         <span class="ml-auto shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="f.optional ? 'bg-slate-100 text-slate-500' : 'bg-accent-50 text-accent-700'">{{ f.optional ? 'Optional' : 'Required' }}</span>
         <!-- A required property given: Clear leaves it out again -->
         <button
-          v-if="!f.optional && given(f) && editable"
+          v-if="!f.optional && given(f) && editable && !lockedWhy(f)"
           type="button"
           :class="quietAction"
           :aria-label="`Clear ${words(f)}`"
@@ -73,7 +76,7 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
           Clear
         </button>
         <!-- An optional property is included deliberately: a switch, except yes or no, which is a choice of three -->
-        <label v-if="f.optional && !isYesNo(f)" class="flex shrink-0 items-center gap-2 text-xs text-slate-600" :class="editable ? 'cursor-pointer' : 'cursor-default'">
+        <label v-if="f.optional && !isYesNo(f) && !lockedWhy(f)" class="flex shrink-0 items-center gap-2 text-xs text-slate-600" :class="editable ? 'cursor-pointer' : 'cursor-default'">
           <input
             :id="id(f, 'given')"
             type="checkbox"
@@ -89,7 +92,9 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
       </div>
 
       <!-- Yes or no: optional is Left out, Yes or No; required is Yes or No, neither chosen until someone does -->
-      <div v-if="isYesNo(f)" role="radiogroup" :aria-label="words(f)" class="mt-2 flex w-full rounded-full bg-slate-100 p-0.5" :class="f.optional ? 'max-w-xs' : 'max-w-[13rem]'">
+      <p v-if="lockedWhy(f)" class="mt-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 ring-1 ring-slate-200" :data-example-locked="words(f)">{{ lockedWhy(f) }}</p>
+
+      <div v-else-if="isYesNo(f)" role="radiogroup" :aria-label="words(f)" class="mt-2 flex w-full rounded-full bg-slate-100 p-0.5" :class="f.optional ? 'max-w-xs' : 'max-w-[13rem]'">
         <label
           v-for="choice in (f.optional ? ['out', true, false] as const : [true, false] as const)"
           :key="String(choice)"
@@ -134,7 +139,7 @@ const quietAction = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-
         </p>
         <!-- An object or a reference: its own properties -->
         <div v-else class="mt-2 border-l-2 pl-3" :class="f.kind === 'reference' ? 'border-dashed border-slate-200' : 'border-slate-200'">
-          <ExampleValues v-if="f.children.length" :fields="f.children" :values="values" :by-path="byPath" :editable="editable" :catalogue="catalogue" :id-prefix="idPrefix" :set="set" />
+          <ExampleValues v-if="f.children.length" :fields="f.children" :values="values" :by-path="byPath" :editable="editable" :catalogue="catalogue" :id-prefix="idPrefix" :set="set" :locked="locked" />
           <p v-else class="py-1 text-xs text-slate-400">No properties: an empty object.</p>
           <!-- Required, and complete with nothing inside: given or cleared deliberately -->
           <template v-if="!f.optional && completeWhenEmpty(f)">

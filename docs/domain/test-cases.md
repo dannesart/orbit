@@ -1,0 +1,84 @@
+# Test cases: challenging a Workflow
+
+A Test case states what a Workflow is given and what should happen (Mission 9.3.2, #108, part of #94). It's an intention, not evidence: nothing here runs. Running Test cases and comparing what happened with what was expected come later (9.3.3).
+
+## What a Test case is
+
+A Test case challenges one Workflow and answers three questions:
+
+- **What are we testing?** Its name.
+- **What are we giving it?** An Input: an exact Definition version and a Value.
+- **What should happen?** Its expectation.
+
+A Workflow's **Test suite** is simply its Test cases. It has no record of its own, so there's nothing to make before the first Test case.
+
+## Identity and revisions
+
+- **Permanent identity:** a Test case has an identity that never changes, and belongs to one Workflow in one workspace.
+- **Immutable revisions:** each save makes the next revision, numbered from 1, and the current revision is the latest. Revisions are never changed or deleted. That's what lets 9.3.3 say exactly what was expected when a Test case was challenged, without evidence ever holding a Value.
+- **Concurrency:** each save says which revision it was edited from. A save from an earlier revision is refused as stale: nothing is merged or written over, and the person's edits stay with them. A save that changes nothing makes no revision.
+- **Independent of the Workflow:** saving a Test case never changes the Workflow's composition or its draft revision.
+- **No removal yet:** there's no deletion, retirement or archiving, as for Definitions, Workflows and Knowledge. A governed removal policy may be needed later.
+
+## The Input
+
+- **Exact:** the Input names an exact Definition version of the workspace's own, never "the latest". The database guarantees the version exists, in the same workspace.
+- **Never upgraded:** if the Workflow's Input changes, existing Test cases keep the version they were written for, and the suite and editor say so. Moving a Test case to another version is an explicit edit that keeps its Value exactly as it is.
+- **Any JSON:** the Value may be any JSON value, because some Test cases deliberately give a Workflow something it should refuse. Examples: `null`, a list, the wrong kind of value in a property, a property the Definition doesn't have.
+- **Kept exactly:** a Value is kept exactly as written. Orbit reads JSON exactly (`shared/features/exactJson.ts`) and holds back, rather than silently changing:
+  - a key that appears twice;
+  - a number Orbit can't hold exactly, and `-0`;
+  - text PostgreSQL can't store: a NUL character, or half of a character.
+
+  Whitespace and the order of an object's keys aren't information, and aren't kept.
+- **Bounded:** a Value may be up to 256 KiB of JSON, nested at most 64 levels. That's above the execution boundary's own limits, so a refusal for size can be expected.
+- **Samples:** a sample can be copied into a Test case explicitly ("Start from its sample"). Samples are never turned into Test cases by themselves.
+- **Test data:** test data is illustrative and visible to the whole workspace, and every revision keeps it. It must never contain real or personal information.
+
+## The expectation
+
+The expectation is only ever what Orbit's authoritative boundary can actually say (`shared/features/acceptance.ts`, `acceptValue`):
+
+| Expectation | Meaning |
+|---|---|
+| `{ kind: "succeeds" }` | The journey succeeds. |
+| `{ kind: "refused", reason: "invalid_value", issues: [{ problem, path }, …] }` | The Value is refused for what it is, for each named reason. A `problem` is `missing`, `unexpected`, `wrong_type` or `not_an_object`, at a property `path`. |
+| `{ kind: "refused", reason: "too_large", limit: "text" \| "properties" }` | The Value is refused for its size. |
+
+- **Never offered:** the Input's Definition version not being found, or not being usable as a whole. The database makes both impossible for a Test case. Nor is the Workflow now expecting another version: that's the Test case not fitting the Workflow, not the Workflow refusing the Value.
+- **Nothing the boundary doesn't check:** for example a format, such as an email address, where a Definition only establishes text.
+- **How refusals compare (approved):** every problem and place an expected refusal names must be among the boundary's reasons. The boundary may give others too, and future Test results must show them.
+- **Independent of the Input:** the Input and the expectation are edited independently, and neither is ever changed to match the other. The editor shows what the boundary would say about the Value now, using the same `acceptValue` that every start runs, as guidance. "Expect these reasons" copies those reasons into the expectation only when the person presses it.
+
+### Future directions (not built)
+
+- The journey stops at a particular Step, for a specific reason.
+- The journey produces specific information.
+
+The `kind` of an expectation leaves room for these without changing existing Test cases.
+
+## Who may
+
+- **Viewing:** every member of the workspace may see a Workflow's Test cases, including their Values.
+- **Writing:** whoever may change the Workflow's draft may write and change them: its maker while they belong to the workspace, the owner and stewards.
+- **9.3.3, not decided here:** whether members may also *run* existing Test cases under today's pure execution capabilities is 9.3.3's to establish.
+
+## Writing one
+
+The editor (`app/testCases/`) edits the Value as **Fields** or as **JSON**, one Value either way.
+
+- **Fields:** Fields uses the Definition's own form (`ExampleValues`). A property is editable there only when its value goes through Fields and back unchanged. Anything else stays exactly as it is and is shown as "Only in JSON": text that reads as a number in a number's place, `null`, a list, or the wrong kind of value. Properties the Definition doesn't have are listed apart.
+- **JSON:** text that isn't JSON yet is kept as typed, can't be saved, and Fields open only once it's a Value. JSON Orbit would read differently is held back the same way, saying why.
+- **Saving:** saving uses PageActions. While Orbit answers, the fields hold still. Leaving with unsaved work asks first.
+
+## Where it lives
+
+- **Migration 023 (`test_cases`, `test_case_revisions`):**
+  - the identity and its immutable revisions;
+  - composite foreign keys keeping one workspace;
+  - the exact Definition version;
+  - revisions in sequence, each changing something;
+  - an expectation CHECK that is false, never unknown, for anything else, a missing or null `kind` included;
+  - triggers refusing any change or deletion, by anyone;
+  - least-privilege grants: orbit_app may read, and insert only what isn't the database's to decide.
+- **Server:** `server/utils/testCases.ts`, and the API under `/api/workspaces/:id/workflows/:workflowId/tests`. Request bodies are read exactly (`readExactObject`).

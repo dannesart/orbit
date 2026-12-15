@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { DefinitionRef } from '../shared/features/definitions'
 import type { WorkflowGraph } from '../shared/features/workflowGraph'
 import { designerPath, workflowPath } from '../app/workflows/library'
-import { RUNS_SHOWN, journeyOf, savedWords } from '../app/workflows/overview'
+import { journeyOf, savedWords } from '../app/workflows/overview'
 import type { StepLook } from '../app/workflows/steps'
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
@@ -73,7 +73,6 @@ describe('the journey, as saved', () => {
   it('says the draft as a draft revision, never a version', () => {
     expect(savedWords(8, '2026-12-14T22:11:57.082Z')).toBe('Draft revision 8, saved 14 Dec 2026')
     expect(savedWords(8, '2026-12-14T22:11:57.082Z')).not.toMatch(/version|publish/i)
-    expect(RUNS_SHOWN).toBe(5)
   })
 })
 
@@ -101,9 +100,11 @@ describe('the ways between places', () => {
     const run = source('app/pages/w/[id]/executions/new.vue')
     expect(run).toContain('designerPath(ws.id, choice.id)')
     expect(run).toContain('designerPath(ws.id, problem.workflowId)')
-    const page = source('app/pages/w/[id]/workflows/[workflowId]/index.vue')
-    expect(page).toMatch(/:to="newExecutionPath\(ws\.id, workflow\.id\)"[^>]*data-overview-run/)
-    expect(page).toMatch(/:to="designerPath\(ws\.id, workflow\.id\)"[^>]*data-overview-designer/)
+    // In the header every one of a Workflow's places shares (WorkflowPlaceHeader).
+    const header = source('app/workflows/WorkflowPlaceHeader.vue')
+    expect(header).toMatch(/:to="newExecutionPath\(workspaceId, workflow\.id\)"[^>]*data-overview-run/)
+    expect(header).toMatch(/:to="designerPath\(workspaceId, workflow\.id\)"[^>]*data-overview-designer/)
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader v-else')
   })
 })
 
@@ -112,7 +113,7 @@ describe('the overview, as built', () => {
   const form = source('app/workflows/WorkflowDetailsForm.vue')
 
   it('offers editing its details only to those who may, saved the Designer’s way (the same draft editor, its steps untouched)', () => {
-    expect(page).toMatch(/<template v-if="workflow\.mayEdit">[\s\S]*data-overview-edit/)
+    expect(page).toMatch(/<template v-if="workflow!\.mayEdit" #meta>[\s\S]*data-overview-edit/)
     expect(form).toContain('createDraftEditor({')
     expect(form).not.toMatch(/editor\.edit\(\{ graph/)
     expect(form).toContain('Saving makes draft revision {{ saved.draft.revision + 1 }}')
@@ -144,8 +145,8 @@ describe('the overview, as built', () => {
     expect(page).toContain('key: () => `workflow-mappings:${id.value}`,')
   })
 
-  it('sets its journey and its runs side by side where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
-    expect(page).toMatch(/<div class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="runs-title"/)
+  it('sets its journey and, beside it, its summaries where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
+    expect(page).toMatch(/<div v-if="workflow" class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="tests-title"[\s\S]*<section aria-labelledby="runs-title"/)
     expect(page).toContain('lg:max-w-7xl')
     const css = source('app/assets/css/main.css')
     const rule = css.slice(css.indexOf('.page-columns {'), css.indexOf('}', css.indexOf('@media (width >= 80rem)', css.indexOf('.page-columns {'))))
@@ -154,14 +155,18 @@ describe('the overview, as built', () => {
     expect(page.slice(page.indexOf('page-columns'))).not.toMatch(/overflow-(y-)?auto|max-h-|h-\[/)
   })
 
-  it('shows its runs from the server’s own list of this Workflow’s runs, with the way to all of them', () => {
+  it('summarises compactly, each summary leading to its own place: how many Test cases challenge it, and its latest run (never a total of runs)', () => {
     expect(page).toContain('/executions?workflow=${id.value}')
-    expect(page).toMatch(/runs\.length > RUNS_SHOWN[^>]*data-overview-all-runs/)
-    expect(page).toContain('draft revision {{ e.revision }}')
+    expect(page).toContain('runsAnswer.value.executions[0] ?? null')
+    expect(page).toMatch(/:to="workflowRunsPath\(ws\.id, workflow\.id\)"[^>]*data-overview-all-runs/)
+    expect(page).toContain('draft revision {{ latestRun.revision }}')
+    expect(page).not.toMatch(/executions\.length/) // the list holds the newest few: no total is ever said
+    expect(page).toContain('testCasesWords(suite.testCases.length)')
+    expect(page).toMatch(/:to="testSuitePath\(ws\.id, workflow\.id\)"[^>]*data-overview-open-tests/)
   })
 
   it('invents nothing: no published versions, no readiness to run, no counts it doesn’t have, no empty places for what doesn’t exist yet', () => {
     const template = page.slice(page.indexOf('<template>'))
-    expect(template).not.toMatch(/publish|Version \d|ready to run|Test suite|Tests/i)
+    expect(template).not.toMatch(/publish|Version \d|ready to run|passed|Test result/i)
   })
 })

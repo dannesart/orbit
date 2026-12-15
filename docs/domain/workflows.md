@@ -1,10 +1,12 @@
-# Workflows: a home, and a place to build
+# Workflows: a home, its places, and a place to build
 
-A Workflow has a home of its own, its **overview**. Its **Designer** is a place a person enters to build or change the composition (Mission 9.3.1, #104).
+A Workflow has a home of its own and places beside it: its **Overview**, its **Test suite** and its **Executions** (Missions 9.3.1 and 9.3.2, #104 and #108). Its **Designer** is a place a person enters to build or change the composition.
 
-## The overview
+Every one of its places carries the Workflow's identity at the top: its name, its draft as saved, Run and Open Designer, and the way between its places. Each place is its own address, so this is navigation, not tabs.
 
-Opening a Workflow, from the Library or anywhere else that names it, opens its overview:
+## The Overview
+
+Opening a Workflow, from the Library or anywhere else that names it, opens its Overview. It's for understanding the journey at a glance:
 
 - **What it is:** its name and description.
   - Its maker, the owner and stewards may edit them here, as in the Designer.
@@ -17,26 +19,38 @@ Opening a Workflow, from the Library or anywhere else that names it, opens its o
   - how each step stands.
 
   All of it uses the Designer's own derivations (`app/workflows/overview.ts`: `pathFrom`, `stepCard`, `incomingContract`). Nothing here says anything has run or been received. A Transform step leads to its Mapping in Mapping Studio.
+- **Beside the journey,** compact summaries that each lead to their own place:
+  - **Test suite:** how many Test cases challenge it, counted by the server, or, with none yet, the way to write the first (for those who may).
+  - **Latest run:** only its latest run. The list of runs holds the newest few, so no total is ever said.
 - **Ways onward:** Open Designer, and Run. Run opens the manual start with this Workflow chosen. Whether it can run is the server's to say when a run starts, never assumed here.
-- **Its runs:** the newest, each with the draft revision that ran, and the way to all of them in Executions.
 
-Nothing on the overview saves, applies or runs by itself.
+Nothing on the Overview saves, applies or runs by itself.
+
+## The Test suite
+
+The Workflow's Test cases, each with what it's given and what should happen (docs/domain/test-cases.md). There's nothing to make before the first Test case: a suite is simply the Workflow's Test cases. Nothing here runs, and a Test case that hasn't run hasn't passed or failed.
+
+## Executions
+
+The Workflow's runs, newest first, each with the draft revision that ran. It's the same list as the workspace's Executions, filtered to this Workflow by the server (`app/executions/ExecutionsList.vue`): one implementation of runs, wherever they're listed.
 
 ## Where things are
 
 | Place | Address |
 |---|---|
 | Overview | `/w/:id/workflows/:workflowId` |
+| Test suite | `/w/:id/workflows/:workflowId/tests` |
+| A new Test case | `/w/:id/workflows/:workflowId/tests/new` |
+| A Test case | `/w/:id/workflows/:workflowId/tests/:testCaseId` |
+| Executions | `/w/:id/workflows/:workflowId/executions` |
 | Designer | `/w/:id/workflows/:workflowId/designer` |
 | A step's Mapping in Mapping Studio | `…/designer?mapping=<stepId>` |
 
-- **Older addresses:** before the overview, the Designer lived at the overview's address. An older address with `?mapping=` still opens Mapping Studio, in the Designer.
+- **Older addresses still work:**
+  - Before the Overview, the Designer lived at the Overview's address. An older address with `?mapping=` still opens Mapping Studio, in the Designer.
+  - The workspace's Executions with `?workflow=<id>` still lists one Workflow's runs, with the way to its own Executions place.
 - **Getting around:**
   - A new Workflow opens straight into its Designer, since that's what it's made for.
-  - The Designer's way back leads to the overview.
-  - A run's "Open Workflow" leads to the overview.
+  - The Designer's way back leads to the Overview.
+  - A run's "Open Workflow" leads to the Overview.
   - New execution's "in the Designer" links lead to the Designer.
-
-## Not yet
-
-Test suites and Test cases (9.3.2 and 9.3.3) will find their home on the overview when they exist. Until then it shows no empty places for them, and no statistics it doesn't have.
