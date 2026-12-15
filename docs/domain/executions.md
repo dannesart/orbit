@@ -18,7 +18,14 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 
 Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)).
 
-A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run. Then, for each Feature step, in order:
+A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run.
+
+The reason never depends on the order of the Value's keys, which isn't information (jsonb doesn't keep it):
+- **Which reason:** the first that applies, in the order above.
+- **`invalid_value`:** issues come in one order. Each object's properties come in its Definition's order, then the properties it doesn't expect, sorted by name.
+- **`too_large`:** how many values the Value has in all is judged first, over the whole Value, then the length of its text. A Value too large both ways is always refused with `limit: "properties"` (`exceededBound`).
+
+Then, for each Feature step, in order:
 1. What it's handed resolves in this workspace, exactly, as a whole contract.
 2. It's validated against that exact Definition version, whoever made it.
 3. For a step configured by a Mapping: the applied version must read exactly that Definition version ("alike isn't enough"), and the running Feature version must accept the Mapping.

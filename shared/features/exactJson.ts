@@ -43,7 +43,7 @@ export interface JsonBounds {
 /** How many not_exact problems are reported at most (the first ones, in reading order). */
 const PROBLEMS_SHOWN = 20
 
-const utf8Bytes = (text: string) => new TextEncoder().encode(text).length
+export const utf8Bytes = (text: string) => new TextEncoder().encode(text).length
 
 /** A path in words: firstName, address › street, items › 3. */
 export const jsonPathWords = (path: JsonPath): string => (path.length ? path.map(String).join(' › ') : 'the Value')
@@ -76,7 +76,7 @@ function numberProblem(text: string): string | null {
 }
 
 /** Why text can't be stored as it is, or null: a NUL character, or half of a character. */
-function textProblem(text: string): string | null {
+export function textProblem(text: string): string | null {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
     if (c === 0) return 'It contains a NUL character, which can’t be stored.'

@@ -10,6 +10,10 @@ import { createDefinition, createDefinitionVersion } from '../server/utils/defin
 import { createTestCase, getTestCase, listTestCases, saveTestCase } from '../server/utils/testCases'
 import { createWorkflow, getWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
+import { acceptValue } from '../shared/features/acceptance'
+import { type DefinitionVersion, type Field, type Resolve, checkPropertyNames } from '../shared/features/definitions'
+import { EXAMPLE_TEXT_MAX } from '../shared/features/exampleData'
+import { offerFor } from '../shared/features/testCases'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>> // as orbit_app, as the server runs
@@ -277,5 +281,117 @@ describe('What the database holds, whatever writes', () => {
     expect(await message(insert(' padded ', '{}'))).toMatch(/test_case_revisions_name/)
     expect(await message(insert('x'.repeat(65), '{}'))).toMatch(/test_case_revisions_name/)
     expect(await message(insert('Two\nlines', '{}'))).toMatch(/test_case_revisions_name/)
+  })
+})
+
+// The migration review's two edge cases, through the database: an unexpected property's name is the
+// Value's own key, whatever it is, and every other name a Definition's property; a refusal for size is
+// the same whatever the order of the Value's keys (which jsonb doesn't keep).
+describe('Expectations as Orbit’s boundary reports reasons, through the database and back', () => {
+  const ch = (c: number) => String.fromCodePoint(c)
+  const sound = async (e: unknown) => (await root.sql<{ ok: boolean }[]>`SELECT orbit.test_case_expectation_is_sound(${JSON.stringify(e)}::text::jsonb) AS ok`)[0]!.ok
+  const refused = (issues: unknown[]) => ({ kind: 'refused', reason: 'invalid_value', issues })
+  const at = (problem: string, ...path: string[]) => ({ problem, path })
+  /** Person v1 as the boundary meets it (as world() makes it). */
+  const personOf = (w: { ws: string; person1: { id: string; version: number } }): Resolve => {
+    const v: DefinitionVersion = { ...w.person1, name: 'Person', workspaceId: w.ws, fields: [{ name: 'firstName', type: 'string' }, { name: 'age', type: 'number', optional: true }] }
+    return (ref) => (ref.id === v.id && ref.version === v.version ? v : null)
+  }
+  const offerOf = (met: ReturnType<typeof acceptValue>) => offerFor(met.ok ? null : met.rejection)
+
+  it('keeps an unexpected property’s name exactly, whatever it is', async () => {
+    const w = await world()
+    const keys = ['', ' ', '   ', ' a ', `a${ch(10)}b`, ch(9), ch(0xa0), ch(0x200b), ch(0xfeff), 'x › y', ch(92), '🙂', 'k'.repeat(50_000)]
+    const value = Object.fromEntries([['age', 31], ...keys.map((k, i) => [k, i])])
+    const met = acceptValue(w.person1, value, personOf(w))
+    const offer = offerOf(met)
+    expect(offer?.kind).toBe('all')
+    const expectation = (offer as { expectation: unknown }).expectation
+    expect(expectation).toEqual(refused([at('missing', 'firstName'), ...[...keys].sort().map((k) => at('unexpected', k))]))
+    expect(await sound(expectation)).toBe(true)
+    const made = await w.write(w.maker, { input: { definition: w.person1, value }, expectation })
+    const got = (await getTestCase(sql(), w.maker.id, w.ws, w.workflow, made.id))!
+    expect(got.current.expectation).toEqual(expectation) // every name, character for character, in the same order
+    expect((await revisions(made.id))[0]!.expectation).toEqual(expectation)
+    expect(got.current.input.value).toEqual(value)
+    // Given back in jsonb's order, not the writer's, the Value is refused for the same reasons, in the same order.
+    expect(Object.keys(got.current.input.value as object)).not.toEqual(Object.keys(value))
+    expect(acceptValue(w.person1, got.current.input.value, personOf(w))).toEqual(met)
+  })
+
+  it('keeps every other name to Definitions’ naming rule: refused by the server, and by the database', async () => {
+    const w = await world()
+    for (const bad of ['', ' ', ' a', `a${ch(0xa0)}`, `a${ch(0x3000)}`, `${ch(0xfeff)}a`, `${ch(10)}a`]) {
+      for (const e of [refused([at('missing', bad)]), refused([at('wrong_type', bad)]), refused([at('unexpected', bad, 'x')])]) {
+        expect(await createTestCase(sql(), w.maker.id, w.ws, w.workflow, w.content({ expectation: e })), JSON.stringify(e)).toMatchObject({ ok: false, reason: 'invalid_test_case' })
+        expect(await sound(e), JSON.stringify(e)).toBe(false)
+      }
+      // The same name as the unexpected property itself: a key a Value can hold.
+      expect(await sound(refused([at('unexpected', bad)])), JSON.stringify(bad)).toBe(true)
+      expect(await sound(refused([at('unexpected', 'firstName', bad)])), JSON.stringify(bad)).toBe(true)
+    }
+  })
+
+  it('agrees with Definitions’ naming rule, character by character', async () => {
+    // Every control and Latin-1 character, and every space-like one elsewhere (whitespace or not, to JavaScript):
+    // U+1680, U+180E, U+2000-U+2060, U+3000, U+FEFF; and a few ordinary ones beyond.
+    const codes = [...Array.from({ length: 0x2ff }, (_, i) => i + 1), 0x1680, 0x180e, ...Array.from({ length: 0x61 }, (_, i) => 0x2000 + i), 0x3000, 0x3001, 0xfeff, 0xfffd, 0x1f642]
+    const names = codes.flatMap((c) => [`${ch(c)}x`, `x${ch(c)}`, ch(c)])
+    const rows = await root.sql<{ n: string; ok: boolean }[]>`
+      SELECT n, orbit.test_case_expectation_is_sound(jsonb_build_object('kind', 'refused', 'reason', 'invalid_value',
+        'issues', jsonb_build_array(jsonb_build_object('problem', 'missing', 'path', jsonb_build_array(n))))) AS ok
+      FROM jsonb_array_elements_text(${JSON.stringify(names)}::text::jsonb) AS n`
+    expect(rows).toHaveLength(names.length)
+    const disagree = rows.filter((r) => r.ok !== (checkPropertyNames([r.n]).length === 0)).map((r) => JSON.stringify(r.n))
+    expect(disagree).toEqual([])
+    expect(rows.filter((r) => !r.ok).length).toBeGreaterThan(0)
+  }, 30_000)
+
+  it('bounds an expectation as a whole: the server says so, and the database holds a backstop above it', async () => {
+    const w = await world()
+    const large = refused(Array.from({ length: 50 }, (_, i) => at('unexpected', `k${i}${'x'.repeat(11_000)}`)))
+    expect(await createTestCase(sql(), w.maker.id, w.ws, w.workflow, w.content({ expectation: large })))
+      .toEqual({ ok: false, reason: 'invalid_test_case', problems: ['These reasons are larger than Orbit keeps for one expectation (512 KiB).'] })
+    expect(await sound(large)).toBe(true) // within the backstop: 1 MiB of jsonb text
+    expect(await sound(refused(Array.from({ length: 50 }, (_, i) => at('unexpected', `k${i}${'x'.repeat(22_000)}`))))).toBe(false)
+  })
+
+  it('keeps “Expect the first 50” as offered, and the Value given back offers the same', async () => {
+    const w = await world()
+    const value = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`u${70 - i}`, i])) // keys of two lengths, written high to low
+    const offer = offerOf(acceptValue(w.person1, value, personOf(w)))
+    expect(offer).toMatchObject({ kind: 'first', reasons: 71 })
+    const expectation = (offer as { expectation: unknown }).expectation
+    const made = await w.write(w.maker, { input: { definition: w.person1, value }, expectation })
+    const got = (await getTestCase(sql(), w.maker.id, w.ws, w.workflow, made.id))!
+    expect(got.current.expectation).toEqual(expectation)
+    expect(offerOf(acceptValue(w.person1, got.current.input.value, personOf(w)))).toEqual(offer)
+  })
+
+  it('expects a refusal for size the Value meets the same way before and after the database, whatever its keys’ order', async () => {
+    const w = await world()
+    // Big's Values have 45 + 45 × 45 = 2070 values: more than Orbit takes. Names of two lengths, so jsonb reorders them.
+    const names = (p: string) => Array.from({ length: 45 }, (_, i) => `${p}${i}`)
+    const leafFields: Field[] = names('l').map((name) => ({ name, type: 'string' }))
+    const leafMade = await createDefinition(sql(), w.owner.id, w.ws, 'Leaf', leafFields)
+    if (!leafMade.ok) throw new Error(JSON.stringify(leafMade))
+    const LEAF = { id: leafMade.definition.id, version: 1 }
+    const bigFields: Field[] = names('r').map((name) => ({ name, type: 'reference', definition: LEAF }))
+    const bigMade = await createDefinition(sql(), w.owner.id, w.ws, 'Big', bigFields)
+    if (!bigMade.ok) throw new Error(JSON.stringify(bigMade))
+    const BIG = { id: bigMade.definition.id, version: 1 }
+    const versions: DefinitionVersion[] = [{ ...LEAF, name: 'Leaf', workspaceId: w.ws, fields: leafFields }, { ...BIG, name: 'Big', workspaceId: w.ws, fields: bigFields }]
+    const resolve: Resolve = (ref) => versions.find((v) => v.id === ref.id && v.version === ref.version) ?? null
+    // Written with its one long text first of all: a first-found judgement would have said "text" here, and "properties" for the same Value given back.
+    const value = Object.fromEntries(names('r').reverse().map((r) => [r, Object.fromEntries(names('l').reverse().map((l) => [l, r === 'r44' && l === 'l44' ? 'x'.repeat(EXAMPLE_TEXT_MAX + 1) : 'x']))]))
+    const tooMany = { ok: false, rejection: { reason: 'too_large', limit: 'properties' } }
+    expect(acceptValue(BIG, value, resolve)).toEqual(tooMany)
+    const expectation = { kind: 'refused', reason: 'too_large', limit: 'properties' }
+    const made = await w.write(w.maker, { input: { definition: BIG, value }, expectation })
+    const stored = (await getTestCase(sql(), w.maker.id, w.ws, w.workflow, made.id))!.current
+    expect(stored.expectation).toEqual(expectation)
+    expect(stored.input.value).toEqual(value)
+    expect(Object.keys(stored.input.value as object)[0]).toBe('r0') // jsonb's order, not the writer's (r44 first)
+    expect(acceptValue(BIG, stored.input.value, resolve)).toEqual(tooMany)
   })
 })

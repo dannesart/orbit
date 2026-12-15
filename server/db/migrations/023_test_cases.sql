@@ -40,8 +40,14 @@
 --         each problem one of missing, unexpected, wrong_type, not_an_object; a path of property names
 --         (1-16; none for not_an_object); no issue twice
 --       {"kind":"refused","reason":"too_large","limit":"text"|"properties"}
---     with nothing else in it. A missing or null kind, or any other shape, is refused: the check is
---     false, never unknown.
+--     with nothing else in it, at most 1 MiB as jsonb text (a backstop, above the server's own bound
+--     of 512 KiB of compact JSON). A missing or null kind, or any other shape, is refused: the check
+--     is false, never unknown.
+--     A path's names are of two kinds, as the boundary reports them. A property of the Definition
+--     (every name of a missing or wrong_type place, and those leading to an unexpected property)
+--     follows Definitions' naming rule: never empty, no whitespace around it. The unexpected property
+--     itself is a key of the Value, whatever it is: empty, only spaces, a line break. Any key a Value
+--     can hold can be expected exactly.
 --
 -- What the database does NOT decide: who may make or change a Test case (whoever may change the
 -- Workflow's draft: its maker while they belong, the owner and stewards; every member may read), or
@@ -55,11 +61,22 @@
 CREATE FUNCTION orbit.test_case_expectation_is_sound(e jsonb) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
   issue jsonb;
-  name jsonb;
+  name text;
+  names integer;
   seen text[] := '{}';
   keys text[];
+  -- Whitespace as Definitions' naming rule means it (JavaScript's \s: its white space and line
+  -- terminators), as code points: tab, line feed, vertical tab, form feed, carriage return, space,
+  -- U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF. Compared as numbers
+  -- (ascii(): a character's code point in UTF8), never made into characters, so the check never fails
+  -- in a database whose encoding couldn't hold them.
+  ws CONSTANT integer[] := ARRAY[9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+    8232, 8233, 8239, 8287, 12288, 65279];
 BEGIN
   IF e IS NULL OR jsonb_typeof(e) IS DISTINCT FROM 'object' OR jsonb_typeof(e -> 'kind') IS DISTINCT FROM 'string' THEN
+    RETURN false;
+  END IF;
+  IF octet_length(e::text) > 1048576 THEN
     RETURN false;
   END IF;
   IF e ->> 'kind' = 'succeeds' THEN
@@ -90,13 +107,21 @@ BEGIN
        OR jsonb_typeof(issue -> 'path') IS DISTINCT FROM 'array' THEN
       RETURN false;
     END IF;
+    names := jsonb_array_length(issue -> 'path');
     IF issue ->> 'problem' = 'not_an_object' THEN
-      IF jsonb_array_length(issue -> 'path') <> 0 THEN RETURN false; END IF;
-    ELSIF jsonb_array_length(issue -> 'path') NOT BETWEEN 1 AND 16 THEN
+      IF names <> 0 THEN RETURN false; END IF;
+    ELSIF names NOT BETWEEN 1 AND 16 THEN
       RETURN false;
     END IF;
-    FOR name IN SELECT value FROM jsonb_array_elements(issue -> 'path') LOOP
-      IF jsonb_typeof(name) IS DISTINCT FROM 'string' OR btrim(name #>> '{}') = '' THEN RETURN false; END IF;
+    FOR i IN 0 .. names - 1 LOOP
+      IF jsonb_typeof(issue -> 'path' -> i) IS DISTINCT FROM 'string' THEN RETURN false; END IF;
+      name := issue -> 'path' ->> i;
+      -- Every name is a Definition's property, by its naming rule (never empty, no whitespace around
+      -- it), except an unexpected property's own: a key of the Value, whatever it is.
+      IF NOT (issue ->> 'problem' = 'unexpected' AND i = names - 1)
+         AND (name = '' OR ascii(left(name, 1)) = ANY (ws) OR ascii(right(name, 1)) = ANY (ws)) THEN
+        RETURN false;
+      END IF;
     END LOOP;
     IF issue::text = ANY (seen) THEN RETURN false; END IF;
     seen := seen || issue::text;

@@ -1,4 +1,4 @@
-import { TEST_VALUE_BOUNDS } from '#shared/features/testCases'
+import { EXPECTATION_MAX_BYTES, TEST_VALUE_BOUNDS } from '#shared/features/testCases'
 import type { CreateTestCaseResult, SaveTestCaseResult } from './testCases'
 
 type Failure = Exclude<CreateTestCaseResult | SaveTestCaseResult, { ok: true }>
@@ -25,7 +25,7 @@ export function testCaseFailure(failure: Failure, notFound: 'Workflow not found'
 }
 
 /**
- * How much a Test case request may be, read exactly: its Value's bounds, with room for everything
- * around it (its name, Definition version and expectation) and two levels of nesting above it.
+ * How much a Test case request may be, read exactly: its Value's bounds and its expectation's, with room
+ * for everything around them (its name and Definition version) and two levels of nesting above them.
  */
-export const TEST_CASE_BODY_BOUNDS = { maxBytes: TEST_VALUE_BOUNDS.maxBytes + 64 * 1024, maxDepth: TEST_VALUE_BOUNDS.maxDepth + 2 } as const
+export const TEST_CASE_BODY_BOUNDS = { maxBytes: TEST_VALUE_BOUNDS.maxBytes + EXPECTATION_MAX_BYTES + 64 * 1024, maxDepth: TEST_VALUE_BOUNDS.maxDepth + 2 } as const

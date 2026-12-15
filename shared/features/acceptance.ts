@@ -16,7 +16,9 @@ export type Accepted = { readonly definition: DefinitionRef; readonly data: Data
  *   not_found         its Definition version isn't this workspace's (or doesn't exist: never told apart)
  *   invalid_contract  that version can't be used as a whole here (a reference inside doesn't resolve)
  *   invalid_value     it isn't what the version describes (Orbit's own validation: issues by path)
- *   too_large         it's larger than Orbit takes in one Value (the same bounds as authored information)
+ *   too_large         it's larger than Orbit takes in one Value (the same bounds as authored information):
+ *                     too many values in all, or else some text too long. Always in that order,
+ *                     whatever the order of its properties (exceededBound)
  * A refused Value never starts a run. Whether a refusal is recorded is the caller's to decide: a Value
  * given by hand is refused and nothing is recorded; a Test case may supply an invalid Value
  * deliberately and expect that it's refused, and why.
@@ -27,21 +29,27 @@ export type Rejection =
   | { readonly reason: 'invalid_value'; readonly issues: readonly Issue[] }
   | { readonly reason: 'too_large'; readonly limit: 'text' | 'properties' }
 
-/** Within Orbit's bounds for one Value: no text longer, and no more values in all, than authored information may have. */
-function withinBounds(data: Data): Rejection | null {
+/**
+ * Within Orbit's bounds for one Value: no more values in all (every level counted) than authored
+ * information may have, and no text longer. When a Value exceeds both, the reason is always
+ * `properties`: how many values it has is judged first, over the whole Value, then the length of its
+ * text. Each is a question about the Value as a whole ("are there too many?", "is any text too long?"),
+ * so the answer never depends on the order of its properties, which isn't information (JSONB, for one,
+ * doesn't keep it). Judging the count first also bounds the second walk.
+ */
+export function exceededBound(data: Data): 'properties' | 'text' | null {
   let count = 0
-  const walk = (object: Data): Rejection | null => {
+  const tooMany = (object: Data): boolean => {
     for (const value of Object.values(object)) {
-      if (++count > EXAMPLE_PROPERTIES_MAX) return { reason: 'too_large', limit: 'properties' }
-      if (typeof value === 'string' && [...value].length > EXAMPLE_TEXT_MAX) return { reason: 'too_large', limit: 'text' }
-      if (kindOf(value) === 'object') {
-        const inner = walk(value as Data)
-        if (inner) return inner
-      }
+      if (++count > EXAMPLE_PROPERTIES_MAX) return true
+      if (kindOf(value) === 'object' && tooMany(value as Data)) return true
     }
-    return null
+    return false
   }
-  return walk(data)
+  if (tooMany(data)) return 'properties'
+  const tooLong = (object: Data): boolean => Object.values(object).some((value) =>
+    (typeof value === 'string' && [...value].length > EXAMPLE_TEXT_MAX) || (kindOf(value) === 'object' && tooLong(value as Data)))
+  return tooLong(data) ? 'text' : null
 }
 
 /**
@@ -56,7 +64,7 @@ export function acceptValue(definition: DefinitionRef, value: unknown, resolve: 
   const issues = validate(version, value, resolve)
   if (issues.length) return { ok: false, rejection: { reason: 'invalid_value', issues } }
   // Validated, so it's an object of the version's own properties: only its size is left to judge.
-  const large = withinBounds(value as Data)
-  if (large) return { ok: false, rejection: large }
+  const limit = exceededBound(value as Data)
+  if (limit) return { ok: false, rejection: { reason: 'too_large', limit } }
   return { ok: true, value: { definition: refOf(version), data: frozenCopy(value as Data), accepted: true } }
 }

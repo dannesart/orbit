@@ -3,6 +3,7 @@
 // holds the Test case's advisory lock to force saves to wait at the same point, and pg_stat_activity proves
 // who waits for whom, so each scenario is reproducible rather than timing-dependent.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { checkPropertyNames } from '../../shared/features/definitions'
 import { createDefinition } from '../../server/utils/definitions'
 import { TEST_CASE_LOCK, createTestCase, saveTestCase } from '../../server/utils/testCases'
 import { createWorkflow } from '../../server/utils/workflows'
@@ -111,4 +112,28 @@ describe('authority while saving', () => {
     expect(await saving).toEqual({ ok: false, reason: 'not_found' })
     expect((await w.revisions()).map((r) => r.revision)).toEqual([1])
   })
+})
+
+// Not concurrency: migration 023's expectation check on PostgreSQL itself (as deployed, not PGlite) holds
+// the same naming rule as Definitions, character by character (test-cases.test.ts says more).
+describe('The expectation check on PostgreSQL itself', () => {
+  it('agrees with Definitions’ naming rule for a Definition’s property, and takes any key as an unexpected property’s own', async () => {
+    const ch = (c: number) => String.fromCodePoint(c)
+    const codes = [...Array.from({ length: 0x2ff }, (_, i) => i + 1), 0x1680, 0x180e, ...Array.from({ length: 0x61 }, (_, i) => 0x2000 + i), 0x3000, 0x3001, 0xfeff, 0xfffd, 0x1f642]
+    // Every one this database can hold: all of them in UTF8 (as Orbit's database is); here, maybe fewer.
+    const encoding = (await pg.admin<{ encoding: string }[]>`SELECT pg_encoding_to_char(encoding) AS encoding FROM pg_database WHERE datname = current_database()`)[0]!.encoding
+    const held = encoding === 'UTF8' ? codes : codes.filter((c) => c < 0x80 || c === 0xa0)
+    const names = ['', ...held.flatMap((c) => [`${ch(c)}x`, `x${ch(c)}`, ch(c)])]
+    const rows = await pg.admin<{ n: string; definition: boolean; own: boolean }[]>`
+      SELECT n,
+        orbit.test_case_expectation_is_sound(jsonb_build_object('kind', 'refused', 'reason', 'invalid_value',
+          'issues', jsonb_build_array(jsonb_build_object('problem', 'missing', 'path', jsonb_build_array(n))))) AS definition,
+        orbit.test_case_expectation_is_sound(jsonb_build_object('kind', 'refused', 'reason', 'invalid_value',
+          'issues', jsonb_build_array(jsonb_build_object('problem', 'unexpected', 'path', jsonb_build_array(n))))) AS own
+      FROM jsonb_array_elements_text(${JSON.stringify(names)}::text::jsonb) AS n`
+    expect(rows).toHaveLength(names.length)
+    expect(rows.filter((r) => r.definition !== (checkPropertyNames([r.n]).length === 0)).map((r) => JSON.stringify(r.n))).toEqual([])
+    expect(rows.filter((r) => !r.definition).length).toBeGreaterThan(0)
+    expect(rows.every((r) => r.own)).toBe(true)
+  }, 30_000)
 })

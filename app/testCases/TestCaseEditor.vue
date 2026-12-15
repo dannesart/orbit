@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import type { DefinitionRef } from '#shared/features/definitions'
 import { type AuthoredValue, valueOf } from '#shared/features/exampleData'
-import { TEST_DATA_NOTE, expectationFrom, rejectionWords } from '#shared/features/testCases'
+import { EXPECTED_ISSUES_MAX, TEST_DATA_NOTE, offerFor, rejectionWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { TestCaseDetail } from '~~/server/utils/testCases'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
@@ -105,7 +105,9 @@ function copySample() {
 
 // --- How Orbit's boundary would meet it now: guidance, never the expectation by itself ---
 const guidance = computed(() => guidanceFor(definition.value, current.value, catalogue.value?.resolve ?? null))
-const offered = computed(() => (guidance.value && !guidance.value.accepted ? expectationFrom(guidance.value.rejection) : null))
+// What "Expect these reasons" offers: all of them, or the first EXPECTED_ISSUES_MAX said as such, or why it can't.
+const offer = computed(() => (guidance.value && !guidance.value.accepted ? offerFor(guidance.value.rejection) : null))
+const offered = computed(() => (offer.value && offer.value.kind !== 'cannot' ? offer.value.expectation : null))
 const alreadyExpected = computed(() => !!offered.value && canonicalJson(offered.value) === canonicalJson(expectation.value))
 
 // --- Protection: only someone who may change it has anything to lose ---
@@ -284,8 +286,14 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
             <ul class="mt-1 list-disc pl-5 text-sm text-slate-700" data-guidance-reasons>
               <li v-for="r in rejectionWords(guidance.rejection)" :key="r">{{ r }}</li>
             </ul>
-            <button v-if="offered && editable && !alreadyExpected" type="button" class="btn-secondary btn-compact mt-3" data-expect-these @click="editor.setExpectation(offered!)">Expect these reasons</button>
-            <p v-else-if="alreadyExpected" class="mt-2 text-xs text-slate-500">These are the reasons you expect.</p>
+            <p v-if="offer?.kind === 'first'" class="mt-2 text-xs text-slate-600" data-expect-first-only>
+              That’s {{ offer.reasons }} reasons, and a Test case expects at most {{ EXPECTED_ISSUES_MAX }}: the first {{ EXPECTED_ISSUES_MAX }} can be expected. The other {{ offer.reasons - EXPECTED_ISSUES_MAX }} stay allowed, as any reason you don’t name is.
+            </p>
+            <p v-else-if="offer?.kind === 'cannot'" class="mt-2 text-xs text-slate-600" data-expect-cannot>These reasons can’t be expected as they are: {{ offer.why }}</p>
+            <button v-if="offered && editable && !alreadyExpected" type="button" class="btn-secondary btn-compact mt-3" data-expect-these @click="editor.setExpectation(offered!)">
+              {{ offer?.kind === 'first' ? `Expect the first ${EXPECTED_ISSUES_MAX}` : 'Expect these reasons' }}
+            </button>
+            <p v-else-if="alreadyExpected" class="mt-2 text-xs text-slate-500">{{ offer?.kind === 'first' ? `You expect the first ${EXPECTED_ISSUES_MAX} of these reasons.` : 'These are the reasons you expect.' }}</p>
           </template>
         </section>
       </div>

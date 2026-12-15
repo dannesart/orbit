@@ -45,6 +45,15 @@ The expectation is only ever what Orbit's authoritative boundary can actually sa
 | `{ kind: "refused", reason: "invalid_value", issues: [{ problem, path }, …] }` | The Value is refused for what it is, for each named reason. A `problem` is `missing`, `unexpected`, `wrong_type` or `not_an_object`, at a property `path`. |
 | `{ kind: "refused", reason: "too_large", limit: "text" \| "properties" }` | The Value is refused for its size. |
 
+- **Places, two kinds of name:** a place's names are the boundary's own, and are of two kinds.
+  - **A property of the Definition:** every name of a `missing` or `wrong_type` place, and the names leading to an `unexpected` property. Definitions' naming rule applies: never empty, never whitespace around it. The boundary can only name a property the Definition has there.
+  - **The unexpected property itself:** the last name of an `unexpected` place is a key of the Value, whatever it is: empty, only spaces, a line break. Any key a Value can hold can be expected, exactly as the boundary reports it. Only what can't be stored at all (a NUL, half of a character) is refused, as in a Value.
+
+  The database's check holds the same distinction.
+- **Shown exactly:** a name that doesn't read as itself is quoted, with anything that doesn't show spelled out: an empty name is `“”`, a line break `\n`, a no-break space `\u00A0`. A name with a line break can't be edited in a text box, so the editor shows it instead of editing it.
+- **Bounded:** an expected refusal names at most 50 reasons, and an expectation is at most 512 KiB of JSON. The database holds a backstop of 1 MiB.
+- **Never quietly fewer:** the boundary can give more reasons than one Test case expects. "Expect these reasons" then offers "Expect the first 50", saying how many there are and that the rest stay allowed. Reasons too large to keep as an expectation aren't offered, and the editor says why.
+- **One order:** the boundary gives the same reasons in the same order for the same Value, whatever the order of its keys, which jsonb doesn't keep. Each object's properties come in the Definition's order, then the properties it doesn't expect, sorted by name. So "the first 50" are always the same 50.
 - **Never offered:** the Input's Definition version not being found, or not being usable as a whole. The database makes both impossible for a Test case. Nor is the Workflow now expecting another version: that's the Test case not fitting the Workflow, not the Workflow refusing the Value.
 - **Nothing the boundary doesn't check:** for example a format, such as an email address, where a Definition only establishes text.
 - **How refusals compare (approved):** every problem and place an expected refusal names must be among the boundary's reasons. The boundary may give others too, and future Test results must show them.

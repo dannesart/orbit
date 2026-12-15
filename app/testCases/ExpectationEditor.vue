@@ -6,8 +6,7 @@
   Edited only by the person: never changed to match the Value ("Expect these reasons" is theirs to press).
 -->
 <script setup lang="ts">
-import { propertyPathWords } from '#shared/features/definitions'
-import { EXPECTED_ISSUES_MAX, type Expectation, type ExpectedIssue, type ExpectedProblem, problemChoiceWords } from '#shared/features/testCases'
+import { EXPECTED_ISSUES_MAX, type Expectation, type ExpectedIssue, type ExpectedProblem, nameWords, placeWords, problemChoiceWords } from '#shared/features/testCases'
 
 const props = defineProps<{
   expectation: Expectation
@@ -22,11 +21,11 @@ const kind = computed(() => (props.expectation.kind === 'succeeds' ? 'succeeds' 
 const issues = computed<readonly ExpectedIssue[]>(() => (props.expectation.kind === 'refused' && props.expectation.reason === 'invalid_value' ? props.expectation.issues : []))
 const keyOf = (path: readonly string[]) => JSON.stringify(path)
 const placeOptions = (issue: ExpectedIssue) => {
-  const known = props.places.map((p) => ({ key: keyOf(p.path), label: propertyPathWords(p.path) }))
-  if (issue.path.length && !known.some((o) => o.key === keyOf(issue.path))) known.push({ key: keyOf(issue.path), label: `${propertyPathWords(issue.path)} (not in ${props.definitionLabel})` })
+  const known = props.places.map((p) => ({ key: keyOf(p.path), label: placeWords(p.path) }))
+  if (issue.path.length && !known.some((o) => o.key === keyOf(issue.path))) known.push({ key: keyOf(issue.path), label: `${placeWords(issue.path)} (not in ${props.definitionLabel})` })
   return known
 }
-const parentOptions = computed(() => [{ key: keyOf([]), label: 'The Value itself' }, ...props.places.filter((p) => p.kind !== 'value').map((p) => ({ key: keyOf(p.path), label: propertyPathWords(p.path) }))])
+const parentOptions = computed(() => [{ key: keyOf([]), label: 'The Value itself' }, ...props.places.filter((p) => p.kind !== 'value').map((p) => ({ key: keyOf(p.path), label: placeWords(p.path) }))])
 
 function choose(next: 'succeeds' | 'invalid_value' | 'too_large') {
   if (next === kind.value) return
@@ -51,6 +50,10 @@ const setPath = (i: number, path: string[]) => setIssues(issues.value.map((x, j)
 const remove = (i: number) => setIssues(issues.value.filter((_, j) => j !== i))
 const parentOf = (issue: ExpectedIssue) => keyOf(issue.path.slice(0, -1))
 const nameOf = (issue: ExpectedIssue) => issue.path.at(-1) ?? ''
+/** A name a text box can't hold exactly (a browser takes line breaks out of one): shown, never edited there. */
+const LINE_BREAK = /[\n\r]/
+/** How an unexpected property's name reads exactly, when it doesn't read as itself (empty, spaces, characters that don't show). */
+const exactly = (issue: ExpectedIssue) => (nameWords(nameOf(issue)) === nameOf(issue) ? null : nameWords(nameOf(issue)))
 const choice = 'flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500'
 </script>
 
@@ -94,7 +97,11 @@ const choice = 'flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py
             <select :value="parentOf(issue)" class="field-compact mt-0 w-auto min-w-0" :disabled="!editable" :aria-label="`Reason ${i + 1}: inside`" data-issue-parent @change="setPath(i, [...JSON.parse(($event.target as HTMLSelectElement).value), nameOf(issue)])">
               <option v-for="o in parentOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
             </select>
-            <input :value="nameOf(issue)" class="field-compact mt-0 w-40 min-w-0 flex-1" :disabled="!editable" placeholder="Property name" :aria-label="`Reason ${i + 1}: the property that isn’t expected`" data-issue-name @input="setPath(i, [...issue.path.slice(0, -1), ($event.target as HTMLInputElement).value])">
+            <span v-if="LINE_BREAK.test(nameOf(issue))" class="min-w-0 flex-1 break-all font-mono text-xs text-slate-700" data-issue-name-fixed :title="'This name has a line break, which a text box can’t hold. To expect another name, remove this reason and add one.'">{{ nameWords(nameOf(issue)) }}</span>
+            <input v-else :value="nameOf(issue)" class="field-compact mt-0 w-40 min-w-0 flex-1" :disabled="!editable" placeholder="Property name" :aria-label="`Reason ${i + 1}: the property that isn’t expected`" data-issue-name @input="setPath(i, [...issue.path.slice(0, -1), ($event.target as HTMLInputElement).value])">
+            <span v-if="!LINE_BREAK.test(nameOf(issue)) && exactly(issue)" class="order-last basis-full pl-1 text-xs text-slate-500" data-issue-name-exactly>
+              {{ nameOf(issue) === '' ? 'A property with an empty name: “”' : `Exactly ${exactly(issue)}` }}
+            </span>
           </template>
           <span v-else-if="issue.problem === 'not_an_object'" class="text-xs text-slate-600">The Value itself</span>
           <select v-else :value="keyOf(issue.path)" class="field-compact mt-0 w-auto min-w-0 flex-1" :disabled="!editable" :aria-label="`Reason ${i + 1}: where`" data-issue-place @change="setPath(i, JSON.parse(($event.target as HTMLSelectElement).value))">
