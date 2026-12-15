@@ -16,6 +16,11 @@ export interface JourneyStep {
   receives: DefinitionRef | null
   /** Its Mapping can be opened in Mapping Studio (a Transform step whose configuration Orbit can make). */
   mapping: boolean
+  /**
+   * How its card's contract is said: what the Input expects; what an applied Mapping builds; or, while
+   * nothing is applied, what its Mapping's draft would build (the card shows the draft's output then).
+   */
+  contractWords: 'Expects' | 'Builds' | 'Its draft would build' | null
 }
 
 export interface Journey {
@@ -36,7 +41,9 @@ export function journeyOf(saved: WorkflowGraph, look?: StepLook, applied?: (step
   const row = (id: string): JourneyStep => {
     const step = graph.steps.find((s) => s.id === id)!
     const incoming = step.kind === 'feature' ? incomingContract(graph, id, applied) : { kind: 'none' as const }
-    return { id, card: stepCard(graph, step, look), receives: incoming.kind === 'known' ? incoming.definition : null, mapping: configuredByMapping(step) }
+    const card = stepCard(graph, step, look)
+    const contractWords = !card.contract ? null : step.kind !== 'feature' ? 'Expects' : applied?.(id) ? 'Builds' : 'Its draft would build'
+    return { id, card, receives: incoming.kind === 'known' ? incoming.definition : null, mapping: configuredByMapping(step), contractWords }
   }
   return {
     path: order.map(row),

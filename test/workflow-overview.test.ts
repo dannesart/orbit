@@ -44,6 +44,18 @@ describe('the journey, as saved', () => {
     expect(console).toMatchObject({ receives: BADGE, mapping: false, card: { note: 'Nothing to set up', contract: null } })
   })
 
+  it('says what an applied Mapping builds apart from what an unapplied draft would build', () => {
+    const [input, applied, console] = journeyOf(graph, look, (id) => (id === TRANSFORM ? BADGE : null)).path
+    expect(input!.contractWords).toBe('Expects')
+    expect(applied!.contractWords).toBe('Builds')
+    expect(console!.contractWords).toBeNull()
+    // Nothing applied: the card shows the draft's output (mappingStanding, unchanged), said as the draft's.
+    const drafted: StepLook = { ...look, mapping: (id) => (id === TRANSFORM ? { note: 'Ready to apply', tone: 'quiet', draft: null, builds: BADGE, started: true } : null) }
+    const [, transform] = journeyOf(graph, drafted, () => null).path
+    expect(transform).toMatchObject({ contractWords: 'Its draft would build', card: { contract: { label: 'Badge · v1' } } })
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('{{ s.contractWords }}')
+  })
+
   it('never invents what a step receives: nothing applied, nothing known after it', () => {
     const [, transform, console] = journeyOf(graph, look, () => null).path
     expect(transform!.receives).toEqual(PERSON)
@@ -105,6 +117,31 @@ describe('the overview, as built', () => {
     expect(form).not.toMatch(/editor\.edit\(\{ graph/)
     expect(form).toContain('Saving makes draft revision {{ saved.draft.revision + 1 }}')
     expect(form).toContain('<PageActions>')
+  })
+
+  it('holds the name and description still while Orbit answers a save or the latest, so nothing typed meanwhile is replaced', () => {
+    expect(form).toContain('const holding = computed(() => saving.value || loadingLatest.value)')
+    expect(form.match(/:readonly="holding"/g)).toHaveLength(2)
+    expect(form).toMatch(/:disabled="loadingLatest" data-workflow-details-latest/)
+    expect(form).toMatch(/:disabled="holding" data-workflow-details-cancel/)
+  })
+
+  it('says a step’s standing only once it’s known: loading is never “Not set up yet”, and unavailable is said as such', () => {
+    expect(page).toContain('const journeyKnown = computed(() => !!look.value && (!!mappingAnswer.value || !!mappingError.value))')
+    expect(page).toContain('workflow.value && journeyKnown.value ? journeyOf(')
+    expect(page).toMatch(/v-if="journeyUnavailable"[^>]*data-journey-failed/)
+    expect(page).toMatch(/v-else-if="!journey"[^>]*data-journey-loading/)
+    expect(page).toMatch(/v-if="mappingError && !mappingAnswer"[^>]*data-journey-mappings-failed/)
+  })
+
+  it('sets its journey and its runs side by side where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
+    expect(page).toMatch(/<div class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="runs-title"/)
+    expect(page).toContain('lg:max-w-7xl')
+    const css = source('app/assets/css/main.css')
+    const rule = css.slice(css.indexOf('.page-columns {'), css.indexOf('}', css.indexOf('@media (width >= 80rem)', css.indexOf('.page-columns {'))))
+    expect(rule).toContain('align-items: start')
+    expect(rule).toContain('grid-template-columns: minmax(0, 3fr) minmax(0, 2fr)')
+    expect(page.slice(page.indexOf('page-columns'))).not.toMatch(/overflow-(y-)?auto|max-h-|h-\[/)
   })
 
   it('shows its runs from the server’s own list of this Workflow’s runs, with the way to all of them', () => {
