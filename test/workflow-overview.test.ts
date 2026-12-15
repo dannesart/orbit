@@ -134,6 +134,16 @@ describe('the overview, as built', () => {
     expect(page).toMatch(/v-if="mappingError && !mappingAnswer"[^>]*data-journey-mappings-failed/)
   })
 
+  it('asks again for the Definitions and Mappings when the latest is loaded, saying it’s loading meanwhile', () => {
+    expect(form).toContain("emit('latest', latest)")
+    expect(form).not.toContain("emit('saved', latest)")
+    expect(page).toContain('@latest="onLatest"')
+    expect(page).toContain('clearNuxtData([catalogueKey(ws.value.id), `workflow-mappings:${id.value}`])\n  await Promise.all([refreshCatalogue(), refreshMappings()])')
+    // The keys cleared are the ones the journey's fetches use.
+    expect(page).toContain('key: catalogueKey(ws.value.id),')
+    expect(page).toContain('key: () => `workflow-mappings:${id.value}`,')
+  })
+
   it('sets its journey and its runs side by side where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
     expect(page).toMatch(/<div class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="runs-title"/)
     expect(page).toContain('lg:max-w-7xl')

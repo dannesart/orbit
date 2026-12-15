@@ -101,6 +101,14 @@ async function retryJourney() {
   await Promise.all([catalogueError.value ? refreshCatalogue() : null, mappingError.value ? refreshMappings() : null])
   retryingJourney.value = false
 }
+// The latest, loaded after a refused save: someone else saved it, perhaps with other steps, other
+// Definitions or other Mappings. What was known about the earlier composition is set aside (the journey
+// says it's loading meanwhile, never the old standing against the new steps) and asked for again.
+async function onLatest(latest: WorkflowDetail) {
+  onSaved(latest)
+  clearNuxtData([catalogueKey(ws.value.id), `workflow-mappings:${id.value}`])
+  await Promise.all([refreshCatalogue(), refreshMappings()])
+}
 const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
 const appearanceOf = (ref: DefinitionRef) => catalogue.value?.find(ref.id)?.appearance ?? null
 const TONE = { quiet: 'text-slate-500', problem: 'text-amber-700', ready: 'text-emerald-700' } as const
@@ -137,7 +145,7 @@ const allRuns = computed(() => `${executionsPath(ws.value.id)}?workflow=${id.val
 
     <template v-else>
       <!-- What it is, its draft as saved, and the ways onward -->
-      <WorkflowDetailsForm v-if="editing" :workflow="workflow" :workspace-id="ws.id" @saved="onSaved" @done="editing = false" />
+      <WorkflowDetailsForm v-if="editing" :workflow="workflow" :workspace-id="ws.id" @saved="onSaved" @latest="onLatest" @done="editing = false" />
       <header v-else class="flex flex-wrap items-start gap-x-5 gap-y-5" data-overview-identity>
         <WorkflowTile size="lg" class="hidden sm:grid" />
         <div class="min-w-0 flex-1 basis-72">

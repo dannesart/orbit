@@ -16,7 +16,8 @@ import { createLeaveGuard } from '~/definitions/leaving'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
 
 const props = defineProps<{ workflow: WorkflowDetail; workspaceId: string }>()
-const emit = defineEmits<{ saved: [workflow: WorkflowDetail]; done: [] }>()
+// `latest`: the Workflow as someone else saved it, loaded here; its composition may differ from before.
+const emit = defineEmits<{ saved: [workflow: WorkflowDetail]; latest: [workflow: WorkflowDetail]; done: [] }>()
 
 const url = `/api/workspaces/${props.workspaceId}/workflows/${props.workflow.id}`
 const editor = createDraftEditor({
@@ -63,7 +64,7 @@ async function loadLatest() {
     const latest = await $fetch<WorkflowDetail>(url)
     editor.reset(latest)
     guard.rearm()
-    emit('saved', latest)
+    emit('latest', latest)
   } catch {
     latestProblem.value = 'The latest couldn’t be loaded. Your changes are still here.'
   } finally {
