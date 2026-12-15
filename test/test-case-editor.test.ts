@@ -10,7 +10,7 @@ import { canonicalJson, exactnessProblems, readJsonExactly } from '../shared/fea
 import { TEST_VALUE_BOUNDS, expectationFrom, expectationWords, parseExpectation, parseTestCaseContent, sameTestCase, testCaseNameProblem } from '../shared/features/testCases'
 import { acceptValue as boundaryAccept } from '../server/execution/run'
 import type { TestCaseDetail } from '../server/utils/testCases'
-import { createTestCaseEditor, fieldsView, formatValue, guidanceFor, inContractOrder, withFields } from '../app/testCases/testCaseEditor'
+import { createTestCaseEditor, fieldsView, formatValue, guidanceFor, inContractOrder, valueSummary, withFields } from '../app/testCases/testCaseEditor'
 import { exampleFields } from '../app/workflows/exampleEditor'
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
@@ -116,8 +116,8 @@ describe('What a Test case can hold', () => {
     ] })
     expect(parseExpectation(expected)).toMatchObject({ ok: true })
     expect(expectationFrom({ reason: 'not_found' })).toBeNull()
-    expect(expectationWords(expected!)).toBe('Refused for 4 reasons')
-    expect(expectationWords({ kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['contact', 'email'] }] })).toBe('Refused: contact › email is missing')
+    expect(expectationWords(expected!)).toBe('Expects a refusal for 4 reasons')
+    expect(expectationWords({ kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['contact', 'email'] }] })).toBe('Expects a refusal: contact › email is missing')
     // The guidance is the boundary's own function, wherever it's called from.
     expect(boundaryAccept).toBe(acceptValue)
     expect(guidanceFor(PERSON, { readable: true, value: { firstName: 'Ada', age: 3, contact: { email: 'e' } } }, resolve)).toEqual({ accepted: true })
@@ -224,10 +224,37 @@ describe('The editor’s draft', () => {
   })
 })
 
+describe('What the editor says of a Test case, briefly', () => {
+  const fields = [
+    { name: 'name', kind: 'value', type: 'string', optional: false, path: ['name'], children: [] },
+    { name: 'age', kind: 'value', type: 'number', optional: true, path: ['age'], children: [] },
+  ] as const
+  it('words an expectation as what the person expects, never as an outcome', () => {
+    expect(expectationWords({ kind: 'succeeds' })).toBe('Expects success')
+    expect(expectationWords({ kind: 'refused', reason: 'too_large', limit: 'text' })).toBe('Expects a refusal: its text is too long')
+  })
+  it('summarises a Value of any size by its first properties: the Definition’s own first, then the rest by name', () => {
+    const big: Record<string, unknown> = { zeta: 1, name: 'Ada', alpha: [1, 2], age: 36 }
+    for (let i = 0; i < 500; i++) big[`extra${i}`] = { deep: { er: i } }
+    const s = valueSummary(big, fields as never)
+    expect(s).toEqual({ kind: 'object', total: 504, shown: [
+      { name: 'name', words: '"Ada"' }, { name: 'age', words: '36' }, { name: 'alpha', words: 'a list of 2' }, { name: 'extra0', words: '1 property' },
+    ] })
+  })
+  it('shortens long text, keeps what can’t be seen visible, and says when a Value isn’t an object', () => {
+    const s = valueSummary({ name: 'x'.repeat(100) + '\n' }, fields as never)
+    expect(s.kind === 'object' && s.shown[0]!.words).toBe(`"${'x'.repeat(48)}"…`)
+    expect(valueSummary({ name: 'a\tb' }, [] as never)).toMatchObject({ shown: [{ words: '"a\\tb"' }] })
+    expect(valueSummary([1], [] as never)).toEqual({ kind: 'other', words: 'A list, not an object' })
+    expect(valueSummary({}, [] as never)).toEqual({ kind: 'object', total: 0, shown: [] })
+  })
+})
+
 describe('The places and pages, as built', () => {
   const editor = source('app/testCases/TestCaseEditor.vue')
   const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')
   const header = source('app/workflows/WorkflowPlaceHeader.vue')
+  const drawer = source('app/testCases/TestValueDrawer.vue')
 
   it('asks the three questions, says what test data is, and runs nothing', () => {
     for (const q of ['What are we testing?', 'What are we giving it?', 'What should happen?']) expect(editor).toContain(q)
@@ -241,15 +268,15 @@ describe('The places and pages, as built', () => {
 
   it('offers “Expect these reasons” only as the person’s own action, and the sample only when asked', () => {
     expect(editor).toMatch(/data-expect-these @click="editor\.setExpectation\(offered!\)"/)
-    expect(editor).toMatch(/data-test-case-copy-sample @click="askSample"/)
+    expect(drawer).toMatch(/data-test-case-copy-sample @click="askSample"/)
     expect(source('app/testCases/testCaseEditor.ts')).not.toMatch(/setExpectation\([^)]*guidance/)
   })
 
   it('reuses the shared pieces: PageActions, .page-columns, the Definition’s own form, one list of runs', () => {
     expect(editor).toContain('<PageActions>')
     expect(editor).toContain('<div class="page-columns">')
-    expect(editor).toMatch(/<ExampleValues [^>]* flat \/>/)
-    expect(editor).toMatch(/<ExampleValues [^>]*:locked="view\.locked"/)
+    expect(drawer).toMatch(/<ExampleValues [^>]* flat \/>/)
+    expect(drawer).toMatch(/<ExampleValues [^>]*:locked="view\.locked"/)
     expect(source('app/pages/w/[id]/workflows/[workflowId]/executions.vue')).toContain('<ExecutionsList')
     expect(source('app/pages/w/[id]/executions/index.vue')).toContain('<ExecutionsList')
   })
@@ -260,12 +287,37 @@ describe('The places and pages, as built', () => {
       expect(file, page).toContain('<FocusedContext :back="testSuitePath(ws.id, id)" back-label="Back to its Test suite"')
       expect(file, page).not.toContain('WorkflowPlaceHeader')
     }
-    expect(editor).toMatch(/data-test-case-surface[\s\S]*data-test-case-name[\s\S]*data-test-case-input[\s\S]*data-test-case-side[\s\S]*<ExpectationEditor[\s\S]*data-test-case-guidance/)
+    // The three authored answers on one surface; Orbit's judgement beside it, apart from them.
+    expect(editor).toMatch(/data-test-case-surface[\s\S]*data-test-case-name[\s\S]*data-test-case-input[\s\S]*<ExpectationEditor[\s\S]*data-test-case-side[\s\S]*data-test-case-guidance/)
+  })
+
+  it('keeps the editor compact however large the Input is: a summary, and a drawer that edits the same unsaved Value and saves nothing', () => {
+    expect(editor).toContain('data-test-value-summary')
+    expect(editor).toContain('valueSummary(value.value, layout.value)')
+    expect(editor).not.toContain('<ExampleValues')
+    expect(editor).not.toContain('data-value-json-text')
+    // The drawer is given the editor itself: no copy of the Value to lose on closing, unfinished JSON included.
+    expect(editor).toMatch(/<TestValueDrawer[^>]*:editor="editor"/)
+    // Outside the form: Enter in a field there can't submit it.
+    expect(editor.indexOf('<TestValueDrawer')).toBeGreaterThan(editor.indexOf('</form>'))
+    expect(drawer).toContain('const { definition, value, mode, jsonText, jsonRead, current, valueProblems } = props.editor')
+    expect(drawer).not.toMatch(/\$fetch|submit\(|emit\('saved'/)
+    expect(drawer).toContain('data-test-case-choose-definition')
+    expect(drawer).toContain('data-value-json-text')
+    expect(drawer).toContain('class="surface-drawer"')
   })
 
   it('moves between a Workflow’s places by address, saying which is current; the Designer is entered from there', () => {
     expect(header).toContain(':aria-current="current === p.key ? \'page\' : undefined"')
     for (const place of ['Overview', 'Test suite', 'Executions']) expect(header).toContain(`label: '${place}'`)
-    expect(header).toMatch(/:to="designerPath\(workspaceId, workflow\.id\)"/)
+    expect(header).toContain("to: designerPath(props.workspaceId, props.workflow.id)")
+  })
+
+  it('gives each place one primary action, its own: Open Designer, New Test case, Run; each action once', () => {
+    expect(header).toContain("const PRIMARY = { overview: 'designer', tests: 'new-test-case', executions: 'run' } as const")
+    expect(header).toContain(":class=\"[a.key === PRIMARY[current] ? 'btn-primary' : 'btn-secondary'")
+    expect(header).toContain("props.current === 'tests' && props.workflow.mayEdit")
+    expect(suite).not.toMatch(/<NuxtLink[^>]*newTestCasePath/)
+    expect(source('app/executions/ExecutionsList.vue')).toContain('<NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(')
   })
 })

@@ -1,22 +1,24 @@
 <!--
-  Writing a Test case (testCaseEditor.ts): three questions, answered by the person.
+  Writing a Test case (testCaseEditor.ts): three questions, answered by the person, together on one
+  working surface.
     What are we testing?    its name.
     What are we giving it?  an exact Definition version (pinned: never upgraded with the Workflow) and a
-                            Value, edited as Fields (the Definition's own form, ExampleValues) or as JSON:
-                            one Value either way, nothing lost or reinterpreted between them. Deliberately
-                            wrong Values are what some Test cases are for, so they can be written and saved.
-                            A sample can be copied in, deliberately; it's never turned into a Test case.
-    What should happen?     it succeeds, or it's refused for named reasons (ExpectationEditor).
-  Beside the answers, how Orbit's boundary would meet the Value now (acceptValue, the same function that
-  runs on every start), as guidance: it becomes the expectation only when the person says so. Nothing
-  here runs anything.
-  Saved through PageActions: the next revision, or a refused stale save that keeps every edit. While Orbit
+                            Value. Here, briefly (valueSummary), however large it is; edited in a drawer
+                            beside the page (TestValueDrawer) as Fields or JSON, one Value either way.
+                            Deliberately wrong Values are what some Test cases are for, so they can be
+                            written and saved. A sample can be copied in, deliberately.
+    What should happen?     it succeeds, or it's refused for named reasons (ExpectationEditor). Authored,
+                            like the other two: never filled in by Orbit on the person's behalf.
+  Beside the surface, Orbit's judgement: how its boundary would meet the Value now (acceptValue, the same
+  function that runs on every start), as guidance. It becomes the expectation only when the person says
+  so. Nothing here runs anything.
+  Saved through PageActions, and only there: the next revision, or a refused stale save that keeps every
+  edit. The drawer edits this editor's own unsaved Value, and closing it saves nothing. While Orbit
   answers (a save, or the latest), the fields hold still. Leaving with unsaved work asks first.
 -->
 <script setup lang="ts">
 import type { DefinitionRef } from '#shared/features/definitions'
-import { type AuthoredValue, valueOf } from '#shared/features/exampleData'
-import { EXPECTED_ISSUES_MAX, TEST_DATA_NOTE, offerFor, rejectionWords } from '#shared/features/testCases'
+import { EXPECTED_ISSUES_MAX, TEST_DATA_NOTE, nameWords, offerFor, rejectionWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { TestCaseDetail } from '~~/server/utils/testCases'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
@@ -25,13 +27,12 @@ import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
 import { catalogueKey } from '~/definitions/library'
-import DefinitionPicker from '~/workflows/DefinitionPicker.vue'
-import { clearPlace, exampleFields, setAuthored } from '~/workflows/exampleEditor'
-import ExampleValues from '~/workflows/ExampleValues.vue'
+import { exampleFields } from '~/workflows/exampleEditor'
 import { testSuitePath } from '~/workflows/library'
 import { canonicalJson } from '#shared/features/exactJson'
 import ExpectationEditor from './ExpectationEditor.vue'
-import { type TestCaseRequest, createTestCaseEditor, fieldsView, formatValue, guidanceFor, placesOf, withFields } from './testCaseEditor'
+import TestValueDrawer from './TestValueDrawer.vue'
+import { type TestCaseRequest, createTestCaseEditor, formatValue, guidanceFor, placesOf, valueSummary } from './testCaseEditor'
 
 const props = defineProps<{ workflow: WorkflowDetail; workspaceId: string; testCase: TestCaseDetail | null; mayEdit: boolean }>()
 const emit = defineEmits<{ saved: [testCase: TestCaseDetail] }>()
@@ -59,55 +60,28 @@ const editor = createTestCaseEditor({
   create: (request: TestCaseRequest) => $fetch<TestCaseDetail>(base as string, { method: 'POST', body: request }),
   save: (request) => $fetch<{ changed: boolean; testCase: TestCaseDetail }>(`${base}/${props.testCase!.id}` as string, { method: 'PUT', body: request }),
 })
-const { name, definition, value, expectation, mode, jsonText, jsonRead, saving, stale, dirty, shown, ready, current, valueProblems } = editor
+const { name, definition, value, expectation, saving, stale, dirty, shown, ready, current } = editor
 
-// --- What it's given: the Definition version, laid out ---
+// --- What it's given, briefly: its Definition version and its first properties; the drawer edits it ---
 const version = computed(() => (definition.value && catalogue.value ? catalogue.value.resolve(definition.value) : null))
 const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
 const layout = computed(() => (version.value && catalogue.value ? exampleFields(version.value.fields, catalogue.value.resolve) : []))
-const view = computed(() => fieldsView(value.value, layout.value))
 const places = computed(() => placesOf(layout.value))
+const summary = computed(() => valueSummary(value.value, layout.value))
 /** The Workflow's Input expects another version now: this Test case keeps its own, as written. */
 const otherThanInput = computed(() => !!definition.value && !!input.value?.definition
   && (input.value.definition.id !== definition.value.id || input.value.definition.version !== definition.value.version))
-const choosing = ref(false)
-function chooseDefinition(ref: DefinitionRef) {
-  choosing.value = false
-  editor.setDefinition(ref)
-}
-
-function setField(path: readonly string[], authored: AuthoredValue | undefined) {
-  const v = view.value
-  if (!v.ok) return
-  const next = authored === undefined ? clearPlace(layout.value, v.authored, path) : setAuthored(v.authored, path, authored)
-  editor.setValue(withFields(value.value as Record<string, unknown>, layout.value, next, v.locked))
-}
-const jsonKind = computed(() => (jsonRead.value && !jsonRead.value.ok ? jsonRead.value.kind : null))
-const jsonProblems = computed(() => (jsonRead.value && !jsonRead.value.ok ? jsonRead.value.problems : []))
-const JSON_HEADLINE = { not_json: 'This isn’t JSON yet', not_exact: 'Orbit would read this JSON differently from what it says', too_large: 'This is more than Orbit keeps for one Value' } as const
-const fieldsRefused = ref(false)
-function toFields() { fieldsRefused.value = !editor.showFields() }
-function toJson() { fieldsRefused.value = false; editor.showJson() }
-
-// --- Its sample, copied only when asked (replacing what it's given, after asking if anything would be lost) ---
-const sampleFits = computed(() => !!input.value?.sample && !!input.value.definition && !!definition.value
-  && input.value.definition.id === definition.value.id && input.value.definition.version === definition.value.version)
-const confirmingSample = ref(false)
-function askSample() {
-  if (canonicalJson(value.value) === '{}' && current.value.readable) return copySample()
-  confirmingSample.value = true
-}
-function copySample() {
-  confirmingSample.value = false
-  if (!version.value || !catalogue.value || !input.value?.sample) return
-  editor.setValue(valueOf(version.value.fields, input.value.sample, catalogue.value.resolve))
-}
+const editingValue = ref(false)
 
 // --- How Orbit's boundary would meet it now: guidance, never the expectation by itself ---
 const guidance = computed(() => guidanceFor(definition.value, current.value, catalogue.value?.resolve ?? null))
 // What "Expect these reasons" offers: all of them, or the first EXPECTED_ISSUES_MAX said as such, or why it can't.
 const offer = computed(() => (guidance.value && !guidance.value.accepted ? offerFor(guidance.value.rejection) : null))
 const offered = computed(() => (offer.value && offer.value.kind !== 'cannot' ? offer.value.expectation : null))
+// Many reasons stay compact too: the first few, and all of them when asked.
+const REASONS_SHOWN = 8
+const reasons = computed(() => (guidance.value && !guidance.value.accepted ? rejectionWords(guidance.value.rejection) : []))
+const allReasons = ref(false)
 const alreadyExpected = computed(() => !!offered.value && canonicalJson(offered.value) === canonicalJson(expectation.value))
 
 // --- Protection: only someone who may change it has anything to lose ---
@@ -126,6 +100,8 @@ onBeforeUnmount(() => {
 })
 watch(saving, (now) => { if (!now) held.value = false })
 watch(dirty, (now) => { if (now) guard.rearm() })
+// Leaving asks over the page, not over the drawer: the drawer closes first (its work stays in the editor).
+watch(asking, (now) => { if (now) editingValue.value = false })
 
 async function save() {
   const answer = await editor.submit()
@@ -155,13 +131,12 @@ async function loadLatest() {
 const holding = computed(() => saving.value || loadingLatest.value)
 const editable = computed(() => props.mayEdit && !holding.value)
 const nextRevision = computed(() => (props.testCase ? editor.saved.value!.current.revision + 1 : 1))
-const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 </script>
 
 <template>
-  <form novalidate class="mt-6" :aria-label="testCase ? testCase.current.name : 'New Test case'" data-test-case-editor @submit.prevent="save">
+  <form novalidate class="mt-8" :aria-label="testCase ? testCase.current.name : 'New Test case'" data-test-case-editor @submit.prevent="save">
     <div class="page-columns">
-      <!-- The working surface: what we're testing, and what we're giving it -->
+      <!-- The working surface: the three questions, each answered by the person -->
       <div class="card p-5 sm:p-8" data-test-case-surface>
         <p v-if="!mayEdit" class="mb-6 text-sm text-slate-600" data-test-case-view-only>Only those who may change this Workflow can change its Test cases.</p>
 
@@ -181,80 +156,45 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
           >
         </section>
 
-        <section aria-labelledby="giving-title" class="mt-8 border-t border-slate-100 pt-7" data-test-case-input>
+        <section aria-labelledby="giving-title" class="mt-9" data-test-case-input>
           <h2 id="giving-title" class="text-sm font-semibold text-slate-900">What are we giving it?</h2>
           <p class="mt-1 text-xs text-slate-500" data-test-data-note>{{ TEST_DATA_NOTE }}</p>
 
-          <!-- Its exact Definition version -->
-          <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700" data-test-case-definition>
-            <template v-if="definition">
-              <DefinitionTile :appearance="catalogue?.find(definition.id)?.appearance ?? null" size="xs" />
-              <span class="font-medium">{{ label(definition) }}</span>
-            </template>
-            <span v-else class="text-slate-500">No Definition chosen yet.</span>
-            <button v-if="editable && catalogue && !choosing" type="button" class="link text-sm" data-test-case-choose-definition @click="choosing = true">
-              {{ definition ? 'Change' : 'Choose a Definition' }}
-            </button>
-          </div>
-          <DefinitionPicker v-if="choosing && catalogue" class="mt-3" :catalogue="catalogue" :current="definition" id-prefix="test-case-definition" @choose="chooseDefinition" @cancel="choosing = false" />
-          <p v-if="otherThanInput" class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900" data-test-case-other-input>
-            Written for {{ label(definition!) }}, while the Workflow now starts with {{ label(input!.definition!) }}. It stays as written unless you change it.
-            <button v-if="editable" type="button" class="link" data-test-case-use-input @click="editor.setDefinition(input!.definition!)">Write it for {{ label(input!.definition!) }}</button>
-          </p>
-          <p v-if="catalogueError && !catalogue" class="mt-3 text-sm text-amber-700" role="alert">
-            This workspace’s Definitions couldn’t be loaded, so its Value can only be edited as JSON. <button type="button" class="link" @click="refreshCatalogue()">Try again</button>
-          </p>
-
-          <!-- Fields or JSON: one Value -->
-          <div class="mt-5 flex flex-wrap items-center gap-3">
-            <div class="flex rounded-full bg-slate-100 p-1" role="group" aria-label="Edit the Value as">
-              <button type="button" :class="[tab, mode === 'fields' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']" :aria-pressed="mode === 'fields'" data-mode="fields" @click="toFields">Fields</button>
-              <button type="button" :class="[tab, mode === 'json' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900']" :aria-pressed="mode === 'json'" data-mode="json" @click="toJson">JSON</button>
+          <!-- The Value, briefly, however large it is: the drawer edits it -->
+          <div class="mt-3 rounded-2xl bg-slate-50 px-4 py-3" data-test-value-summary>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p class="flex min-w-0 flex-1 items-center gap-2 text-sm text-slate-700" data-test-value-definition>
+                <template v-if="definition">
+                  <DefinitionTile :appearance="catalogue?.find(definition.id)?.appearance ?? null" size="xs" />
+                  <span class="truncate font-medium">{{ label(definition) }}</span>
+                </template>
+                <span v-else class="text-slate-500">No Definition chosen yet</span>
+              </p>
+              <button type="button" class="btn-secondary btn-compact" aria-haspopup="dialog" data-test-value-edit @click="editingValue = true">
+                {{ mayEdit ? 'Edit the Value' : 'Show the Value' }}
+              </button>
             </div>
-            <button v-if="sampleFits && editable" type="button" class="link ml-auto text-sm" data-test-case-copy-sample @click="askSample">Start from its sample</button>
-          </div>
-          <p v-if="fieldsRefused" class="mt-2 text-sm text-amber-800" role="status" data-fields-refused>Fields open once the JSON is a Value Orbit can keep exactly. Nothing was changed.</p>
-
-          <div v-if="mode === 'fields'" class="mt-3" data-value-fields>
-            <p v-if="!definition || !catalogue" class="text-sm text-slate-500">{{ !definition ? 'Choose a Definition to lay the Value out.' : 'Loading this workspace’s Definitions…' }}</p>
-            <p v-else-if="!view.ok" class="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600" data-fields-unavailable>{{ view.why }}</p>
+            <p v-if="!current.readable" class="mt-2 text-sm text-amber-800" data-test-value-unreadable>Its JSON isn’t a Value yet. It’s kept as you typed it, and can’t be saved until it is.</p>
+            <p v-else-if="summary.kind === 'other'" class="mt-2 text-sm text-slate-600" data-test-value-other>{{ summary.words }}</p>
+            <p v-else-if="!summary.total" class="mt-2 text-sm text-slate-500" data-test-value-empty>An empty object: nothing given yet.</p>
             <template v-else>
-              <ExampleValues :fields="layout" :values="view.authored" :by-path="{}" :editable="editable" :catalogue="catalogue" id-prefix="test-case" :set="setField" :locked="view.locked" flat />
-              <div v-if="view.extra.length" class="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600" data-fields-extra>
-                <p class="font-medium text-slate-700">Also in this Value, not in {{ label(definition) }} (only JSON shows them):</p>
-                <ul class="mt-1 list-disc pl-5"><li v-for="x in view.extra" :key="x.path.join('/')"><span class="font-mono">{{ x.path.join(' › ') }}</span>: {{ x.kind }}</li></ul>
-              </div>
+              <dl class="mt-2 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm" data-test-value-properties>
+                <template v-for="p in summary.shown" :key="p.name">
+                  <dt class="max-w-48 truncate text-slate-500">{{ nameWords(p.name) }}</dt>
+                  <dd class="truncate font-mono text-xs leading-5 text-slate-800">{{ p.words }}</dd>
+                </template>
+              </dl>
+              <p v-if="summary.total > summary.shown.length" class="mt-1 text-xs text-slate-500" data-test-value-more>
+                And {{ summary.total - summary.shown.length }} more {{ summary.total - summary.shown.length === 1 ? 'property' : 'properties' }}
+              </p>
             </template>
+            <p v-if="otherThanInput" class="mt-2 text-xs text-amber-800" data-test-value-other-input>
+              Written for {{ label(definition!) }}, while the Workflow now starts with {{ label(input!.definition!) }}.
+            </p>
           </div>
-          <div v-else class="mt-3" data-value-json>
-            <textarea
-              :value="jsonText"
-              spellcheck="false"
-              rows="8"
-              class="field resize-none font-mono text-sm [field-sizing:content]"
-              :readonly="!editable"
-              aria-label="The Value, as JSON"
-              data-value-json-text
-              @input="editor.editJson(($event.target as HTMLTextAreaElement).value)"
-            />
-            <div v-if="jsonKind" class="mt-2 rounded-xl px-3 py-2 text-sm" :class="jsonKind === 'not_json' ? 'bg-slate-50 text-slate-700' : 'bg-amber-50 text-amber-900'" role="status" :data-json-state="jsonKind">
-              <p class="font-medium">{{ JSON_HEADLINE[jsonKind] }}</p>
-              <ul class="mt-1 list-disc pl-5 text-xs">
-                <li v-for="p in jsonProblems" :key="p.message">
-                  {{ p.message }}<template v-if="p.line"> (line {{ p.line }}, column {{ p.column }})</template>
-                </li>
-              </ul>
-              <p class="mt-1 text-xs">It’s kept as you typed it, and can’t be saved until it’s a Value.</p>
-            </div>
-            <p v-else class="mt-2 text-xs text-slate-500" data-json-state="ok">Orbit keeps this exactly. Spacing and the order of properties aren’t part of the Value.</p>
-          </div>
-          <p v-if="current.readable && valueProblems.length" class="mt-2 text-sm text-amber-800" role="status">{{ valueProblems[0] }}</p>
         </section>
-      </div>
 
-      <!-- Beside it: what should happen, and what Orbit says about the Value now -->
-      <div class="flex flex-col gap-7" data-test-case-side>
-        <section aria-labelledby="happen-title">
+        <section aria-labelledby="happen-title" class="mt-9">
           <h2 id="happen-title" class="text-sm font-semibold text-slate-900">What should happen?</h2>
           <ExpectationEditor
             class="mt-3"
@@ -265,8 +205,11 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
             @change="editor.setExpectation"
           />
         </section>
+      </div>
 
-        <section aria-labelledby="meet-title" class="border-t border-slate-200/70 pt-6" data-test-case-guidance>
+      <!-- Beside it, apart from what's authored: what Orbit says about the Value now -->
+      <aside aria-labelledby="meet-title" class="xl:pt-2" data-test-case-side>
+        <section data-test-case-guidance>
           <h2 id="meet-title" class="text-sm font-semibold text-slate-900">What Orbit says about it now</h2>
           <p class="mt-1 text-xs text-slate-500">The checks every run starts with. Nothing has run.</p>
           <p v-if="!guidance" class="mt-3 text-sm text-slate-500" data-guidance="unknown">
@@ -275,9 +218,12 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
           <p v-else-if="guidance.accepted" class="mt-3 text-sm font-medium text-emerald-700" data-guidance="accepted">Orbit would accept it.</p>
           <template v-else>
             <p class="mt-3 text-sm font-medium text-amber-800" data-guidance="refused">Orbit would refuse it:</p>
-            <ul class="mt-1 list-disc pl-5 text-sm text-slate-700" data-guidance-reasons>
-              <li v-for="r in rejectionWords(guidance.rejection)" :key="r">{{ r }}</li>
+            <ul class="mt-1 list-disc pl-5 text-sm text-slate-700 [overflow-wrap:anywhere]" data-guidance-reasons>
+              <li v-for="r in allReasons ? reasons : reasons.slice(0, REASONS_SHOWN)" :key="r">{{ r }}</li>
             </ul>
+            <button v-if="reasons.length > REASONS_SHOWN" type="button" class="link mt-1 text-xs" :aria-expanded="allReasons" data-guidance-all @click="allReasons = !allReasons">
+              {{ allReasons ? 'Show fewer' : `Show all ${reasons.length} reasons` }}
+            </button>
             <p v-if="offer?.kind === 'first'" class="mt-2 text-xs text-slate-600" data-expect-first-only>
               That’s {{ offer.reasons }} reasons, and a Test case expects at most {{ EXPECTED_ISSUES_MAX }}: the first {{ EXPECTED_ISSUES_MAX }} can be expected. The other {{ offer.reasons - EXPECTED_ISSUES_MAX }} stay allowed, as any reason you don’t name is.
             </p>
@@ -288,7 +234,7 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
             <p v-else-if="alreadyExpected" class="mt-2 text-xs text-slate-500">{{ offer?.kind === 'first' ? `You expect the first ${EXPECTED_ISSUES_MAX} of these reasons.` : 'These are the reasons you expect.' }}</p>
           </template>
         </section>
-      </div>
+      </aside>
     </div>
 
     <PageActions>
@@ -332,13 +278,17 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
       @stay="confirmingLatest = false"
       @discard="loadLatest"
     />
-    <DiscardDialog
-      :open="confirmingSample"
-      title="Start from its sample?"
-      text="What it’s given now is replaced by the Workflow’s sample. Nothing is saved until you save."
-      confirm="Use the sample"
-      @stay="confirmingSample = false"
-      @discard="copySample"
-    />
   </form>
+  <!-- Outside the form: nothing in the drawer submits it (Enter in a field there saves nothing) -->
+  <TestValueDrawer
+    :open="editingValue"
+    :editor="editor"
+    :catalogue="catalogue"
+    :catalogue-failed="!!catalogueError && !catalogue"
+    :input="input"
+    :editable="editable"
+    :guidance="guidance"
+    @close="editingValue = false"
+    @retry-catalogue="refreshCatalogue()"
+  />
 </template>

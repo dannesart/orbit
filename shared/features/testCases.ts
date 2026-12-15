@@ -231,9 +231,10 @@ export const problemChoiceWords: Record<ExpectedProblem, string> = {
 
 /** What should happen, in a few words: for the suite and the editor's summary. */
 export function expectationWords(e: Expectation): string {
-  if (e.kind === 'succeeds') return 'Succeeds'
-  if (e.reason === 'too_large') return e.limit === 'text' ? 'Refused: its text is too long' : 'Refused: it has too many values'
-  return e.issues.length === 1 ? `Refused: ${issueWords(e.issues[0]!)}` : `Refused for ${e.issues.length} reasons`
+  // What the person expects, never what happened: nothing has run (an outcome is said apart, when there is one).
+  if (e.kind === 'succeeds') return 'Expects success'
+  if (e.reason === 'too_large') return e.limit === 'text' ? 'Expects a refusal: its text is too long' : 'Expects a refusal: it has too many values'
+  return e.issues.length === 1 ? `Expects a refusal: ${issueWords(e.issues[0]!)}` : `Expects a refusal for ${e.issues.length} reasons`
 }
 
 /** How the boundary would meet a Value, in words, for guidance: the reason, then each problem. */

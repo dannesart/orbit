@@ -102,8 +102,8 @@ describe('the ways between places', () => {
     expect(run).toContain('designerPath(ws.id, problem.workflowId)')
     // In the header every one of a Workflow's places shares (WorkflowPlaceHeader).
     const header = source('app/workflows/WorkflowPlaceHeader.vue')
-    expect(header).toMatch(/:to="newExecutionPath\(workspaceId, workflow\.id\)"[^>]*data-overview-run/)
-    expect(header).toMatch(/:to="designerPath\(workspaceId, workflow\.id\)"[^>]*data-overview-designer/)
+    expect(header).toContain("{ key: 'run', label: 'Run', to: newExecutionPath(props.workspaceId, props.workflow.id), data: 'data-overview-run' }")
+    expect(header).toContain("{ key: 'designer', label: 'Open Designer', to: designerPath(props.workspaceId, props.workflow.id), data: 'data-overview-designer' }")
     expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="overview" />')
   })
 })
@@ -159,7 +159,7 @@ describe('the overview, as built', () => {
 
   it('sets its journey and, beside it, its summaries where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
     expect(page).toMatch(/<div v-if="workflow" class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="tests-title"[\s\S]*<section aria-labelledby="runs-title"/)
-    expect(page).toContain('lg:max-w-7xl')
+    expect(page).not.toContain('lg:max-w-7xl') // full width, as the Definitions Library
     const css = source('app/assets/css/main.css')
     const rule = css.slice(css.indexOf('.page-columns {'), css.indexOf('}', css.indexOf('@media (width >= 80rem)', css.indexOf('.page-columns {'))))
     expect(rule).toContain('align-items: start')

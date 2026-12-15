@@ -13,14 +13,14 @@ const back = computed(() => workspaceBack(route.path, ws.value.id))
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
     <BackLink v-if="back" v-bind="back" class="mb-4 lg:hidden" />
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
       <WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="executions" />
       <ExecutionsList class="mt-8" :workspace-id="ws.id" :workflow-id="id" within-workflow>
+        <!-- Its place (Executions, in the header) already says what this is: no heading or introduction to repeat it -->
         <template #header>
-          <h1 class="text-base font-semibold text-slate-900">Executions</h1>
-          <p class="mt-1 text-sm text-slate-500">Every run of this Workflow, newest first: what happened, and which draft revision ran.</p>
+          <h2 class="sr-only">Executions</h2>
         </template>
       </ExecutionsList>
     </WorkflowPlaceStates>

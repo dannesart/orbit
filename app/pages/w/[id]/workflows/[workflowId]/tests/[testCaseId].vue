@@ -32,7 +32,7 @@ function onSaved(saved: TestCaseDetail) {
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
       <FocusedContext :back="testSuitePath(ws.id, id)" back-label="Back to its Test suite" :trail="[workflow!.draft.name, 'Test suite']" :title="testCase?.current.name ?? 'Test case'" />
       <section v-if="caseMissing" class="mt-8 max-w-xl card p-8" data-test-case-missing>
-        <h1 class="text-xl font-semibold tracking-tight text-slate-900">This Test case can’t be found</h1>
+        <h2 class="text-xl font-semibold tracking-tight text-slate-900">This Test case can’t be found</h2>
         <p class="mt-2 text-slate-500">It isn’t one of {{ workflow!.draft.name }}’s Test cases.</p>
       </section>
       <div v-else-if="!testCase && error" class="mt-8 max-w-xl rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-test-case-failed>

@@ -288,3 +288,29 @@ export type TestCaseEditor = ReturnType<typeof createTestCaseEditor>
 export function formatValue(value: unknown, fields: readonly Field[] | null, resolve: Resolve | null): string {
   return prettyJson(inContractOrder(value, fields, resolve))
 }
+
+/** A Value, briefly: its first properties (the Definition's own first, then the rest by name), or what it is when it isn't an object. */
+export type ValueSummary =
+  | { kind: 'object'; total: number; shown: { name: string; words: string }[] }
+  | { kind: 'other'; words: string }
+
+const SUMMARY_TEXT_MAX = 48
+function briefly(v: unknown): string {
+  if (typeof v === 'string') {
+    const chars = [...v]
+    return chars.length > SUMMARY_TEXT_MAX ? `${JSON.stringify(chars.slice(0, SUMMARY_TEXT_MAX).join(''))}…` : JSON.stringify(v)
+  }
+  if (typeof v === 'number' || typeof v === 'boolean' || v === null) return String(v)
+  if (Array.isArray(v)) return v.length === 1 ? 'a list of 1' : `a list of ${v.length}`
+  const n = Object.keys(v as object).length
+  return n === 1 ? '1 property' : `${n} properties`
+}
+
+/** What the main editor shows of a Value, however large it is: at most `max` of its properties. */
+export function valueSummary(value: unknown, fields: readonly ExampleField[], max = 4): ValueSummary {
+  if (!isObject(value)) return { kind: 'other', words: `${kindWords(value).replace(/^./, (c) => c.toUpperCase())}, not an object` }
+  const known = fields.map((f) => f.name).filter((name) => Object.hasOwn(value, name))
+  const rest = Object.keys(value).filter((name) => !known.includes(name)).sort()
+  const names = [...known, ...rest]
+  return { kind: 'object', total: names.length, shown: names.slice(0, max).map((name) => ({ name, words: briefly(value[name]) })) }
+}

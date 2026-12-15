@@ -36,7 +36,7 @@ const done = () => navigateTo(back.value)
 <template>
   <main class="px-4 pt-6 pb-24 sm:px-6 sm:pt-8 lg:max-w-3xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
-      <FocusedContext :back="back" :back-label="backLabel" :trail="[workflow!.draft.name]" title="Details" />
+      <FocusedContext :back="back" :back-label="backLabel" :trail="[workflow!.draft.name]" title="Workflow details" />
       <p v-if="!workflow!.mayEdit" class="mt-8 text-sm text-slate-600" data-workflow-details-forbidden>
         Only its maker, the workspace’s owner and stewards can change this Workflow’s details.
         <NuxtLink :to="back" class="link">{{ backLabel }}</NuxtLink>

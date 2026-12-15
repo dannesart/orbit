@@ -66,7 +66,8 @@ defineExpose({ state })
       <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="executions" class="size-7" /></span>
       <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">{{ only ? 'It hasn’t run yet' : 'Run a Workflow, and see what happens' }}</p>
       <p class="mt-1.5 text-sm text-pretty text-slate-500">It starts with what you give it, and every step runs for real. Each run is kept here.</p>
-      <NuxtLink :to="newExecutionPath(workspaceId, only ?? undefined)" class="btn-primary mt-6" data-first-execution>
+      <!-- Within its Workflow, Run in the Workflow's header is the way: not repeated here -->
+      <NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(workspaceId, only ?? undefined)" class="btn-primary mt-6" data-first-execution>
         <DefinitionsIcon name="plus" class="size-4" />
         New execution
       </NuxtLink>

@@ -10,7 +10,7 @@ A Test case challenges one Workflow and answers three questions:
 - **What are we giving it?** An Input: an exact Definition version and a Value.
 - **What should happen?** Its expectation.
 
-A Workflow's **Test suite** is simply its Test cases. It has no record of its own, so there's nothing to make before the first Test case.
+A Workflow's **Test suite** is simply its Test cases. It has no record of its own, so there's nothing to make before the first Test case. Each Test case in it says what it expects, in words that are clearly the person's expectation and never an outcome: "Expects success", "Expects a refusal: …" (`expectationWords`). Nothing has run.
 
 ## Identity and revisions
 
@@ -74,12 +74,18 @@ The `kind` of an expectation leaves room for these without changing existing Tes
 
 ## Writing one
 
-Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite › its name") and the way back to its Test suite.
-- **One working surface:** the name and the Input (its exact Definition version and its Value) share one white surface.
-- **A side panel:** the expectation, with what Orbit says about the Value now, sits beside it.
+Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".
+- **One working surface:** the three authored answers share one white surface: what we're testing (its name), what we're giving it (its Input) and what should happen (its expectation). The expectation is authored, like the other two, not guidance.
+- **A side panel:** Orbit's judgement, what it says about the Value now, sits beside the surface and apart from it. Many reasons show the first eight, and all of them when asked.
 - **Saving:** through PageActions, as everywhere in Orbit.
 
-The editor (`app/testCases/`) edits the Value as **Fields** or as **JSON**, one Value either way.
+**The Input, briefly.** On the surface the Input is a compact summary, however large the Value is: its exact Definition version, its first four properties (the Definition's own first, then the rest by name) and how many more. "Edit the Value" (for those who may not: "Show the Value") opens it in a drawer.
+
+**The Value drawer** (`TestValueDrawer`), beside the page as the Designer's sample is beside the canvas, a sheet on phones. It holds the exact Definition choice, Fields and JSON, "Start from its sample", and how Orbit would meet the Value now, live, at its foot.
+- **One unsaved Value:** the drawer edits the Test case editor's own unsaved Value; it keeps no copy. Closing it and opening it again finds everything as it was, unfinished JSON included.
+- **Saves nothing:** Done, Close, Escape and the backdrop only close it. It sits outside the editor's form, so Enter in one of its fields can't submit it. Only Save Test case keeps a revision.
+
+The drawer edits the Value as **Fields** or as **JSON**, one Value either way.
 
 - **Fields:** Fields uses the Definition's own form (`ExampleValues`). A property is editable there only when its value goes through Fields and back unchanged. Anything else stays exactly as it is and is shown as "Only in JSON": text that reads as a number in a number's place, `null`, a list, or the wrong kind of value. Properties the Definition doesn't have are listed apart.
 - **JSON:** text that isn't JSON yet is kept as typed, can't be saved, and Fields open only once it's a Value. JSON Orbit would read differently is held back the same way, saying why.

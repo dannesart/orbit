@@ -5,12 +5,24 @@ A Workflow has a home of its own and places beside it: its **Overview**, its **T
 Every one of its places carries the same Workflow header at the top. The header belongs to the Workflow, not to the place, so it reads the same on all three:
 - its name and description, and its draft as saved;
 - for its maker, the owner and stewards, a pencil beside Run to edit its name and description;
-- Run and Open Designer;
+- Run and Open Designer, and in its Test suite, New Test case;
 - the way between its places.
 
-Each place is its own address, so this is navigation, not tabs.
+Each place is its own address, so this is navigation, not tabs. The Workflow's name is the page's heading, and the current place establishes what the page is about, so the page doesn't repeat it with a heading or an introduction of its own.
 
-When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio.
+**Layout.** Places use the page's full width, as the Definitions Library does. Where there's room (88rem and wider), the header is three zones on one line: the Workflow to the left, its places in the centre, its actions to the right. Narrower, the actions sit beside the Workflow (on phones, beneath it) and the places follow below.
+
+**One primary action per place**, the one that place is for; every other action is neutral:
+
+| Place | Primary |
+|---|---|
+| Overview | Open Designer |
+| Test suite | New Test case |
+| Executions | Run |
+
+The header decides this from the place it's in (`WorkflowPlaceHeader`), and each action appears once: a place's own content doesn't repeat it (no second "New Test case" in an empty Test suite, no second Run among no Executions).
+
+When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio, above the page's own title ("Workflow details", the Test case's name, "New Test case").
 
 ## The Overview
 

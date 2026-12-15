@@ -94,7 +94,7 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
     <BackLink v-if="back" v-bind="back" class="mb-4 lg:hidden" />
 
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
@@ -105,10 +105,8 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
       <div v-if="workflow" class="page-columns mt-10">
           <!-- The journey, as saved: read-only; it's built and changed in the Designer -->
           <section aria-labelledby="journey-title" data-overview-journey>
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 id="journey-title" class="text-base font-semibold text-slate-900">Journey</h2>
-              <p class="text-sm text-slate-500">As saved in draft revision {{ workflow.draft.revision }}</p>
-            </div>
+            <!-- As saved in its draft revision, which the header already says -->
+            <h2 id="journey-title" class="text-base font-semibold text-slate-900">Journey</h2>
             <div v-if="journeyUnavailable" class="mt-3 text-sm text-slate-600" role="alert" data-journey-failed>
               Its journey can’t be shown: this workspace’s Definitions couldn’t be loaded. Nothing was changed.
               <button type="button" class="link" :disabled="retryingJourney" @click="retryJourney">{{ retryingJourney ? 'Trying again…' : 'Try again' }}</button>

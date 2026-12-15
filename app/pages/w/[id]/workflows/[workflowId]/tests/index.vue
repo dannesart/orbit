@@ -46,47 +46,39 @@ async function retrySuite() {
 </script>
 
 <template>
-  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:max-w-7xl lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
+  <main class="px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-0 lg:pb-12" :aria-busy="pending && !workflow">
     <BackLink v-if="back" v-bind="back" class="mb-4 lg:hidden" />
     <WorkflowPlaceStates :workflow="workflow" :pending="pending" :not-found="notFound" :retrying="retrying" :workspace="ws" @retry="retry">
       <WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="tests" />
 
       <section class="mt-8" aria-labelledby="suite-title" data-test-suite>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <div class="min-w-0">
-            <h1 id="suite-title" class="text-base font-semibold text-slate-900">Test suite</h1>
-            <p class="mt-1 text-sm text-slate-500">Each Test case gives this Workflow something, and says what should happen.</p>
-          </div>
-          <NuxtLink v-if="state === 'ready' && suite!.mayEdit" :to="newTestCasePath(ws.id, workflow!.id)" class="btn-primary ml-auto" data-new-test-case>
-            <DefinitionsIcon name="plus" class="size-4" />
-            New Test case
-          </NuxtLink>
+        <!-- Its place (Test suite, in the header) already says what this is: no heading or introduction to repeat it -->
+        <h2 id="suite-title" class="sr-only">Test suite</h2>
+        <div v-if="state === 'ready'" class="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <p class="text-sm text-slate-500" data-test-suite-count>{{ suite!.testCases.length === 1 ? '1 Test case' : `${suite!.testCases.length} Test cases` }}</p>
         </div>
 
-        <div v-if="state === 'loading'" class="mt-6 flex items-center gap-2 text-sm text-slate-500" role="status" data-test-suite-loading><Spinner />Loading its Test cases…</div>
-        <div v-else-if="state === 'failed'" class="mt-6 max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-test-suite-failed>
+        <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" role="status" data-test-suite-loading><Spinner />Loading its Test cases…</div>
+        <div v-else-if="state === 'failed'" class="max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-test-suite-failed>
           <p class="font-medium text-slate-900">We couldn’t load its Test cases</p>
           <p class="mt-1 text-sm text-slate-500">Nothing was changed. This is a problem reaching them, not an empty suite.</p>
           <button type="button" :disabled="retryingSuite" class="link mt-3 text-sm" @click="retrySuite">{{ retryingSuite ? 'Trying again…' : 'Try again' }}</button>
         </div>
 
         <!-- None yet: what a Test case is, and, for those who may, the way to write the first -->
-        <div v-else-if="state === 'empty'" class="mx-auto mt-12 flex max-w-lg flex-col items-center text-center" data-test-suite-empty>
+        <div v-else-if="state === 'empty'" class="mx-auto mt-4 flex max-w-lg flex-col items-center text-center" data-test-suite-empty>
           <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="workflows" class="size-7" /></span>
           <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">Challenge this Workflow</p>
           <p class="mt-1.5 text-sm text-pretty text-slate-500">
             A Test case answers three questions: what are we testing, what are we giving it, and what should happen.
             It can give it something deliberately wrong, and expect it to be refused.
           </p>
-          <NuxtLink v-if="suite!.mayEdit" :to="newTestCasePath(ws.id, workflow!.id)" class="btn-primary mt-6" data-first-test-case>
-            <DefinitionsIcon name="plus" class="size-4" />
-            Write its first Test case
-          </NuxtLink>
+          <p v-if="suite!.mayEdit" class="mt-4 text-sm text-slate-500" data-first-test-case>Start with New Test case, above.</p>
           <p v-else class="mt-4 text-sm text-slate-500">Those who may change this Workflow can write its Test cases.</p>
         </div>
 
         <template v-else>
-          <ul class="mt-6 flex flex-col divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card" data-test-case-list>
+          <ul class="mt-4 flex flex-col divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card" data-test-case-list>
             <li v-for="t in suite!.testCases" :key="t.id">
               <NuxtLink
                 :to="testCasePath(ws.id, workflow!.id, t.id)"
