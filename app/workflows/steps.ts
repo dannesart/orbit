@@ -90,8 +90,13 @@ export interface StepLook {
   resolve: Resolve
   label: (ref: DefinitionRef) => string
   appearance: (ref: DefinitionRef) => Appearance | null
-  /** How a step's Mapping stands (Transform steps whose configuration Orbit can make), from the server's summary. */
+  /** How a step's Mapping stands (Transform steps whose configuration Orbit can make), from the server's summary; null while it's on its way. */
   mapping?: (stepId: string) => MappingStanding | null
+  /**
+   * The workspace's Definitions couldn't be loaded: nothing can be resolved or named (labels are bare
+   * versions), and nothing is said about a Definition beyond that. Never "can't be found here".
+   */
+  failed?: boolean
 }
 
 export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLook): StepCardView {
@@ -111,6 +116,8 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
       const builds = mapping.builds
       return { ...base, note: mapping.note, tone: mapping.tone, detail: mapping.draft, contract: builds ? { label: look!.label(builds), appearance: look!.appearance(builds) } : null }
     }
+    // Its Mapping's standing isn't known yet (nothing looked up, or on its way): never "Not set up yet".
+    if (configuredByMapping(step)) return { ...base, note: 'Loading its Mapping…', tone: 'quiet', contract: null }
     return { ...base, note: spec?.configuration === null ? 'Nothing to set up' : 'Not set up yet', tone: 'quiet', contract: null }
   }
   // The Input: what it expects, never a Value (one is given each time it runs). Its sample is said apart, quietly.
@@ -120,6 +127,7 @@ export function stepCard(graph: WorkflowGraph, step: WorkflowStep, look?: StepLo
   const contract = { label: look ? look.label(definition) : `v${definition.version}`, appearance: look?.appearance(definition) ?? null }
   const detail = input.sample ? 'With a sample' : null
   if (!look) return { ...base, note: 'Loading its Definition…', tone: 'quiet', contract, detail }
+  if (look.failed) return { ...base, note: 'Its Definition couldn’t be loaded', tone: 'problem', contract, detail }
   if (!look.resolve(definition)) return { ...base, note: 'Its Definition can’t be found here', tone: 'problem', contract, detail }
   return { ...base, note: 'Given each time it runs', tone: 'ready', contract, detail }
 }
