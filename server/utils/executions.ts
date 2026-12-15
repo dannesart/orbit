@@ -41,6 +41,8 @@ export interface ExecutionPerson { you: boolean; name: string | null }
 export interface ExecutionSummary {
   id: string
   workflow: { id: string; name: string }
+  /** The saved draft's revision that ran (a draft revision, never a published version). */
+  revision: number
   outcome: 'succeeded' | 'failed'
   startedAt: string
   finishedAt: string
@@ -55,8 +57,6 @@ export interface ExecutionSummary {
 export type ExecutionStep = FrozenStep & Omit<StepEvidence, 'stepId'>
 
 export interface ExecutionView extends ExecutionSummary {
-  /** The saved draft's revision that ran. */
-  revision: number
   /** The Workflow as it is now: its revision (it has changed since when they differ), or null if it's gone. */
   now: { revision: number; name: string } | null
   steps: ExecutionSummary['steps']
@@ -126,6 +126,7 @@ function summaryOf(row: ExecutionRow, viewerId: string): ExecutionSummary {
   return {
     id: row.id,
     workflow: { id: row.workflowId, name: row.workflowName },
+    revision: row.revision,
     outcome: row.outcome,
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt.toISOString(),
@@ -144,7 +145,7 @@ async function viewOf(db: Queryable, workspaceId: string, row: ExecutionRow, vie
   const labels = Object.fromEntries(refsIn(run).map((r) => [refKey(r), label(r)]))
   const [now] = await db<{ revision: number; name: string }[]>`
     SELECT revision, name FROM orbit.workflow_drafts WHERE workflow_id = ${row.workflowId} AND workspace_id = ${workspaceId}`
-  return { ...summaryOf(row, viewerId), revision: row.revision, now: now ?? null, run, labels }
+  return { ...summaryOf(row, viewerId), now: now ?? null, run, labels }
 }
 
 /**
@@ -235,12 +236,16 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
   })
 }
 
-/** This workspace's runs, newest first (EXECUTIONS_SHOWN of them), for any member; null for anyone else. */
-export async function listExecutions(db: Db, userId: string, workspaceId: string): Promise<{ executions: ExecutionSummary[] } | null> {
+/**
+ * This workspace's runs, newest first (EXECUTIONS_SHOWN of them), for any member; null for anyone else.
+ * With `workflowId`, only that Workflow's runs (none, for a Workflow that isn't this workspace's).
+ */
+export async function listExecutions(db: Db, userId: string, workspaceId: string, workflowId?: string): Promise<{ executions: ExecutionSummary[] } | null> {
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const actor = await standing(tx, userId, workspaceId)
     if (!actor) return null
-    const rows = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.workspace_id = ${workspaceId} ORDER BY e.started_at DESC, e.id DESC LIMIT ${EXECUTIONS_SHOWN}`
+    const only = workflowId ? tx`AND e.workflow_id = ${workflowId}` : tx``
+    const rows = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.workspace_id = ${workspaceId} ${only} ORDER BY e.started_at DESC, e.id DESC LIMIT ${EXECUTIONS_SHOWN}`
     return { executions: rows.map((r) => summaryOf(r, userId)) }
   })
 }

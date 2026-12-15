@@ -14,7 +14,7 @@
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
-import { workflowPath, workflowsKey, workflowsPath } from '~/workflows/library'
+import { designerPath, workflowsKey, workflowsPath } from '~/workflows/library'
 import { createNewWorkflowForm } from '~/workflows/newWorkflow'
 import WorkflowTile from '~/workflows/WorkflowTile.vue'
 
@@ -47,7 +47,7 @@ async function create() {
   const workflow = await form.submit()
   if (!workflow) return nextTick(() => document.getElementById('new-workflow-problems')?.focus())
   clearNuxtData(workflowsKey(ws.value.id)) // the Library asks again next time
-  await navigateTo(workflowPath(ws.value.id, workflow.id), { replace: true })
+  await navigateTo(designerPath(ws.value.id, workflow.id), { replace: true }) // a new Workflow is for building: straight into its Designer
 }
 </script>
 

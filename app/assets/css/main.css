@@ -193,6 +193,22 @@ body {
     }
   }
 
+  /*
+   * A page's sections side by side where there's room (Orbit: scrolling is a consequence of content,
+   * not of layout). The first section is the page's main one and takes the wider share; the next keeps
+   * it company. Each grows with its own content (never a fixed height, never a scroll inside); below
+   * xl they stack, in order. A third section starts the next row.
+   */
+  .page-columns {
+    display: grid;
+    gap: 2.5rem;
+    align-items: start;
+    @media (width >= 80rem) {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      column-gap: 2rem;
+    }
+  }
+
   /* A page's own title: confident, the clearest thing on the page. */
   .page-title {
     @apply text-2xl leading-tight font-semibold tracking-tight text-slate-950 sm:text-[1.75rem];

@@ -24,7 +24,7 @@ import type { WorkflowDetail } from '~~/server/utils/workflows'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
-import { workflowsKey, workflowsPath } from './library'
+import { workflowPath, workflowsKey } from './library'
 import {
   type InputStep, type StepPosition, type WorkflowConnection, addStep, configureInput, connect, connectionsOf, disconnect, moveSteps, reconnect, removeStep, stepLabel,
 } from '#shared/features/workflowGraph'
@@ -357,11 +357,11 @@ async function loadLatest() {
     <header class="pointer-events-none absolute inset-x-0 top-0 z-30 flex p-3 sm:p-4">
       <div class="pointer-events-auto flex max-w-full min-w-0 animate-pill-in items-center gap-1 rounded-full surface-glass p-1.5">
         <NuxtLink
-          :to="workflowsPath(workspace.id)"
+          :to="workflowPath(workspace.id, saved.id)"
           class="grid size-9 shrink-0 place-items-center rounded-full text-accent-600 transition hover:bg-accent-50 hover:text-accent-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-          :aria-label="`Back to ${workspace.name}’s Workflows`"
-          :title="`Back to ${workspace.name}’s Workflows`"
-          data-back-to-workflows
+          :aria-label="`Back to ${saved.draft.name}`"
+          :title="`Back to ${saved.draft.name}`"
+          data-back-to-overview
         >
           <WorkspaceNavIcon name="back" class="size-5" />
         </NuxtLink>

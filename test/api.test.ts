@@ -913,14 +913,38 @@ describe('workspace navigation', () => {
     const ws = await createWorkspaceFor(db, owner.id, 'Immersion')
     const made = await createWorkflow(db, owner.id, ws.id, { name: 'Welcome a new employee' })
     if (!made.ok) throw new Error('not made')
-    const designer = `/w/${ws.id}/workflows/${made.workflow.id}`
+    const designer = `/w/${ws.id}/workflows/${made.workflow.id}/designer`
     const res = await page(designer, await cookieFor(owner.id))
     expect(res.status).toBe(200)
     expect(navs(res.text)).toHaveLength(0)
-    expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/workflows"[^>]*data-back-to-workflows`))
+    expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/workflows/${made.workflow.id}"[^>]*data-back-to-overview`)) // back to its overview
     // Still only for members: the workspace decides first.
     const stranger = await setName(db, (await upsertAccount(db, 'supabase-nav-stranger', 'nav-stranger@example.com')).id, 'Stan')
     expect((await page(designer, await cookieFor(stranger.id))).status).toBe(404)
+  })
+
+  it('opens a Workflow at its overview: in the workspace, its draft said as a draft, Open Designer and Run; an older Mapping address still reaches Mapping Studio', async () => {
+    const owner = await setName(db, (await upsertAccount(db, 'supabase-nav-overview', 'nav-overview@example.com')).id, 'Ola')
+    const ws = await createWorkspaceFor(db, owner.id, 'Overview')
+    const made = await createWorkflow(db, owner.id, ws.id, { name: 'Greet a newcomer' })
+    if (!made.ok) throw new Error('not made')
+    const cookie = await cookieFor(owner.id)
+    const overview = `/w/${ws.id}/workflows/${made.workflow.id}`
+    const res = await page(overview, cookie)
+    expect(res.status).toBe(200)
+    expect(navs(res.text).length).toBeGreaterThan(0) // a place in the workspace, not immersive
+    expect(navs(res.text)[0]!.find((l) => l.current)?.href).toBe(`/w/${ws.id}/workflows`)
+    expect(res.text).toMatch(/<h1[^>]*data-overview-name[^>]*>Greet a newcomer<\/h1>/)
+    expect(res.text).toMatch(/data-overview-saved[^>]*>\s*Draft revision 1, saved /)
+    expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/designer"[^>]*data-overview-designer`))
+    expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/executions/new\\?workflow=${made.workflow.id}"[^>]*data-overview-run`))
+    expect(res.text).toContain('data-overview-journey')
+    expect(res.text).toContain('data-overview-edit') // its maker may edit its details
+    // An address from before the overview, with a step's Mapping open: still Mapping Studio, in the Designer.
+    const step = made.workflow.draft.graph.steps[0]!.id
+    const old = await page(`${overview}?mapping=${step}`, cookie)
+    expect(old.status).toBe(302)
+    expect(old.location).toBe(`${overview}/designer?mapping=${step}`)
   })
 
   it('names Settings for what members can do there: About', async () => {

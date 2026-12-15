@@ -5,7 +5,11 @@ import type { WorkflowLibrary } from '~~/server/utils/workflows'
 
 export const workflowsPath = (workspaceId: string) => `/w/${workspaceId}/workflows`
 export const newWorkflowPath = (workspaceId: string) => `/w/${workspaceId}/workflows/new`
+/** A Workflow's overview: its home (identity, the journey as saved, its runs). */
 export const workflowPath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}`
+/** Its Designer, where its composition is built and changed; with `mapping`, a Transform step's Mapping open in Mapping Studio. */
+export const designerPath = (workspaceId: string, workflowId: string, mapping?: string) =>
+  `/w/${workspaceId}/workflows/${workflowId}/designer${mapping ? `?mapping=${encodeURIComponent(mapping)}` : ''}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const workflowsKey = (workspaceId: string) => `workflows:${workspaceId}`
 

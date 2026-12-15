@@ -66,6 +66,8 @@ A "running" state, waiting, retrying, resuming and recovery from interruption ar
 
 When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
+**A Workflow's runs.** Its overview shows its own runs, newest first, each with the saved draft revision that ran. Executions can be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. The same list, filtered by the server: never counted or kept apart.
+
 ## Who may
 
 Any member of the workspace may run any of its Workflows with a Value they give, and read every run. Members can already read every Workflow, and a run changes nothing outside its own record. That's right for today's Features (Console v1 and Transform v1), not a general rule: a Feature with effects outside Orbit will need its own decision about who may run it.
