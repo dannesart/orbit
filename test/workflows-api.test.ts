@@ -8,6 +8,8 @@ import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createDefinition } from '../server/utils/definitions'
+import { applyMapping, saveMappingDraft } from '../server/utils/mappings'
+import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { startFakeSupabase } from './fake-supabase'
@@ -44,7 +46,7 @@ async function world() {
 }
 
 const api = (path: string, who?: Person, init: RequestInit = {}) =>
-  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+  fetch(path, { ...init, redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
 const body = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value))
 const create = (ws: string, who: Person | undefined, value: unknown) => api(`/api/workspaces/${ws}/workflows`, who, { method: 'POST', body: body(value) })
 const library = (ws: string, who?: Person) => api(`/api/workspaces/${ws}/workflows`, who)
@@ -586,5 +588,66 @@ describe('a Workflow’s Test cases (Mission 9.3.2)', () => {
     // Larger than any request the API reads: refused before the endpoint (413).
     const huge = body({ name: 'Huge', input: { definition: person, value: { firstName: 'x'.repeat(1100 * 1024) } }, expectation: { kind: 'succeeds' } })
     expect(await failure(await api(tests, w.member, { method: 'POST', body: huge }))).toMatchObject({ http: 413, reason: 'request_too_large' })
+  })
+})
+
+describe('a Workflow run with unusual but permitted property names', () => {
+  it('keeps __proto__, constructor, toString and valueOf as ordinary properties from its Input, through its Transform, to its Console and output', async () => {
+    const w = await world()
+    const fields = [
+      { name: '__proto__', type: 'string' },
+      { name: 'constructor', type: 'string' },
+      { name: 'toString', type: 'string' },
+      { name: 'valueOf', type: 'number' },
+      { name: 'prototype', type: 'object', fields: [{ name: '__proto__', type: 'string' }, { name: 'hasOwnProperty', type: 'boolean' }] },
+    ]
+    const define = async (name: string) => {
+      const r = await createDefinition(db, w.owner.id, w.ws, name, fields)
+      if (!r.ok) throw new Error(JSON.stringify(r))
+      return { id: r.definition.id, version: 1 }
+    }
+    const odd = await define('Odd names')
+    const out = await define('Odd names, again')
+    const made = await createWorkflow(db, w.member.id, w.ws, { name: 'Odd names' })
+    if (!made.ok) throw new Error(JSON.stringify(made))
+    const [start, transform, show] = [randomUUID(), randomUUID(), randomUUID()]
+    const graph = {
+      steps: [
+        { id: start, kind: 'input', position: { x: 0, y: 0 }, definition: odd },
+        { id: transform, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 200, y: 0 } },
+        { id: show, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 400, y: 0 } },
+      ],
+      connections: [{ source: start, target: transform }, { source: transform, target: show }],
+    }
+    const saved = await saveWorkflowDraft(db, w.member.id, w.ws, made.workflow.id, { basedOn: 1, name: 'Odd names', description: '', graph })
+    if (!saved.ok) throw new Error(JSON.stringify(saved))
+    const properties = [
+      ...['__proto__', 'constructor', 'toString', 'valueOf'].map((name) => ({ name, source: { kind: 'property', name } })),
+      // A local object is built property by property (copying one whole isn't a Mapping's to do).
+      { name: 'prototype', source: { kind: 'construct', presence: { when: 'always' }, properties: [
+        { name: '__proto__', source: { kind: 'path', path: ['prototype', '__proto__'] } },
+        { name: 'hasOwnProperty', source: { kind: 'path', path: ['prototype', 'hasOwnProperty'] } },
+      ] } },
+    ]
+    const draft = await saveMappingDraft(db, w.member.id, w.ws, made.workflow.id, transform, { basedOn: null, input: odd, output: out, properties, aside: [] } as never)
+    if (!draft.ok) throw new Error(JSON.stringify(draft))
+    const applied = await applyMapping(db, w.member.id, w.ws, made.workflow.id, transform, { basedOn: draft.configuration.draft!.revision })
+    if (!applied.ok) throw new Error(JSON.stringify(applied))
+
+    // Sent as a browser sends it: JSON text, where "__proto__" is a key like any other.
+    const value = '{"__proto__":"a key, not a prototype","constructor":"built","toString":"said","valueOf":7,"prototype":{"__proto__":"inside","hasOwnProperty":true}}'
+    const res = await api(`/api/workspaces/${w.ws}/executions`, w.member, { method: 'POST', body: `{"workflowId":"${made.workflow.id}","input":{"definition":${JSON.stringify(odd)},"value":${value}}}` })
+    const text = await res.text()
+    expect(res.status, text).toBe(201)
+    const run = JSON.parse(text) // JSON.parse keeps "__proto__" as an own key, as it was sent
+    expect(run.execution.outcome).toBe('succeeded')
+    expect(run.execution.steps).toMatchObject({ total: 3, succeeded: 3 })
+    // What entered, what the Console showed and what came out: each the same keys, the same values, in order.
+    for (const [where, data] of [['input', run.values.input.data ?? run.values.input], ['output', run.values.output.data ?? run.values.output], ['console', run.shown[0].data]] as const) {
+      expect(JSON.stringify(data), where).toBe(value)
+      expect(Object.getPrototypeOf(data), where).toBe(Object.prototype)
+      expect(Object.keys(data), where).toEqual(['__proto__', 'constructor', 'toString', 'valueOf', 'prototype'])
+      expect(Object.keys(data.prototype), where).toEqual(['__proto__', 'hasOwnProperty'])
+    }
   })
 })

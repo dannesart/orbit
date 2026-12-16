@@ -1,28 +1,54 @@
 /**
- * Where a request that changes something comes from, as the browser says, and what it sends. Orbit's
- * API acts only for Orbit's own pages (request-origin middleware).
+ * Whether a request that changes something comes from Orbit's own pages, by the browser's word. Orbit's
+ * API serves only its own pages, and every browser that runs them says where a request comes from:
  *
- * - Sec-Fetch-Site, which every current browser sends and no page can set, decides when present: only
- *   "same-origin" is Orbit itself ("same-site" is a sibling site, not Orbit).
- * - Without it (older browsers), Origin decides: it must be one of Orbit's own origins.
- * - With neither, the request comes from no browser, so it can't carry anyone's session by accident:
- *   the endpoint still decides, asking for a session as ever.
+ * - Origin, when sent, must be one of Orbit's own origins, exactly (scheme, host and port).
+ * - Sec-Fetch-Site, when sent, must be "same-origin" ("same-site" is a sibling site, not Orbit).
+ * - A request with neither is refused: Orbit's API has no other callers to make room for (assistants
+ *   use their own protocol routes, which this doesn't govern).
+ *
+ * Orbit's own origins come from configuration, never from the request: the deployment's addresses
+ * (trustedOriginsFrom, fixed at build time) and the assistant issuer. Only where none is configured (a
+ * local run) is the request's own address used: its Host header and whether its connection is TLS, never
+ * a forwarded header.
  */
-export function fromElsewhere(site: string | undefined, origin: string | undefined, ownHosts: readonly string[]): boolean {
-  if (site !== undefined) return site !== 'same-origin'
-  if (origin === undefined) return false
-  if (origin === 'null') return true
+export function fromOrbit(site: string | undefined, origin: string | undefined, trusted: readonly string[]): boolean {
+  if (site === undefined && origin === undefined) return false
+  if (site !== undefined && site !== 'same-origin') return false
+  if (origin !== undefined && !trusted.includes(originOf(origin) ?? '')) return false
+  return true
+}
+
+/** An origin in its one serialized form (lower-case host, default port omitted), or null if it isn't one. */
+export function originOf(text: string | undefined): string | null {
+  if (!text || text === 'null') return null
   try {
-    return !ownHosts.includes(new URL(origin).host.toLowerCase())
+    const url = new URL(text)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null
   } catch {
-    return true
+    return null
   }
 }
 
-/** A body that isn't JSON: what a form on another page can send without anyone's permission. */
-export function sendsNonJson(headers: { 'content-type'?: string; 'content-length'?: string; 'transfer-encoding'?: string }): boolean {
-  const length = Number(headers['content-length'] ?? 0)
-  const hasBody = (Number.isFinite(length) && length > 0) || headers['transfer-encoding'] !== undefined
-  if (!hasBody) return false
-  return (headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase() !== 'application/json'
+/** A deployment's own addresses, from Netlify's build settings: its main address, its deploy's, and its permalink. */
+export function trustedOriginsFrom(env: Record<string, string | undefined>): string {
+  return [env.URL, env.DEPLOY_PRIME_URL, env.DEPLOY_URL].map((v) => originOf(v)).filter((v): v is string => !!v).join(',')
+}
+
+/**
+ * The origins Orbit trusts: configured ones; the request's own only when none is configured, or in a
+ * development build (a developer's own machine, whatever its .env configures). Never in a production build
+ * that has its own.
+ */
+export function trustedOrigins(configured: readonly (string | undefined)[], own: () => string | null, development = false): string[] {
+  const list = [...new Set(configured.flatMap((c) => (c ?? '').split(',')).map((c) => originOf(c.trim())).filter((c): c is string => !!c))]
+  if (list.length && !development) return list
+  const fallback = originOf(own() ?? undefined)
+  return fallback && !list.includes(fallback) ? [...list, fallback] : list
+}
+
+/** A body that isn't declared JSON: what any form on any page can send. Judged on the bytes received. */
+export function bodyIsNotJson(received: Buffer | undefined, contentType: string | undefined): boolean {
+  if (!received?.length) return false
+  return (contentType ?? '').split(';')[0]!.trim().toLowerCase() !== 'application/json'
 }

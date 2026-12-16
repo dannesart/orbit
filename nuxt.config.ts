@@ -1,4 +1,5 @@
 import tailwindcss from '@tailwindcss/vite'
+import { trustedOriginsFrom } from './server/utils/request-origin'
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-01',
@@ -20,6 +21,9 @@ export default defineNuxtConfig({
     assistantJwks: '',
     assistantCookieKeys: '',
     assistantClientHosts: 'claude.ai',
+    // The deployment's own origins, for its API (server/utils/request-origin.ts): fixed at build time
+    // from Netlify's own deploy settings, never from a request. NUXT_TRUSTED_ORIGINS overrides them.
+    trustedOrigins: trustedOriginsFrom(process.env),
   },
   routeRules: {
     // Invitations and workspaces are personal (addresses, offers, who belongs, membership ids

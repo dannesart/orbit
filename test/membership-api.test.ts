@@ -43,7 +43,7 @@ async function world() {
 }
 
 const api = (path: string, who?: Person, init: RequestInit = {}) =>
-  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+  fetch(path, { ...init, redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
 const send = (method: string, path: string, who?: Person, body?: unknown) =>
   api(path, who, { method, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) })
 const invite = (wsId: string, who: Person | undefined, email: string, role: unknown) => send('POST', `/api/workspaces/${wsId}/invitations`, who, { email, role })

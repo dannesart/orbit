@@ -41,7 +41,7 @@ async function world() {
 }
 
 const api = (path: string, who?: Person, init: RequestInit = {}) =>
-  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+  fetch(path, { ...init, redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
 const create = (ws: string, who: Person | undefined, body: unknown) =>
   api(`/api/workspaces/${ws}/definitions`, who, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
 const library = (ws: string, who?: Person) => api(`/api/workspaces/${ws}/definitions`, who)

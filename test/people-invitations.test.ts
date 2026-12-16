@@ -40,7 +40,7 @@ async function world() {
   return { ws, owner, steward, member }
 }
 const api = (path: string, who?: Person, init: RequestInit = {}) =>
-  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+  fetch(path, { ...init, redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
 const page = async (path: string, who?: Person) => {
   const res = await api(path, who, { headers: { accept: 'text/html' } })
   return { status: res.status, location: res.headers.get('location'), headers: res.headers, html: await res.text() }

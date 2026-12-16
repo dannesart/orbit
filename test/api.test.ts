@@ -35,7 +35,7 @@ const api = (path: string, cookie?: string, init: RequestInit = {}) =>
   fetch(path, {
     ...init,
     redirect: 'manual',
-    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...init.headers },
+    headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...init.headers },
   })
 const createWorkspace = (cookie: string | undefined, name: string) =>
   api('/api/workspaces', cookie, { method: 'POST', body: JSON.stringify({ name }) })
@@ -193,7 +193,7 @@ describe('the size of what anyone sends', () => {
     const chunks = [new TextEncoder().encode(big.slice(0, 600_000)), new TextEncoder().encode(big.slice(600_000))]
     const streamed = await globalThis.fetch(url('/api/workspaces'), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: graceLaptop },
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', cookie: graceLaptop },
       body: new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } }),
       duplex: 'half',
     } as RequestInit)
@@ -208,37 +208,64 @@ describe('the size of what anyone sends', () => {
 })
 
 describe('where a request comes from, and what it sends', () => {
-  const form = (path: string, type: string, text: string, headers: Record<string, string> = {}) =>
-    fetch(path, { method: 'POST', redirect: 'manual', headers: { 'content-type': type, ...headers }, body: text })
+  // Without configured origins (a local build), Orbit's own origin is the server's own address.
+  const own = () => url('/').replace(/\/$/, '')
+  const send = (path: string, init: { type?: string; body?: string; headers?: Record<string, string>; method?: string } = {}) =>
+    fetch(path, { method: init.method ?? 'POST', redirect: 'manual', headers: { ...(init.type === undefined ? {} : { 'content-type': init.type }), ...init.headers }, ...(init.body === undefined ? {} : { body: init.body }) })
+  const json = '{"email":"nope"}'
 
   it('refuses a sign-in posted by a page on another site, whatever it sends', async () => {
-    const asForm = await form('/api/auth/verify', 'application/x-www-form-urlencoded', 'email=mallory%40example.com&code=123456', { 'sec-fetch-site': 'cross-site', origin: 'https://elsewhere.example' })
+    const asForm = await send('/api/auth/verify', { type: 'application/x-www-form-urlencoded', body: 'email=mallory%40example.com&code=123456', headers: { 'sec-fetch-site': 'cross-site', origin: 'https://elsewhere.example' } })
     expect(asForm.status).toBe(403)
     expect((await asForm.json()).data.reason).toBe('cross_site_request')
     expect(asForm.headers.getSetCookie()).toEqual([])
-    // A sibling site is not Orbit either.
-    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { 'sec-fetch-site': 'same-site' })).status).toBe(403)
-    // Older browsers say only Origin.
-    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { origin: 'https://elsewhere.example' })).status).toBe(403)
-    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { origin: 'null' })).status).toBe(403)
+    for (const headers of [{ 'sec-fetch-site': 'same-site' }, { origin: 'https://elsewhere.example' }, { origin: 'null' }, { 'sec-fetch-site': 'same-site', origin: own() }])
+      expect((await send('/api/auth/code', { type: 'application/json', body: json, headers })).status, JSON.stringify(headers)).toBe(403)
   })
 
-  it('takes only JSON bodies, so no form on any page can send one', async () => {
-    for (const type of ['application/x-www-form-urlencoded', 'text/plain', 'multipart/form-data; boundary=x', '']) {
-      const res = await form('/api/auth/verify', type, 'email=mallory%40example.com&code=123456')
-      expect(res.status, type).toBe(415)
+  it('compares complete origins: another scheme or port is another site', async () => {
+    const at = new URL(own())
+    for (const origin of [`https://${at.host}`, `${at.protocol}//${at.hostname}:1`, `${at.protocol}//${at.hostname}`])
+      expect((await send('/api/auth/code', { type: 'application/json', body: json, headers: { origin } })).status, origin).toBe(403)
+  })
+
+  it('never trusts a forwarded host', async () => {
+    const res = await send('/api/auth/code', { type: 'application/json', body: json, headers: { origin: 'http://evil.example', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'http', forwarded: 'host=evil.example;proto=http' } })
+    expect(res.status).toBe(403)
+  })
+
+  it('refuses a request that says nothing about where it comes from', async () => {
+    const res = await send('/api/auth/code', { type: 'application/json', body: json })
+    expect(res.status).toBe(403)
+    expect((await send('/api/auth/sign-out', {})).status).toBe(403)
+  })
+
+  it('takes only bodies declared JSON, judged by what arrives', async () => {
+    const from = { 'sec-fetch-site': 'same-origin', origin: own() }
+    for (const type of ['application/x-www-form-urlencoded', 'text/plain', 'multipart/form-data; boundary=x', undefined]) {
+      const res = await send('/api/auth/verify', { type, body: 'email=mallory%40example.com&code=123456', headers: from })
+      expect(res.status, String(type)).toBe(415)
       expect((await res.json()).data.reason).toBe('unsupported_media_type')
     }
-    // JSON sent as text/plain (a "simple" request any page can send) is refused too.
-    expect((await form('/api/workspaces', 'text/plain', JSON.stringify({ name: 'Sneaky' }), { cookie: graceLaptop })).status).toBe(415)
+    expect((await send('/api/workspaces', { type: 'text/plain', body: JSON.stringify({ name: 'Sneaky' }), headers: { ...from, cookie: graceLaptop } })).status).toBe(415)
+    // Streamed with no declared length: judged on what was received.
+    const streamed = await globalThis.fetch(url('/api/workspaces'), {
+      method: 'POST',
+      headers: { ...from, 'content-type': 'text/plain', cookie: graceLaptop },
+      body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"name":')); c.enqueue(new TextEncoder().encode('"Sneaky"}')); c.close() } }),
+      duplex: 'half',
+    } as RequestInit)
+    expect(streamed.status).toBe(415)
   })
 
-  it('serves Orbit’s own pages as ever: same origin, JSON, or nothing to send', async () => {
-    const own = { 'sec-fetch-site': 'same-origin', origin: url('/').replace(/\/$/, '') }
-    expect((await form('/api/auth/code', 'application/json; charset=utf-8', '{"email":"nope"}', own)).status).toBe(422) // read, and judged
-    expect((await form('/api/auth/code', 'application/json', '{"email":"nope"}', { origin: own.origin })).status).toBe(422) // Origin alone, ours
-    const signOut = await fetch('/api/auth/sign-out', { method: 'POST', redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin' } }) // nothing to send
-    expect(signOut.status).toBeLessThan(300)
+  it('serves Orbit’s own pages as ever: JSON, or nothing to send', async () => {
+    const from = { 'sec-fetch-site': 'same-origin', origin: own() }
+    expect((await send('/api/auth/code', { type: 'application/json; charset=utf-8', body: json, headers: from })).status).toBe(422) // read, and judged
+    expect((await send('/api/auth/code', { type: 'application/json', body: json, headers: { origin: own() } })).status).toBe(422) // Origin alone, ours
+    expect((await send('/api/auth/code', { type: 'application/json', body: json, headers: { 'sec-fetch-site': 'same-origin' } })).status).toBe(422) // the browser's word alone
+    // Bodyless actions: no body, whatever is declared.
+    expect((await send('/api/auth/sign-out', { headers: from })).status).toBeLessThan(300)
+    expect((await send('/api/auth/sign-out', { type: 'text/plain', headers: from })).status).toBeLessThan(300)
     // Reading is never refused for where it comes from.
     expect((await fetch('/api/me', { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(200)
   })

@@ -49,7 +49,7 @@ const api = (path: string, who?: Person, init: RequestInit = {}) =>
   fetch(path, {
     ...init,
     redirect: 'manual',
-    headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers },
+    headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers },
   })
 const post = (path: string, who?: Person, body?: unknown) =>
   api(path, who, { method: 'POST', ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) })

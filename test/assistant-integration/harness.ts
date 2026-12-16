@@ -145,7 +145,9 @@ export class Jar {
 
 /** A browser request that never follows redirects. */
 export async function hop(jar: Jar, url: string, init: RequestInit = {}) {
-  const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...(init.headers as Record<string, string>), cookie: jar.header() } })
+  // Orbit's own pages call Orbit's API: the browser says so (Sec-Fetch-Site) on everything that changes something.
+  const ownPage = new URL(url).pathname.startsWith('/api/') && !['GET', 'HEAD', undefined].includes(init.method?.toUpperCase()) ? { 'sec-fetch-site': 'same-origin' } : {}
+  const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...ownPage, ...(init.headers as Record<string, string>), cookie: jar.header() } })
   jar.take(res)
   return res
 }
