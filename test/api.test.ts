@@ -207,6 +207,43 @@ describe('the size of what anyone sends', () => {
   })
 })
 
+describe('where a request comes from, and what it sends', () => {
+  const form = (path: string, type: string, text: string, headers: Record<string, string> = {}) =>
+    fetch(path, { method: 'POST', redirect: 'manual', headers: { 'content-type': type, ...headers }, body: text })
+
+  it('refuses a sign-in posted by a page on another site, whatever it sends', async () => {
+    const asForm = await form('/api/auth/verify', 'application/x-www-form-urlencoded', 'email=mallory%40example.com&code=123456', { 'sec-fetch-site': 'cross-site', origin: 'https://elsewhere.example' })
+    expect(asForm.status).toBe(403)
+    expect((await asForm.json()).data.reason).toBe('cross_site_request')
+    expect(asForm.headers.getSetCookie()).toEqual([])
+    // A sibling site is not Orbit either.
+    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { 'sec-fetch-site': 'same-site' })).status).toBe(403)
+    // Older browsers say only Origin.
+    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { origin: 'https://elsewhere.example' })).status).toBe(403)
+    expect((await form('/api/auth/code', 'application/json', '{"email":"mallory@example.com"}', { origin: 'null' })).status).toBe(403)
+  })
+
+  it('takes only JSON bodies, so no form on any page can send one', async () => {
+    for (const type of ['application/x-www-form-urlencoded', 'text/plain', 'multipart/form-data; boundary=x', '']) {
+      const res = await form('/api/auth/verify', type, 'email=mallory%40example.com&code=123456')
+      expect(res.status, type).toBe(415)
+      expect((await res.json()).data.reason).toBe('unsupported_media_type')
+    }
+    // JSON sent as text/plain (a "simple" request any page can send) is refused too.
+    expect((await form('/api/workspaces', 'text/plain', JSON.stringify({ name: 'Sneaky' }), { cookie: graceLaptop })).status).toBe(415)
+  })
+
+  it('serves Orbit’s own pages as ever: same origin, JSON, or nothing to send', async () => {
+    const own = { 'sec-fetch-site': 'same-origin', origin: url('/').replace(/\/$/, '') }
+    expect((await form('/api/auth/code', 'application/json; charset=utf-8', '{"email":"nope"}', own)).status).toBe(422) // read, and judged
+    expect((await form('/api/auth/code', 'application/json', '{"email":"nope"}', { origin: own.origin })).status).toBe(422) // Origin alone, ours
+    const signOut = await fetch('/api/auth/sign-out', { method: 'POST', redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin' } }) // nothing to send
+    expect(signOut.status).toBeLessThan(300)
+    // Reading is never refused for where it comes from.
+    expect((await fetch('/api/me', { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(200)
+  })
+})
+
 describe('requesting a code', () => {
   it('validates the email before contacting Supabase', async () => {
     const res = await new Browser().requestCode('nope')

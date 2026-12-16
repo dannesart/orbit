@@ -192,3 +192,26 @@ describe('migrations', () => {
     }
   })
 })
+
+describe('where a request comes from', () => {
+  it('decides by Sec-Fetch-Site when a browser sends it, else by Origin, else leaves it to the endpoint', async () => {
+    const { fromElsewhere, sendsNonJson } = await import('../server/utils/request-origin')
+    const own = ['orbit.example']
+    expect(fromElsewhere('same-origin', undefined, own)).toBe(false)
+    for (const site of ['cross-site', 'same-site', 'none', '']) expect(fromElsewhere(site, undefined, own), site).toBe(true)
+    expect(fromElsewhere('same-origin', 'https://elsewhere.example', own)).toBe(false) // the browser's own judgement wins
+    expect(fromElsewhere(undefined, 'https://orbit.example', own)).toBe(false)
+    expect(fromElsewhere(undefined, 'https://ORBIT.example', own)).toBe(false)
+    for (const origin of ['https://elsewhere.example', 'https://orbit.example.evil', 'null', 'not a url']) expect(fromElsewhere(undefined, origin, own), origin).toBe(true)
+    expect(fromElsewhere(undefined, undefined, own)).toBe(false)
+
+    expect(sendsNonJson({})).toBe(false)
+    expect(sendsNonJson({ 'content-length': '0', 'content-type': 'text/plain' })).toBe(false)
+    expect(sendsNonJson({ 'content-length': '2', 'content-type': 'application/json' })).toBe(false)
+    expect(sendsNonJson({ 'content-length': '2', 'content-type': 'Application/JSON; charset=utf-8' })).toBe(false)
+    for (const type of [undefined, 'text/plain', 'application/x-www-form-urlencoded', 'application/json-patch+json', 'multipart/form-data']) {
+      expect(sendsNonJson({ 'content-length': '2', 'content-type': type }), String(type)).toBe(true)
+    }
+    expect(sendsNonJson({ 'transfer-encoding': 'chunked', 'content-type': 'text/plain' })).toBe(true)
+  })
+})
