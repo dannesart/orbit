@@ -12,6 +12,23 @@ export const designerPath = (workspaceId: string, workflowId: string, mapping?: 
   `/w/${workspaceId}/workflows/${workflowId}/designer${mapping ? `?mapping=${encodeURIComponent(mapping)}` : ''}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const workflowsKey = (workspaceId: string) => `workflows:${workspaceId}`
+/** A Workflow's own places, beside its Overview: its Test suite (and each Test case in it), and its runs. */
+export const testSuitePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests`
+export const newTestCasePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/new`
+export const testCasePath = (workspaceId: string, workflowId: string, testCaseId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/${testCaseId}`
+export const workflowRunsPath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/executions`
+/** A Workflow's places, as its header names them. */
+export type WorkflowPlace = 'overview' | 'tests' | 'executions'
+export const WORKFLOW_PLACES: readonly WorkflowPlace[] = ['overview', 'tests', 'executions']
+export const workflowPlacePath = (workspaceId: string, workflowId: string, place: WorkflowPlace) =>
+  place === 'tests' ? testSuitePath(workspaceId, workflowId) : place === 'executions' ? workflowRunsPath(workspaceId, workflowId) : workflowPath(workspaceId, workflowId)
+/** The place a `from` names (an address's query), or the Overview: never anything else. */
+export const workflowPlaceOf = (from: unknown): WorkflowPlace => (WORKFLOW_PLACES as readonly unknown[]).includes(from) ? from as WorkflowPlace : 'overview'
+/** Editing a Workflow's name and description, by itself, from one of its places (and back to it). */
+export const workflowDetailsPath = (workspaceId: string, workflowId: string, from: WorkflowPlace) =>
+  `/w/${workspaceId}/workflows/${workflowId}/details${from === 'overview' ? '' : `?from=${from}`}`
+/** A Workflow's Test suite, as asked for: fresh each time (a save elsewhere makes it stale). */
+export const testSuiteKey = (workspaceId: string, workflowId: string) => `test-suite:${workspaceId}:${workflowId}`
 
 /**
  * What the Library shows: still loading, the request failed, there are none, or the list. An empty

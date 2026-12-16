@@ -1,15 +1,34 @@
-# Workflows: a home, and a place to build
+# Workflows: a home, its places, and a place to build
 
-A Workflow has a home of its own, its **overview**. Its **Designer** is a place a person enters to build or change the composition (Mission 9.3.1, #104).
+A Workflow has a home of its own and places beside it: its **Overview**, its **Test suite** and its **Executions** (Missions 9.3.1 and 9.3.2, #104 and #108). Its **Designer** is a place a person enters to build or change the composition.
 
-## The overview
+Every one of its places carries the same Workflow header at the top. The header belongs to the Workflow, not to the place, so it reads the same on all three:
+- its name and description, and its draft as saved;
+- for its maker, the owner and stewards, a pencil beside Run to edit its name and description;
+- Run and Open Designer;
+- the way between its places.
 
-Opening a Workflow, from the Library or anywhere else that names it, opens its overview:
+Each place is its own address, so this is navigation, not tabs. The Workflow's name is the page's heading, and the current place establishes what the page is about, so the page doesn't repeat it with a heading or an introduction of its own.
 
-- **What it is:** its name and description.
-  - Its maker, the owner and stewards may edit them here, as in the Designer.
-  - Saving makes the next draft revision.
-  - Only the name and description change: the composition is sent back exactly as saved, and a save from an older revision is refused, as in the Designer.
+**Layout.** Places use the page's full width, as the Definitions Library does. Where there's room (88rem and wider), the header is three zones on one line: the Workflow to the left, its places in the centre, its actions to the right. Narrower, the actions sit beside the Workflow (on phones, beneath it) and the places follow below.
+
+**Actions belong to what they act on** (#97, superseding the earlier "one primary action per place"). Moving between places changes only which place is current; the header's actions stay put, the same ones in the same order, styled alike, in every place (`WorkflowPlaceHeader`):
+
+| Action | Style |
+|---|---|
+| Edit details (the pencil) | neutral icon button |
+| Run | neutral (`btn-secondary`) |
+| Open Designer | primary, solid accent (`btn-primary`) |
+
+An action of a place's own content sits with that content, not in the header. New Test case is the Test suite's: in its toolbar, its count to the left and New Test case to the right, outlined in the accent (`btn-outline`). So there are three levels of action: solid accent for the primary, an accent outline for an important action of the content, neutral for the rest. Each action appears once: an empty Test suite points to New Test case above rather than repeating it, and no Executions yet doesn't repeat Run.
+
+When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio, above the page's own title ("Workflow details", the Test case's name, "New Test case").
+
+## The Overview
+
+Opening a Workflow, from the Library or anywhere else that names it, opens its Overview. It's for understanding the journey at a glance:
+
+- **What it is:** its name and description, in the header.
 - **Its draft as saved:** "Draft revision N, saved …". A saved draft revision is never presented as a published version. Published Workflow versions are established in the Domain but not yet available.
 - **The journey as saved,** read-only:
   - its Input, the steps connected after it in order, and the steps not connected to it;
@@ -17,26 +36,46 @@ Opening a Workflow, from the Library or anywhere else that names it, opens its o
   - how each step stands.
 
   All of it uses the Designer's own derivations (`app/workflows/overview.ts`: `pathFrom`, `stepCard`, `incomingContract`). Nothing here says anything has run or been received. A Transform step leads to its Mapping in Mapping Studio.
+- **Beside the journey,** compact summaries that each lead to their own place:
+  - **Test suite:** how many Test cases challenge it, counted by the server, or, with none yet, the way to write the first (for those who may).
+  - **Latest run:** only its latest run. The list of runs holds the newest few, so no total is ever said.
 - **Ways onward:** Open Designer, and Run. Run opens the manual start with this Workflow chosen. Whether it can run is the server's to say when a run starts, never assumed here.
-- **Its runs:** the newest, each with the draft revision that ran, and the way to all of them in Executions.
 
-Nothing on the overview saves, applies or runs by itself.
+Nothing on the Overview saves, applies or runs by itself.
+
+## Its details
+
+The header's pencil opens the Workflow's name and description by themselves, on one white surface, from whichever place it was pressed in. Save and Cancel return there.
+- Its maker, the owner and stewards may edit them, as in the Designer.
+- Saving makes the next draft revision. Only the name and description change: the composition is sent back exactly as saved.
+- A save from an older revision is refused and keeps every edit, with the way to load the latest instead. Leaving with unsaved changes asks first.
+
+## The Test suite
+
+The Workflow's Test cases, each with what it's given and what should happen (docs/domain/test-cases.md). There's nothing to make before the first Test case: a suite is simply the Workflow's Test cases. Nothing here runs, and a Test case that hasn't run hasn't passed or failed.
+
+## Executions
+
+The Workflow's runs, newest first, each with the draft revision that ran. It's the same list as the workspace's Executions, filtered to this Workflow by the server (`app/executions/ExecutionsList.vue`): one implementation of runs, wherever they're listed.
 
 ## Where things are
 
 | Place | Address |
 |---|---|
 | Overview | `/w/:id/workflows/:workflowId` |
+| Test suite | `/w/:id/workflows/:workflowId/tests` |
+| Its details | `/w/:id/workflows/:workflowId/details` (`?from=tests` or `?from=executions`: where Save and Cancel return) |
+| A new Test case | `/w/:id/workflows/:workflowId/tests/new` |
+| A Test case | `/w/:id/workflows/:workflowId/tests/:testCaseId` |
+| Executions | `/w/:id/workflows/:workflowId/executions` |
 | Designer | `/w/:id/workflows/:workflowId/designer` |
 | A step's Mapping in Mapping Studio | `…/designer?mapping=<stepId>` |
 
-- **Older addresses:** before the overview, the Designer lived at the overview's address. An older address with `?mapping=` still opens Mapping Studio, in the Designer.
+- **Older addresses still work:**
+  - Before the Overview, the Designer lived at the Overview's address. An older address with `?mapping=` still opens Mapping Studio, in the Designer.
+  - The workspace's Executions with `?workflow=<id>` still lists one Workflow's runs, with the way to its own Executions place.
 - **Getting around:**
   - A new Workflow opens straight into its Designer, since that's what it's made for.
-  - The Designer's way back leads to the overview.
-  - A run's "Open Workflow" leads to the overview.
+  - The Designer's way back leads to the Overview.
+  - A run's "Open Workflow" leads to the Overview.
   - New execution's "in the Designer" links lead to the Designer.
-
-## Not yet
-
-Test suites and Test cases (9.3.2 and 9.3.3) will find their home on the overview when they exist. Until then it shows no empty places for them, and no statistics it doesn't have.

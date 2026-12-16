@@ -18,7 +18,14 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 
 Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)).
 
-A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run. Then, for each Feature step, in order:
+A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run.
+
+The reason never depends on the order of the Value's keys, which isn't information (jsonb doesn't keep it):
+- **Which reason:** the first that applies, in the order above.
+- **`invalid_value`:** issues come in one order. Each object's properties come in its Definition's order, then the properties it doesn't expect, sorted by name.
+- **`too_large`:** how many values the Value has in all is judged first, over the whole Value, then the length of its text. A Value too large both ways is always refused with `limit: "properties"` (`exceededBound`).
+
+Then, for each Feature step, in order:
 1. What it's handed resolves in this workspace, exactly, as a whole contract.
 2. It's validated against that exact Definition version, whoever made it.
 3. For a step configured by a Mapping: the applied version must read exactly that Definition version ("alike isn't enough"), and the running Feature version must accept the Mapping.
@@ -66,7 +73,7 @@ A "running" state, waiting, retrying, resuming and recovery from interruption ar
 
 When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
-**A Workflow's runs.** Its overview shows its own runs, newest first, each with the saved draft revision that ran. Executions can be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. The same list, filtered by the server: never counted or kept apart.
+**A Workflow's runs.** A Workflow has its own Executions place (`/w/:id/workflows/:workflowId/executions`): its own runs, newest first, each with the saved draft revision that ran. Its Overview shows only its latest run, with the way there. The workspace's Executions can still be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. One list everywhere (`app/executions/ExecutionsList.vue`), filtered by the server: never counted or kept apart.
 
 ## Who may
 

@@ -939,7 +939,7 @@ describe('workspace navigation', () => {
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/designer"[^>]*data-overview-designer`))
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/executions/new\\?workflow=${made.workflow.id}"[^>]*data-overview-run`))
     expect(res.text).toContain('data-overview-journey')
-    expect(res.text).toContain('data-overview-edit') // its maker may edit its details
+    expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/details"[^>]*data-workflow-edit`)) // its maker may edit its details, by themselves
     // An address from before the overview, with a step's Mapping open: still Mapping Studio, in the Designer.
     const step = made.workflow.draft.graph.steps[0]!.id
     const old = await page(`${overview}?mapping=${step}`, cookie)

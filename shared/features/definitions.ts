@@ -487,6 +487,8 @@ export type Issue =
  *     requires nothing inside it. A present one must satisfy its own properties, all of them.
  *   - Null is never absence: it is a value of the wrong type (for an object too).
  *   - Nothing unexpected, at any level.
+ * Issues come in one order for the same data, whatever the order of its keys: each object's properties
+ * in its Definition's order, then the properties it doesn't expect, sorted by name.
  * Validation follows the Definition: it looks inside a value only where the Definition has a local
  * object or a reference, so data nested deeper than its Definition is a wrong type where the
  * Definition ends, and an unexpected property is reported as one, whatever it holds. Nothing is
@@ -524,7 +526,9 @@ function validateObject(fields: readonly Field[], object: Record<string, unknown
       validateObject(resolved.version.fields, value, path, level + 1, resolved.version.workspaceId, resolve, issues)
     }
   }
-  for (const name of Object.keys(object)) {
+  // In one order whatever the order of the data's keys, which isn't information (JSONB doesn't keep it):
+  // by UTF-16 code units, as the default sort compares, never by locale.
+  for (const name of Object.keys(object).sort()) {
     if (!fields.some((f) => f.name === name)) issues.push({ problem: 'unexpected', path: [...at, name] })
   }
 }

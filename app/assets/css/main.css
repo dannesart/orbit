@@ -248,6 +248,7 @@ body {
   /*
    * Buttons: one family of soft rounded rectangles, semibold, sized like the inputs beside them.
    *   btn-primary    the one main action: the accent, with a restrained accent-coloured shadow
+   *   btn-outline    an important action of the content it sits in (not the page's): white, an accent outline
    *   btn-secondary  other actions: a soft neutral surface, a light border
    *   btn-danger     an action that removes or discards: neutral surface, red words
    *   btn-icon       icon only (give it an aria-label): quiet until hovered; square at every size
@@ -259,11 +260,14 @@ body {
    * the wait cursor. Pills stay for what they mean: badges, tags, segmented choices and floating
    * toolbar containers (whose own buttons are round to sit concentric in them).
    */
-  .btn-primary, .btn-secondary, .btn-danger, .btn-icon {
+  .btn-primary, .btn-outline, .btn-secondary, .btn-danger, .btn-icon {
     @apply inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border border-transparent px-5 text-sm font-semibold whitespace-nowrap transition select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:shadow-none;
   }
   .btn-primary {
     @apply bg-accent-600 text-white shadow-md shadow-accent-600/20 inset-shadow-2xs inset-shadow-white/20 hover:bg-accent-700 hover:shadow-lg hover:shadow-accent-600/30 active:shadow-md disabled:bg-slate-200 disabled:text-slate-500 disabled:inset-shadow-none;
+  }
+  .btn-outline {
+    @apply border-accent-300 bg-white text-accent-700 shadow-sm shadow-slate-900/[0.04] hover:border-accent-400 hover:bg-accent-50 hover:text-accent-800 hover:shadow-md hover:shadow-accent-600/10 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400;
   }
   .btn-secondary {
     @apply border-slate-200/80 bg-white text-slate-700 shadow-sm shadow-slate-900/[0.04] hover:border-slate-300 hover:text-slate-900 hover:shadow-md hover:shadow-slate-900/[0.06] disabled:bg-slate-50 disabled:text-slate-400 disabled:hover:border-slate-200/80;
@@ -290,19 +294,22 @@ body {
     @apply flex h-12 w-full text-base;
   }
   @media (prefers-reduced-motion: no-preference) {
-    :is(.btn-primary, .btn-secondary, .btn-danger):not(:disabled, [aria-busy="true"]):hover {
+    :is(.btn-primary, .btn-outline, .btn-secondary, .btn-danger):not(:disabled, [aria-busy="true"]):hover {
       translate: 0 -2px;
     }
-    :is(.btn-primary, .btn-secondary, .btn-danger):not(:disabled, [aria-busy="true"]):active {
+    :is(.btn-primary, .btn-outline, .btn-secondary, .btn-danger):not(:disabled, [aria-busy="true"]):active {
       translate: 0 0;
     }
   }
   /* Busy wins over disabled: a button that's processing is still the action you chose. */
-  :is(.btn-primary, .btn-secondary, .btn-danger)[aria-busy="true"]:is(*, :disabled) {
+  :is(.btn-primary, .btn-outline, .btn-secondary, .btn-danger)[aria-busy="true"]:is(*, :disabled) {
     @apply cursor-wait opacity-85;
   }
   .btn-primary[aria-busy="true"]:is(*, :disabled) {
     @apply bg-accent-600 text-white;
+  }
+  .btn-outline[aria-busy="true"]:is(*, :disabled) {
+    @apply bg-white text-accent-700;
   }
   .btn-secondary[aria-busy="true"]:is(*, :disabled) {
     @apply bg-white text-slate-700;
@@ -317,6 +324,7 @@ body {
    *   surface-glass   floating workspace objects (navigation, the Designer's toolbars): translucent
    *   surface-menu    menus and popovers: solid, above the page
    *   surface-dialog  a modal <dialog>: clearly apart, the page behind it dimmed
+   *   surface-drawer  a modal <dialog> for work beside the page: docked at the right, a sheet on phones
    */
   .card {
     @apply rounded-3xl border border-slate-200/70 bg-white shadow-card;
@@ -344,6 +352,9 @@ body {
   }
   .surface-dialog {
     @apply mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-200/80 bg-white p-0 text-left text-slate-800 shadow-overlay backdrop:bg-slate-900/30 backdrop:backdrop-blur-[2px] sm:my-auto;
+  }
+  .surface-drawer {
+    @apply inset-x-0 top-auto bottom-0 m-0 h-[calc(100dvh-2.5rem)] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-3xl border border-slate-200/80 bg-white p-0 text-left text-slate-800 shadow-overlay backdrop:bg-slate-900/30 backdrop:backdrop-blur-[2px] open:flex sm:inset-y-3 sm:right-3 sm:left-auto sm:h-auto sm:w-[min(52rem,calc(100vw-1.5rem))] sm:rounded-3xl;
   }
   .link {
     @apply rounded font-medium text-accent-700 underline-offset-4 transition hover:text-accent-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:text-slate-400 disabled:no-underline;

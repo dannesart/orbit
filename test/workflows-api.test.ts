@@ -473,3 +473,87 @@ describe('Running a Workflow over HTTP', () => {
     expect((await api(`${runs}?workflow=not-an-id`, w.member)).status).toBe(400)
   })
 })
+
+describe('a Workflow’s Test cases (Mission 9.3.2)', () => {
+  it('are written by whoever may change the Workflow, read by every member, read exactly, and never touch its draft', async () => {
+    const w = await world()
+    const def = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'firstName', type: 'string' }, { name: 'age', type: 'number', optional: true }])
+    if (!def.ok) throw new Error('no Definition')
+    const person = { id: def.definition.id, version: 1 }
+    const workflow = await made(w, w.member)
+    const tests = `/api/workspaces/${w.ws}/workflows/${workflow.id}/tests`
+    const content = (over: Record<string, unknown> = {}) => ({ name: 'No first name', input: { definition: person, value: { age: 31 } }, expectation: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }] }, ...over })
+
+    // Made by the Workflow's maker (a member); the server issues the identity and revision 1.
+    const res = await api(tests, w.member, { method: 'POST', body: body(content()) })
+    expect(res.status).toBe(201)
+    const testCase = await res.json()
+    expect(testCase).toMatchObject({ workflowId: workflow.id, current: { revision: 1, name: 'No first name', input: { definition: person, value: { age: 31 } } }, mayEdit: true })
+    expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.revision).toBe(1) // the Workflow's draft is untouched
+
+    // Read exactly: nothing ambiguous in a Value is read silently (the raw text, as sent).
+    const raw = (text: string) => api(tests, w.member, { method: 'POST', body: text })
+    expect(await failure(await raw('{"name":"Twice","input":{"definition":' + JSON.stringify(person) + ',"value":{"age":1,"age":2}},"expectation":{"kind":"succeeds"}}')))
+      .toMatchObject({ http: 422, reason: 'not_exact', problems: [expect.stringContaining('twice')] })
+    expect(await failure(await raw('{"name":"Big","input":{"definition":' + JSON.stringify(person) + ',"value":{"age":12345678901234567890}},"expectation":{"kind":"succeeds"}}')))
+      .toMatchObject({ http: 422, reason: 'not_exact' })
+    expect(await failure(await raw('{"name": "Broken", '))).toMatchObject({ http: 422, reason: 'invalid_body' })
+    expect(await failure(await api(tests, w.member, { method: 'POST', body: body({ ...content(), revision: 7 }) }))).toMatchObject({ http: 422, reason: 'unexpected_property' })
+    expect(await failure(await api(tests, w.member, { method: 'POST', body: body(content({ expectation: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'format', path: ['email'] }] } })) })))
+      .toMatchObject({ http: 422, reason: 'invalid_test_case' })
+    // A deliberately invalid Value is kept exactly: null included.
+    expect((await api(tests, w.member, { method: 'POST', body: body(content({ name: 'Nothing at all', input: { definition: person, value: null } })) })).status).toBe(201)
+
+    // Who may: another member reads but may not write; outsiders and no one learn nothing.
+    expect(await failure(await api(tests, w.other, { method: 'POST', body: body(content()) }))).toMatchObject({ http: 403, reason: 'forbidden' })
+    const listed = await api(tests, w.other)
+    expect(listed.status).toBe(200)
+    expect(listed.headers.get('cache-control')).toBe('private, no-store')
+    const suite = await listed.json()
+    expect(suite.mayEdit).toBe(false)
+    expect(suite.testCases.map((t: { name: string }) => t.name)).toEqual(['No first name', 'Nothing at all'])
+    expect((await api(`${tests}/${testCase.id}`, w.other)).status).toBe(200)
+    expect((await api(tests, w.outsider)).status).toBe(404)
+    expect((await api(`${tests}/${testCase.id}`, w.outsider)).status).toBe(404)
+    expect((await api(tests)).status).toBe(401)
+
+    // Revisions: the next one from the current; unchanged makes none; a stale save is refused (409, the latest).
+    const put = (who: Person, value: unknown) => api(`${tests}/${testCase.id}`, who, { method: 'PUT', body: body(value) })
+    const second = await put(w.steward, { basedOn: 1, ...content({ name: 'Without a first name' }) })
+    expect(second.status).toBe(200)
+    expect(await second.json()).toMatchObject({ changed: true, testCase: { current: { revision: 2, name: 'Without a first name' } } })
+    expect(await (await put(w.member, { basedOn: 2, ...content({ name: ' Without a first name ' }) })).json()).toMatchObject({ changed: false, testCase: { current: { revision: 2 } } })
+    expect(await failure(await put(w.owner, { basedOn: 1, ...content({ name: 'Mine' }) }))).toMatchObject({ http: 409, reason: 'stale', latest: 2 })
+    expect(await failure(await put(w.other, { basedOn: 2, ...content({ name: 'Theirs' }) }))).toMatchObject({ http: 403, reason: 'forbidden' })
+    expect((await (await read(w.ws, workflow.id, w.member)).json()).draft.revision).toBe(1) // still untouched
+  })
+
+  it('has its own places beside the Overview, rendered for a member: the Test suite, a Test case, and its Executions', async () => {
+    const w = await world()
+    const def = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'firstName', type: 'string' }])
+    if (!def.ok) throw new Error('no Definition')
+    const workflow = await made(w, w.member)
+    const res = await api(`/api/workspaces/${w.ws}/workflows/${workflow.id}/tests`, w.member, { method: 'POST', body: body({ name: 'Ada arrives', input: { definition: { id: def.definition.id, version: 1 }, value: { firstName: 'Ada' } }, expectation: { kind: 'succeeds' } }) })
+    const testCase = await res.json()
+    const page = async (path: string) => {
+      const r = await fetch(path, { headers: { cookie: w.other.cookie } })
+      expect(r.status, path).toBe(200)
+      return r.text()
+    }
+    const suite = await page(`/w/${w.ws}/workflows/${workflow.id}/tests`)
+    expect(suite).toContain('data-workflow-places')
+    expect(suite).toMatch(/aria-current="page"[^>]*data-workflow-place="tests"/)
+    expect(suite).toContain('data-overview-run') // the same Workflow header in every place
+    const one = await page(`/w/${w.ws}/workflows/${workflow.id}/tests/${testCase.id}`)
+    expect(one).toContain('What are we testing?')
+    expect(one).toContain('data-focused-context')
+    expect(one).not.toContain('data-workflow-places') // writing one has its full attention
+    const details = await page(`/w/${w.ws}/workflows/${workflow.id}/details?from=tests`)
+    expect(details).toContain('data-focused-context')
+    expect(details).toContain(`/w/${w.ws}/workflows/${workflow.id}/tests`) // back to where it was opened
+    expect(details).toMatch(/data-workflow-details-(form|forbidden)/)
+    expect(one).toContain('Ada arrives')
+    const runs = await page(`/w/${w.ws}/workflows/${workflow.id}/executions`)
+    expect(runs).toMatch(/aria-current="page"[^>]*data-workflow-place="executions"/)
+  })
+})
