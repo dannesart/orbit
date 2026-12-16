@@ -30,9 +30,14 @@ export function originOf(text: string | undefined): string | null {
   }
 }
 
-/** A deployment's own addresses, from Netlify's build settings: its main address, its deploy's, and its permalink. */
+/**
+ * A deployment's own addresses, from Netlify's build settings: its own address (DEPLOY_PRIME_URL) and its
+ * permalink (DEPLOY_URL), and in production also the site's main address (URL). A deploy preview or
+ * branch deploy never trusts production's address, nor production a preview's.
+ */
 export function trustedOriginsFrom(env: Record<string, string | undefined>): string {
-  return [env.URL, env.DEPLOY_PRIME_URL, env.DEPLOY_URL].map((v) => originOf(v)).filter((v): v is string => !!v).join(',')
+  const own = [...(env.CONTEXT === 'production' ? [env.URL] : []), env.DEPLOY_PRIME_URL, env.DEPLOY_URL]
+  return [...new Set(own.map((v) => originOf(v)).filter((v): v is string => !!v))].join(',')
 }
 
 /**

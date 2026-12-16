@@ -210,8 +210,11 @@ describe('where a request comes from', () => {
 
   it('takes Orbit’s own origins from configuration, never from the request, but for a local run', async () => {
     const { trustedOriginsFrom, trustedOrigins } = await import('../server/utils/request-origin')
-    expect(trustedOriginsFrom({ URL: 'https://orbi-t.netlify.app', DEPLOY_PRIME_URL: 'https://main--orbi-t.netlify.app', DEPLOY_URL: 'https://abc123--orbi-t.netlify.app' }))
+    expect(trustedOriginsFrom({ CONTEXT: 'production', URL: 'https://orbi-t.netlify.app', DEPLOY_PRIME_URL: 'https://main--orbi-t.netlify.app', DEPLOY_URL: 'https://abc123--orbi-t.netlify.app' }))
       .toBe('https://orbi-t.netlify.app,https://main--orbi-t.netlify.app,https://abc123--orbi-t.netlify.app')
+    // A preview trusts its own addresses only, never production's.
+    expect(trustedOriginsFrom({ CONTEXT: 'deploy-preview', URL: 'https://orbi-t.netlify.app', DEPLOY_PRIME_URL: 'https://deploy-preview-7--orbi-t.netlify.app', DEPLOY_URL: 'https://def456--orbi-t.netlify.app' }))
+      .toBe('https://deploy-preview-7--orbi-t.netlify.app,https://def456--orbi-t.netlify.app')
     expect(trustedOriginsFrom({})).toBe('')
     const request = () => 'http://evil.example'
     expect(trustedOrigins(['https://orbit.example', 'https://orbit.example'], request)).toEqual(['https://orbit.example']) // configured: the request's own address plays no part
