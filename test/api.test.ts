@@ -168,6 +168,16 @@ describe('the size of what anyone sends', () => {
     expect(supabase.codeFor(hostile(100_000).trim())).toBeUndefined()
   })
 
+  it('measures what is sent in bytes, not characters', async () => {
+    const text = JSON.stringify({ email: 'é'.repeat(5_000) }) // 5,013 characters, 10,012 bytes
+    expect(text.length).toBeLessThan(8 * 1024)
+    expect(Buffer.byteLength(text)).toBeGreaterThan(8 * 1024)
+    expect((await new Browser().request('/api/auth/code', { method: 'POST', body: text })).status).toBe(413)
+    const near = JSON.stringify({ email: 'nope', padding: 'x'.repeat(8 * 1024 - 40) }) // just under: read, and judged
+    expect(Buffer.byteLength(near)).toBeLessThanOrEqual(8 * 1024)
+    expect((await new Browser().request('/api/auth/code', { method: 'POST', body: near })).status).toBe(422)
+  })
+
   it('judges an address it may read in time proportional to its size', async () => {
     const started = performance.now()
     const res = await new Browser().requestCode(hostile(7_000))
