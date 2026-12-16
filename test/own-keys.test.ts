@@ -29,7 +29,7 @@ describe('names shared with every object’s built-ins', () => {
   })
 
   it('are kept as a Value’s own keys when a Definition names them', () => {
-    const data = valueOf([{ name: '__proto__', type: 'string' }, { name: 'constructor', type: 'number' }], JSON.parse('{"__proto__":"x","constructor":"7"}'), () => undefined)
+    const data = valueOf([{ name: '__proto__', type: 'string' }, { name: 'constructor', type: 'number' }], JSON.parse('{"__proto__":"x","constructor":"7"}'), () => null)
     expect(Object.keys(data)).toEqual(['__proto__', 'constructor'])
     expect(Object.getPrototypeOf(data)).toBe(Object.prototype)
     expect(JSON.stringify(data)).toBe('{"__proto__":"x","constructor":7}')
