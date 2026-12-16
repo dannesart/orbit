@@ -331,6 +331,72 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await initialize(adaTokens.access_token)).status).toBe(200)
     })
 
+    it('after signing out of Orbit, no code without fresh consent from someone signed in now', async () => {
+      const p = await person('signs-out')
+      const jar = p.jar()
+      const first = await approveOnce(jar, {})
+      expect((await exchange(first.code!, first.verifier)).body.access_token).toBeTruthy()
+      expect(jar.has('_session'), 'the library\'s session remains').toBe(true)
+      // A consent token from while signed in (for another request), kept to try later.
+      const other = p.jar()
+      const earlier = await authorize(other, issuer, 's5', mcp)
+      const earlierToken = (await details(other, earlier.uid)).body.token as string
+      expect(earlierToken).toBeTruthy()
+      expect((await hop(jar, `${issuer}/api/auth/sign-out`, { method: 'POST' })).status).toBeLessThan(300)
+      expect(jar.has('orbit_session'), 'signed out of Orbit').toBe(false)
+
+      // The same request again from that browser: Orbit's consent page, which no one can answer signed out.
+      const again = await authorize(jar, issuer, 's4', mcp)
+      expect(again.uid, 'a consent page, not a code').not.toBe('')
+      expect((await details(jar, again.uid)).status).toBe(401)
+      expect((await answer(jar, again.uid, 'approve', 'anything')).status).toBe(401)
+      // Signed in again (a new session): a token from before, for another request, doesn't answer this one.
+      const back = await createSession(db.sql, p.id)
+      secrets.push(back)
+      const signedIn = new Jar({ orbit_session: back, _session: jar.get('_session')!, ...(jar.has('_session.sig') ? { '_session.sig': jar.get('_session.sig')! } : {}) })
+      expect((await answer(signedIn, again.uid, 'approve', earlierToken)).status).toBe(403)
+      const theirs = (await (await hop(new Jar({ orbit_session: back }), `${issuer}/api/assistant-connections`)).json()) as { connections: { status: string }[] }
+      expect(theirs.connections.map((c) => c.status), 'still only the first connection').toEqual(['connected'])
+    })
+
+    it('Orbit\'s API takes requests only from Orbit\'s own complete origins, fails closed, and judges bodies by what arrives', async () => {
+      const send = (path: string, headers: Record<string, string>, body?: string | ReadableStream) =>
+        fetch(`${issuer}${path}`, { method: 'POST', redirect: 'manual', headers: { cookie: `orbit_session=${sessions.ada}`, ...headers }, ...(body === undefined ? {} : { body, duplex: 'half' }) } as RequestInit)
+      const json = { 'content-type': 'application/json' }
+      const name = JSON.stringify({ name: `Edge ${runtime}` })
+      const own = { origin: issuer, 'sec-fetch-site': 'same-origin' }
+      const at = new URL(issuer)
+      // Refused before anything is read: another scheme, another port, a sibling site, none at all, a forwarded host.
+      for (const headers of [
+        { origin: `https://${at.host}` },
+        { origin: `${at.protocol}//${at.hostname}:1` },
+        { origin: 'null' },
+        { 'sec-fetch-site': 'cross-site' },
+        { 'sec-fetch-site': 'same-site', origin: issuer },
+        {},
+        { origin: 'http://evil.example', 'x-forwarded-host': 'evil.example', forwarded: 'host=evil.example' },
+      ]) {
+        const res = await send('/api/workspaces', { ...json, ...headers }, name)
+        expect(res.status, JSON.stringify(headers)).toBe(403)
+        expect((await res.json()).data.reason).toBe('cross_site_request')
+      }
+      // From Orbit's own page: a body must be declared JSON, judged by what arrives (streamed too).
+      expect((await send('/api/workspaces', { ...own, 'content-type': 'text/plain' }, name)).status).toBe(415)
+      expect((await send('/api/workspaces', { ...own, 'content-type': 'application/x-www-form-urlencoded' }, 'name=Edge')).status).toBe(415)
+      const stream = () => new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(name.slice(0, 5))); c.enqueue(new TextEncoder().encode(name.slice(5))); c.close() } })
+      expect((await send('/api/workspaces', { ...own, 'content-type': 'text/plain' }, stream())).status).toBe(415)
+      // And taken as ever: JSON (declared, streamed too), Origin alone, and a bodyless action.
+      expect((await send('/api/workspaces', { ...own, ...json }, name)).status).toBe(201)
+      expect((await send('/api/workspaces', { origin: issuer, ...json }, stream())).status).toBe(201)
+      const leaving = await createSession(db.sql, users.ben)
+      secrets.push(leaving)
+      const signOut = await fetch(`${issuer}/api/auth/sign-out`, { method: 'POST', redirect: 'manual', headers: { ...own, 'content-type': 'text/plain', cookie: `orbit_session=${leaving}` } })
+      expect(signOut.status).toBeLessThan(300)
+      // The assistant protocols keep their own rules: none of this applies to them.
+      expect((await fetch(`${issuer}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CLAUDE, grant_type: 'authorization_code', code: 'nope', code_verifier: 'x'.repeat(43), redirect_uri: REDIRECT }) })).status).toBe(400)
+      expect((await mcpPost(issuer, { jsonrpc: '2.0', id: 1, method: 'initialize' })).status).toBe(401)
+    })
+
     it('records nothing for an approval the assistant never completes, and repeated answers can\'t create or replace anything', async () => {
       const p = await person('abandoned')
       const jar = p.jar()
