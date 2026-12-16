@@ -130,6 +130,7 @@ export class Jar {
   constructor(initial: Record<string, string> = {}) { for (const [k, v] of Object.entries(initial)) this.cookies.set(k, v) }
   header() { return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') }
   has(name: string) { return this.cookies.has(name) }
+  get(name: string) { return this.cookies.get(name) }
   take(res: Response) {
     for (const c of res.headers.getSetCookie()) {
       const [pair] = c.split(';')

@@ -9,7 +9,7 @@
 // - Consent is absolute: a grant lasts 90 days from consent, and refresh tokens never outlive it.
 // - Sign-in and consent are Orbit's own (/connect/<uid>, a real Orbit session; no shortcut).
 // @ts-expect-error oidc-provider ships no type declarations
-import Provider, { errors } from 'oidc-provider'
+import Provider, { errors, interactionPolicy } from 'oidc-provider'
 import type { Sql, TransactionSql } from 'postgres'
 import { ASSISTANT_SCOPE, LIFETIMES, type AssistantSettings, assistantIdentity } from './config'
 import { ConnectionRefused, establishConnection } from './connections'
@@ -68,6 +68,20 @@ async function codeRedeemed(settings: AssistantSettings, db: TransactionSql, cod
   }
 }
 
+/**
+ * The library's prompts, and one more: every authorization request is answered on Orbit's own consent
+ * page, by whoever is signed in to Orbit in that browser now. Without it, the library would issue a code
+ * without asking while its own session (which outlives an Orbit sign-out by minutes) still names an
+ * account whose grant already covers the request. Answered once, the same request goes on.
+ */
+export function orbitInteractionPolicy() {
+  const { Check, base } = interactionPolicy
+  const policy = base()
+  policy.get('consent')!.checks.add(new Check('orbit_asks_every_time', 'Orbit asks every time an assistant connects', 'consent_required',
+    (ctx: { oidc: { result?: { consent?: unknown } } }) => (ctx.oidc.result?.consent ? Check.NO_NEED_TO_PROMPT : Check.REQUEST_PROMPT)))
+  return policy
+}
+
 export function createAssistantProvider(settings: AssistantSettings, db: Sql) {
   const resource = settings.mcpUrl
   const provider = new Provider(settings.issuer, {
@@ -120,7 +134,7 @@ export function createAssistantProvider(settings: AssistantSettings, db: Sql) {
       Grant: (_ctx: unknown, grant: { iat?: number }) => Math.max(1, consentLeft(grant?.iat, LIFETIMES.consent)),
       RefreshToken: (ctx: { oidc?: { entities?: { Grant?: { iat?: number } } } }) => Math.max(1, consentLeft(ctx?.oidc?.entities?.Grant?.iat, LIFETIMES.refreshToken)),
     },
-    interactions: { url: (_ctx: unknown, interaction: { uid: string }) => `/connect/${interaction.uid}` },
+    interactions: { policy: orbitInteractionPolicy(), url: (_ctx: unknown, interaction: { uid: string }) => `/connect/${interaction.uid}` },
     async findAccount(_ctx: unknown, sub: string) {
       const [user] = await db<{ id: string }[]>`SELECT id FROM orbit.users WHERE id::text = ${sub}`
       return user ? { accountId: user.id, claims: async () => ({ sub: user.id }) } : undefined

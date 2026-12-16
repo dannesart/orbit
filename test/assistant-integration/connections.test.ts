@@ -213,7 +213,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       secrets.push(session)
       const jar = () => new Jar({ orbit_session: session })
       const connections = async () => ((await (await hop(jar(), `${issuer}/api/assistant-connections`)).json()) as { connections: { id: string; status: string; endedBy: string | null }[] }).connections
-      return { id: row!.id, jar, connections }
+      return { id: row!.id, session, jar, connections }
     }
     /** Authorize, approve once, and follow the browser on: to the assistant (a code), or back to a consent. */
     async function approveOnce(jar: Jar, params: Record<string, string>) {
@@ -275,6 +275,60 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await refresh(firstTokens.refresh_token)).body.error).toBe('invalid_grant')
       const after = await p.connections()
       expect(after.map((c) => c.status)).toEqual(['connected', 'disconnected'])
+    })
+
+    it('asks again on Orbit\'s own page every time, even while the library\'s session still remembers an approval', async () => {
+      const p = await person('asked-again')
+      const jar = p.jar()
+      const first = await approveOnce(jar, {})
+      expect(first.code).toBeTruthy()
+      expect(jar.has('_session')).toBe(true)
+      // The same client, scope and resource, from the same browser, without prompt=consent: a consent page, not a code.
+      const again = await authorize(jar, issuer, 's2', mcp)
+      expect(again.uid, 'Orbit asks again').not.toBe('')
+      expect((await details(jar, again.uid)).body.state).toBe('ready')
+    })
+
+    it('binds every approval to whoever is signed in to Orbit now, not to whoever the library\'s session remembers', async () => {
+      const ada = await person('shared-ada')
+      const adaJar = ada.jar()
+      const adas = await approveOnce(adaJar, {})
+      const adaTokens = (await exchange(adas.code!, adas.verifier)).body
+      // Someone else signs in to Orbit in the same browser: the library's session cookie still names Ada.
+      const grace = await person('shared-grace')
+      const shared = new Jar({ orbit_session: grace.session, _session: adaJar.get('_session')!, ...(adaJar.has('_session.sig') ? { '_session.sig': adaJar.get('_session.sig')! } : {}) })
+      const asked = await authorize(shared, issuer, 's3', mcp)
+      expect(asked.uid, 'a consent page, not a code for Ada').not.toBe('')
+      const d = await details(shared, asked.uid)
+      const approved = await answer(shared, asked.uid, 'approve', d.body.token)
+      expect(approved.status).toBe(200)
+      // The library ends the session that named Ada before going on for Grace: a page that posts itself
+      // (as a browser does) to its end-session confirmation, which returns to the same authorization.
+      let location: string | null = approved.body.redirectTo
+      let endedAdasSession = false
+      for (let i = 0; i < 10 && location && new URL(location, issuer).origin === new URL(issuer).origin; i++) {
+        const res = await hop(shared, new URL(location, issuer).href)
+        location = res.headers.get('location')
+        if (!location && res.status === 200) {
+          const html = await res.text()
+          const action = html.match(/<form method="post" action="([^"]+)"/)?.[1]
+          expect(action, 'a page that posts itself').toBeTruthy()
+          const fields = Object.fromEntries([...html.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]))
+          expect(fields.logout).toBe('yes')
+          endedAdasSession = true
+          const posted = await hop(shared, action!, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
+          location = posted.headers.get('location')
+        }
+      }
+      expect(endedAdasSession).toBe(true)
+      const landed = new URL(location!)
+      const code = landed.searchParams.get('code')!
+      secrets.push(code)
+      const tokens = (await exchange(code, asked.verifier)).body
+      expect(tokens.access_token).toBeTruthy()
+      expect((await grace.connections()).map((c) => c.status), 'the connection is Grace\'s').toEqual(['connected'])
+      expect((await ada.connections()).map((c) => c.status), 'Ada\'s own connection, untouched').toEqual(['connected'])
+      expect((await initialize(adaTokens.access_token)).status).toBe(200)
     })
 
     it('records nothing for an approval the assistant never completes, and repeated answers can\'t create or replace anything', async () => {
