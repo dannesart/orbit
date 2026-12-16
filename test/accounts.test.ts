@@ -4,6 +4,7 @@ import {
   SESSION_TTL_MS,
   createSession,
   deleteSession,
+  EMAIL_MAX,
   parseEmail,
   parseName,
   resolveSession,
@@ -81,6 +82,42 @@ describe('parseEmail', () => {
     for (const bad of ['', 'ada', 'ada@', '@example.com', 'a b@example.com', 42, null]) {
       expect(parseEmail(bad)).toBeNull()
     }
+    for (const bad of ['a@b.', 'a@.b', 'a@@b.c', 'a@b@c.d', 'a@b\u00a0.c', 'a\t@b.c']) expect(parseEmail(bad), bad).toBeNull()
+    for (const good of ['a@b.c', 'a@.b.c', 'a@b..c', 'first.last@sub.example.co']) expect(parseEmail(good), good).toBe(good)
+    expect(parseEmail(`${'a'.repeat(EMAIL_MAX - 6)}@ex.se`)).toHaveLength(EMAIL_MAX)
+    expect(parseEmail(`${'a'.repeat(EMAIL_MAX - 5)}@ex.se`)).toBeNull()
+  })
+
+  it('decides exactly as the rule it has always had, for any text', () => {
+    // The rule as a pattern (one @, no spaces, a dot inside the domain), for comparison only: on short
+    // texts, where it is quick.
+    const rule = (input: unknown) => {
+      const email = typeof input === 'string' ? input.trim().toLowerCase() : ''
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= EMAIL_MAX ? email : null
+    }
+    const letters = ['a', 'B', '.', '@', ' ', '\t', '\n', '\u00a0', '\u2028', '\u0130', '-', '+']
+    let seed = 7
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (let i = 0; i < 20_000; i++) {
+      let text = ''
+      for (let n = Math.floor(next() * 14); n > 0; n--) text += letters[Math.floor(next() * letters.length)]
+      expect(parseEmail(text), JSON.stringify(text)).toBe(rule(text))
+    }
+  })
+
+  it('takes time in proportion to what it is given, however it is shaped', () => {
+    const shapes = (n: number) => [
+      `a@${'.'.repeat(n)} x`,
+      `a@${'a.'.repeat(n / 2)}`,
+      `${'a'.repeat(n)}@`,
+      '@'.repeat(n),
+      `${'a'.repeat(n)}@b.c`,
+    ]
+    const started = performance.now()
+    for (const text of shapes(1_000_000)) expect(parseEmail(text)).toBeNull()
+    expect(parseEmail(`${' '.repeat(1_000_000)}A@B.C${' '.repeat(1_000_000)}`)).toBe('a@b.c') // spaces around: trimmed, as ever
+    // Several megabytes of hostile text, judged in well under a second (the old pattern: minutes).
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 })
 
