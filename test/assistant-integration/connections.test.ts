@@ -375,7 +375,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         { 'sec-fetch-site': 'same-site', origin: issuer },
         {},
         { origin: 'http://evil.example', 'x-forwarded-host': 'evil.example', forwarded: 'host=evil.example' },
-      ]) {
+      ] as Record<string, string>[]) {
         const res = await send('/api/workspaces', { ...json, ...headers }, name)
         expect(res.status, JSON.stringify(headers)).toBe(403)
         expect((await res.json()).data.reason).toBe('cross_site_request')

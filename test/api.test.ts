@@ -219,7 +219,7 @@ describe('where a request comes from, and what it sends', () => {
     expect(asForm.status).toBe(403)
     expect((await asForm.json()).data.reason).toBe('cross_site_request')
     expect(asForm.headers.getSetCookie()).toEqual([])
-    for (const headers of [{ 'sec-fetch-site': 'same-site' }, { origin: 'https://elsewhere.example' }, { origin: 'null' }, { 'sec-fetch-site': 'same-site', origin: own() }])
+    for (const headers of [{ 'sec-fetch-site': 'same-site' }, { origin: 'https://elsewhere.example' }, { origin: 'null' }, { 'sec-fetch-site': 'same-site', origin: own() }] as Record<string, string>[])
       expect((await send('/api/auth/code', { type: 'application/json', body: json, headers })).status, JSON.stringify(headers)).toBe(403)
   })
 
