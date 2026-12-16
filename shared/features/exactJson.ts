@@ -179,8 +179,7 @@ export function readJsonExactly(text: string, bounds: JsonBounds): ExactJson {
       space()
       if (text[at] !== ':') fail('A colon was expected after the key.')
       at++
-      // Object.defineProperty, so a key such as __proto__ is kept as a key like any other.
-      Object.defineProperty(out, key, { value: value([...path, key], depth), enumerable: true, writable: true, configurable: true })
+      setOwn(out, key, value([...path, key], depth))
       space()
       if (text[at] === ',') { at++; continue }
       if (text[at] === '}') { at++; return out }
@@ -267,3 +266,11 @@ export function canonicalJson(value: unknown): string {
 
 /** A Value as JSON text for a person: two-space indents, in the order given (see orderedJson). */
 export const prettyJson = (value: unknown): string => JSON.stringify(value, null, 2)
+
+/**
+ * Gives `target` its own property `key`: any key, `__proto__` and `constructor` included, is kept as a
+ * key like any other (plain assignment would set the object's prototype instead, and lose the key).
+ */
+export function setOwn(target: object, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}

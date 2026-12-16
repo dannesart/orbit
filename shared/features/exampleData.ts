@@ -27,6 +27,7 @@ import {
   type Data, type DefinitionRef, type DefinitionVersion, type Field, type Issue, MAX_OBJECT_LEVELS, type PropertyPath, type Resolve,
   propertyPathWords, sameDefinition, validate,
 } from './definitions'
+import { setOwn } from './exactJson'
 import { numberFromText } from './numberText'
 
 /** What's authored for one property: text as typed, yes or no, or an object's own properties. */
@@ -72,12 +73,12 @@ export function parseExampleConfig(input: unknown, where: string, what = 'its ex
       if (!key || [...key].length > 64) return `${what} has a property name Orbit can’t use.`
       if (typeof value === 'string') {
         if ([...value].length > EXAMPLE_TEXT_MAX) return `${what} has text longer than ${EXAMPLE_TEXT_MAX.toLocaleString('en')} characters.`
-        out[key] = value
-      } else if (typeof value === 'boolean') out[key] = value
+        setOwn(out, key, value)
+      } else if (typeof value === 'boolean') setOwn(out, key, value)
       else if (isPlainObject(value)) {
         const inner = read(value, level + 1)
         if (typeof inner === 'string') return inner
-        out[key] = inner
+        setOwn(out, key, inner)
       } else return `${what} values are kept as authored: text, yes or no, or properties.`
     }
     return out
@@ -133,11 +134,11 @@ export function valueOf(fields: readonly Field[], values: AuthoredObject, resolv
     const field = fields.find((f) => f.name === name)
     if (!field) continue
     const number = typeof value === 'string' && field.type === 'number' ? numberFromText(value) : null
-    if (number !== null) data[name] = number
+    if (number !== null) setOwn(data, name, number)
     else if (typeof value === 'object') {
       const inner = field.type === 'object' ? field.fields : field.type === 'reference' ? resolve(field.definition)?.fields ?? [] : []
-      data[name] = valueOf(inner, value, resolve)
-    } else data[name] = value
+      setOwn(data, name, valueOf(inner, value, resolve))
+    } else setOwn(data, name, value)
   }
   return data
 }

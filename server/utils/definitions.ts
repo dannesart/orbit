@@ -163,7 +163,7 @@ export function parseVersionFields(input: unknown): { fields: Field[] } | { prob
       if (++count > PROPERTIES_MAX) return
       const where = at.length ? `In ${at.join(' › ')}: property ${i + 1}` : `Property ${i + 1}`
       if (!isPlainObject(raw)) return problems.push(`${where} isn’t a property Orbit understands.`)
-      const keys = typeof raw.type === 'string' ? KEYS[raw.type] : undefined
+      const keys = typeof raw.type === 'string' && Object.hasOwn(KEYS, raw.type) ? KEYS[raw.type] : undefined
       if (!keys) return problems.push(`${where} needs a type: text, number, yes or no, an object, or another Definition.`)
       const unknown = Object.keys(raw).find((key) => !keys.includes(key))
       if (unknown !== undefined) return problems.push(`${where} has something properties don’t have: ${unknown.slice(0, 64)}.`)
