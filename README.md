@@ -12,6 +12,9 @@ npm run db:migrate                # apply pending migrations (needs MIGRATION_DA
 npm run db:password               # new orbit_app password: prints SQL with a verifier only
 ```
 
+A production build trusts only the origins it is configured with, so for a local `npm run preview` set
+`NUXT_TRUSTED_ORIGINS=http://localhost:3100`; without it, every request that changes something is refused.
+
 Copy `.env.example` to `.env` and fill in the values it describes. Local development and Netlify
 use the same Supabase project.
 

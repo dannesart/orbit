@@ -192,3 +192,53 @@ describe('migrations', () => {
     }
   })
 })
+
+describe('where a request comes from', () => {
+  it('trusts only Orbit’s own complete origins, by the browser’s word, and refuses a request that says nothing', async () => {
+    const { fromOrbit, originOf } = await import('../server/utils/request-origin')
+    const own = ['https://orbit.example']
+    expect(fromOrbit('same-origin', 'https://orbit.example', own)).toBe(true)
+    expect(fromOrbit(undefined, 'https://orbit.example', own)).toBe(true) // older browsers: Origin alone
+    expect(fromOrbit('same-origin', undefined, own)).toBe(true) // the browser's own word
+    expect(fromOrbit(undefined, 'https://ORBIT.example:443', own)).toBe(true) // the same origin, written otherwise
+    expect(fromOrbit(undefined, undefined, own), 'neither: refused').toBe(false)
+    for (const site of ['cross-site', 'same-site', 'none', '']) expect(fromOrbit(site, 'https://orbit.example', own), site).toBe(false)
+    for (const origin of ['http://orbit.example', 'https://orbit.example:8443', 'https://elsewhere.example', 'https://orbit.example.evil', 'null', 'not a url', 'file:///x'])
+      expect(fromOrbit('same-origin', origin, own), origin).toBe(false)
+    expect(originOf('https://Orbit.Example:443/path?x')).toBe('https://orbit.example')
+  })
+
+  it('takes Orbit’s own origins from configuration, never from the request, but in a development build', async () => {
+    const { fromOrbit, trustedOriginsFrom, trustedOrigins } = await import('../server/utils/request-origin')
+    expect(trustedOriginsFrom({ CONTEXT: 'production', URL: 'https://orbi-t.netlify.app', DEPLOY_PRIME_URL: 'https://main--orbi-t.netlify.app', DEPLOY_URL: 'https://abc123--orbi-t.netlify.app' }))
+      .toBe('https://orbi-t.netlify.app,https://main--orbi-t.netlify.app,https://abc123--orbi-t.netlify.app')
+    // A preview trusts its own addresses only, never production's.
+    expect(trustedOriginsFrom({ CONTEXT: 'deploy-preview', URL: 'https://orbi-t.netlify.app', DEPLOY_PRIME_URL: 'https://deploy-preview-7--orbi-t.netlify.app', DEPLOY_URL: 'https://def456--orbi-t.netlify.app' }))
+      .toBe('https://deploy-preview-7--orbi-t.netlify.app,https://def456--orbi-t.netlify.app')
+    expect(trustedOriginsFrom({})).toBe('')
+    const request = () => 'http://evil.example'
+    expect(trustedOrigins(['https://orbit.example', 'https://orbit.example'], request)).toEqual(['https://orbit.example']) // configured: the request's own address plays no part
+    expect(trustedOrigins(['https://orbit.example'], () => 'http://localhost:3000', true)).toEqual(['https://orbit.example', 'http://localhost:3000']) // development only
+    expect(trustedOrigins(['', undefined], () => 'http://127.0.0.1:3000', true)).toEqual(['http://127.0.0.1:3000'])
+    // A production build with nothing configured trusts nothing, and refuses everything, even its "own" pages.
+    let asked = false
+    const nothing = trustedOrigins(['', undefined, ' , '], () => { asked = true; return 'http://127.0.0.1:3000' })
+    expect(nothing).toEqual([])
+    expect(asked).toBe(false)
+    expect(fromOrbit('same-origin', undefined, nothing)).toBe(false)
+    expect(fromOrbit('same-origin', 'http://127.0.0.1:3000', nothing)).toBe(false)
+    expect(fromOrbit(undefined, 'http://127.0.0.1:3000', nothing)).toBe(false)
+    expect(trustedOrigins(['not an origin', 'ftp://orbit.example'], () => 'http://127.0.0.1:3000')).toEqual([]) // nothing valid is nothing
+  })
+
+  it('judges a body by what was received: any bytes at all must be declared JSON; nothing at all is a bodyless action', async () => {
+    const { bodyIsNotJson } = await import('../server/utils/request-origin')
+    expect(bodyIsNotJson(undefined, undefined)).toBe(false)
+    expect(bodyIsNotJson(Buffer.alloc(0), 'text/plain')).toBe(false)
+    expect(bodyIsNotJson(Buffer.from('{}'), 'application/json')).toBe(false)
+    expect(bodyIsNotJson(Buffer.from('{}'), 'Application/JSON; charset=utf-8')).toBe(false)
+    for (const type of [undefined, '', 'text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/json-patch+json'])
+      expect(bodyIsNotJson(Buffer.from('{}'), type), String(type)).toBe(true)
+    expect(bodyIsNotJson(Buffer.from(' '), undefined)).toBe(true)
+  })
+})

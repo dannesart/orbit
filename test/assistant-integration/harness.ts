@@ -130,6 +130,7 @@ export class Jar {
   constructor(initial: Record<string, string> = {}) { for (const [k, v] of Object.entries(initial)) this.cookies.set(k, v) }
   header() { return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') }
   has(name: string) { return this.cookies.has(name) }
+  get(name: string) { return this.cookies.get(name) }
   take(res: Response) {
     for (const c of res.headers.getSetCookie()) {
       const [pair] = c.split(';')
@@ -144,7 +145,10 @@ export class Jar {
 
 /** A browser request that never follows redirects. */
 export async function hop(jar: Jar, url: string, init: RequestInit = {}) {
-  const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...(init.headers as Record<string, string>), cookie: jar.header() } })
+  // Orbit's own pages call Orbit's API: the browser says so (Sec-Fetch-Site) on everything that changes something.
+  const method = (init.method ?? 'GET').toUpperCase()
+  const ownPage: Record<string, string> = new URL(url).pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD' ? { 'sec-fetch-site': 'same-origin' } : {}
+  const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...ownPage, ...(init.headers as Record<string, string>), cookie: jar.header() } })
   jar.take(res)
   return res
 }

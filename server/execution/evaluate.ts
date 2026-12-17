@@ -16,6 +16,7 @@
 // the boundary records that as a failure of the run, by the error's kind only.
 import type { Data, PropertyPath, Scalar } from '#shared/features/definitions'
 import { kindOf } from '#shared/features/definitions'
+import { setOwn } from '#shared/features/exactJson'
 import type { Argument, Expression, MappingProperty } from '#shared/features/mappings'
 import { type OperationBehaviour, behaviourIn } from './operations'
 
@@ -100,7 +101,7 @@ export function build(properties: readonly MappingProperty[], input: Data, opera
   const value: Record<string, Scalar | Data> = {}
   for (const p of properties) {
     const made = evaluatePresent(p.source, input, operations)
-    if (made.present) value[p.name] = made.value
+    if (made.present) setOwn(value, p.name, made.value)
   }
   return value
 }

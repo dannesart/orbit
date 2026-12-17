@@ -25,7 +25,9 @@ import { isAssistantPath } from '../assistant/paths'
 import { assistantRuntime } from '../assistant/runtime'
 import { useDb } from '../utils/db'
 
-const PROVIDER = /^\/(oauth\/(authorize(\/[\w-]+)?|token|revoke|jwks)|\.well-known\/(openid-configuration|oauth-authorization-server))$/
+// end-session/confirm: where the library ends its own session for one account before another, signed in
+// to Orbit in the same browser, connects (a page that posts itself there, with a secret, then resumes).
+const PROVIDER = /^\/(oauth\/(authorize(\/[\w-]+)?|token|revoke|jwks|end-session\/confirm)|\.well-known\/(openid-configuration|oauth-authorization-server))$/
 const CONSENT_PAGE = /^\/connect\/([\w-]+)$/
 const CONSENT_API = /^\/connect\/([\w-]+)\/(details|approve|deny)$/
 const SETTINGS_API = /^\/api\/assistant-connections(\/[\w-]+\/(disconnect|workspaces\/[\w-]+))?$/

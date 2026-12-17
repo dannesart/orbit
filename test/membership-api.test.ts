@@ -9,6 +9,7 @@ import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { startFakeSupabase } from './fake-supabase'
+import { ownOrigin } from './own-origin'
 
 const supabase = await startFakeSupabase()
 const testDb = await startTestDatabase({ asApp: true })
@@ -19,7 +20,7 @@ afterAll(async () => {
 process.env.NUXT_DATABASE_URL = testDb.url
 process.env.NUXT_SUPABASE_URL = supabase.url
 process.env.NUXT_SUPABASE_KEY = 'sb_publishable_test'
-await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false })
+await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false, ...(await ownOrigin()) })
 
 const db = testDb.sql
 let n = 0
@@ -43,7 +44,7 @@ async function world() {
 }
 
 const api = (path: string, who?: Person, init: RequestInit = {}) =>
-  fetch(path, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
+  fetch(path, { ...init, redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...(who ? { cookie: who.cookie } : {}), ...init.headers } })
 const send = (method: string, path: string, who?: Person, body?: unknown) =>
   api(path, who, { method, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) })
 const invite = (wsId: string, who: Person | undefined, email: string, role: unknown) => send('POST', `/api/workspaces/${wsId}/invitations`, who, { email, role })
