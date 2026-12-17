@@ -68,7 +68,19 @@ export async function deleteSession(db: Db, token: string): Promise<void> {
   await db`DELETE FROM orbit.sessions WHERE token_hash = ${hash(token)}`
 }
 
+/** The longest address Orbit takes (RFC 5321's path limit, less its angle brackets). */
+export const EMAIL_MAX = 254
+
+/**
+ * An email address, normalized (trimmed, lower case), or null. Its length is judged first, and the
+ * rest in one pass each: what anyone sends costs time in proportion to its size, never more. The same
+ * rule as ever: one @, something before it, a domain with a dot that isn't first or last, no spaces.
+ */
 export function parseEmail(input: unknown): string | null {
-  const email = typeof input === 'string' ? input.trim().toLowerCase() : ''
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null
+  if (typeof input !== 'string') return null
+  const email = input.trim().toLowerCase()
+  if (email.length === 0 || email.length > EMAIL_MAX || /\s/.test(email)) return null
+  const at = email.indexOf('@')
+  if (at <= 0 || at !== email.lastIndexOf('@')) return null
+  return email.slice(at + 2, -1).includes('.') ? email : null
 }

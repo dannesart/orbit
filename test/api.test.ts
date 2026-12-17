@@ -3,7 +3,7 @@
 // local fake (test/fake-supabase.ts). No test sends email or reaches the network.
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { fetch, setup } from '@nuxt/test-utils/e2e'
+import { fetch, setup, url } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
 import { SESSION_TTL_MS, createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkflow } from '../server/utils/workflows'
@@ -153,6 +153,59 @@ class Browser {
 }
 
 const statusMessage = async (res: Response) => (await res.json()).statusMessage as string
+
+describe('the size of what anyone sends', () => {
+  const hostile = (n: number) => `a@${'.'.repeat(n)} x`
+
+  it('refuses a sign-in request larger than signing in takes, before reading an address from it', async () => {
+    const started = performance.now()
+    const res = await new Browser().requestCode(hostile(100_000))
+    expect(res.status).toBe(413)
+    expect((await res.json()).data.reason).toBe('request_too_large')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect((await new Browser().verify(hostile(100_000), '123456')).status).toBe(413)
+    expect(performance.now() - started).toBeLessThan(2000)
+    expect(supabase.codeFor(hostile(100_000).trim())).toBeUndefined()
+  })
+
+  it('measures what is sent in bytes, not characters', async () => {
+    const text = JSON.stringify({ email: 'é'.repeat(5_000) }) // 5,013 characters, 10,012 bytes
+    expect(text.length).toBeLessThan(8 * 1024)
+    expect(Buffer.byteLength(text)).toBeGreaterThan(8 * 1024)
+    expect((await new Browser().request('/api/auth/code', { method: 'POST', body: text })).status).toBe(413)
+    const near = JSON.stringify({ email: 'nope', padding: 'x'.repeat(8 * 1024 - 40) }) // just under: read, and judged
+    expect(Buffer.byteLength(near)).toBeLessThanOrEqual(8 * 1024)
+    expect((await new Browser().request('/api/auth/code', { method: 'POST', body: near })).status).toBe(422)
+  })
+
+  it('judges an address it may read in time proportional to its size', async () => {
+    const started = performance.now()
+    const res = await new Browser().requestCode(hostile(7_000))
+    expect(res.status).toBe(422)
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+
+  it('refuses any API request larger than Orbit takes, counted as it arrives, and keeps nothing of it', async () => {
+    const before = await db`SELECT count(*)::int AS n FROM orbit.workspaces`
+    const big = JSON.stringify({ name: 'x'.repeat(2 * 1024 * 1024) })
+    expect((await createWorkspace(graceLaptop, 'x'.repeat(2 * 1024 * 1024))).status).toBe(413)
+    // Streamed, with no declared length: counted as it arrives.
+    const chunks = [new TextEncoder().encode(big.slice(0, 600_000)), new TextEncoder().encode(big.slice(600_000))]
+    const streamed = await globalThis.fetch(url('/api/workspaces'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: graceLaptop },
+      body: new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } }),
+      duplex: 'half',
+    } as RequestInit)
+    expect(streamed.status).toBe(413)
+    expect(await db`SELECT count(*)::int AS n FROM orbit.workspaces`).toEqual(before)
+  })
+
+  it('leaves a request within the limit to its endpoint, which judges it by its own rules', async () => {
+    const res = await createWorkspace(graceLaptop, 'x'.repeat(900 * 1024)) // under the API's limit; too long a name
+    expect(res.status).toBe(422)
+  })
+})
 
 describe('requesting a code', () => {
   it('validates the email before contacting Supabase', async () => {

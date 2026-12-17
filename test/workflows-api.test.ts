@@ -556,4 +556,35 @@ describe('a Workflow’s Test cases (Mission 9.3.2)', () => {
     const runs = await page(`/w/${w.ws}/workflows/${workflow.id}/executions`)
     expect(runs).toMatch(/aria-current="page"[^>]*data-workflow-place="executions"/)
   })
+
+  it('takes the largest Test case it keeps whole; its own bounds, not the size of requests, decide what is too large', async () => {
+    const w = await world()
+    const def = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'firstName', type: 'string' }])
+    if (!def.ok) throw new Error('no Definition')
+    const person = { id: def.definition.id, version: 1 }
+    const workflow = await made(w, w.member)
+    const tests = `/api/workspaces/${w.ws}/workflows/${workflow.id}/tests`
+    // A Value near its own bound (256 KiB), with 50 properties the Definition doesn't have, and an
+    // expectation naming each of them (the most reasons one Test case names): over half a megabyte.
+    const keys = Array.from({ length: 50 }, (_, i) => `k${String(i).padStart(2, '0')}${'é'.repeat(2_560)}`)
+    const value = Object.fromEntries(keys.map((k) => [k, 'ok']))
+    const expectation = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }, ...keys.slice(0, 49).map((k) => ({ problem: 'unexpected', path: [k] }))] }
+    const largest = body({ name: 'The largest', input: { definition: person, value }, expectation })
+    expect(Buffer.byteLength(JSON.stringify(value))).toBeGreaterThan(250_000)
+    expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(256 * 1024)
+    expect(Buffer.byteLength(largest)).toBeGreaterThan(500_000)
+    const saved = await api(tests, w.member, { method: 'POST', body: largest })
+    expect(saved.status).toBe(201)
+    const kept = await saved.json()
+    expect(kept.current.input.value).toEqual(value) // whole, exactly
+    const again = await api(`${tests}/${kept.id}`, w.member, { method: 'PUT', body: body({ basedOn: 1, name: 'The largest, again', input: { definition: person, value }, expectation }) })
+    expect(again.status).toBe(200)
+
+    // Larger than a Test case is kept, but within what the API reads: the Test case's own refusal (422).
+    const over = body({ name: 'Too large', input: { definition: person, value: { firstName: 'x'.repeat(900 * 1024) } }, expectation: { kind: 'succeeds' } })
+    expect(await failure(await api(tests, w.member, { method: 'POST', body: over }))).toMatchObject({ http: 422, reason: 'too_large' })
+    // Larger than any request the API reads: refused before the endpoint (413).
+    const huge = body({ name: 'Huge', input: { definition: person, value: { firstName: 'x'.repeat(1100 * 1024) } }, expectation: { kind: 'succeeds' } })
+    expect(await failure(await api(tests, w.member, { method: 'POST', body: huge }))).toMatchObject({ http: 413, reason: 'request_too_large' })
+  })
 })
