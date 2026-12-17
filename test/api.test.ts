@@ -62,12 +62,14 @@ describe('signed-out visitors', () => {
     expect((await api('/api/workspaces', 'orbit_session=forged')).status).toBe(401)
   })
 
-  // Expired 1 ms before this test reads the clock; the server reads its own clock later, in another
-  // process. #46: this once returned 200 under load, and the cause isn't established yet, so a
-  // failure says what was stored and when each side looked. The exact boundary is covered without
-  // any wall clock in accounts.test.ts ("expires exactly at its expiry, to the millisecond").
+  // Expired well before this test reads its clock: the server judges it by its own clock, in another
+  // process, and two processes' clocks needn't agree to the millisecond. #46: expired by only 1 ms, this
+  // sometimes returned 200 on Windows, where Node processes on one machine were measured disagreeing by
+  // up to about 15 ms (one system timer tick). The exact boundary is covered without any wall clock in
+  // accounts.test.ts ("expires exactly at its expiry, to the millisecond"); a failure here still says
+  // what was stored and when each side looked.
   it('are rejected with an expired session', async () => {
-    const createdAt = Date.now() - SESSION_TTL_MS - 1
+    const createdAt = Date.now() - SESSION_TTL_MS - 2_000
     const token = await createSession(db, ada.id, createdAt)
     const sent = Date.now()
     const res = await api('/api/workspaces', `orbit_session=${token}`)
@@ -77,7 +79,7 @@ describe('signed-out visitors', () => {
         SELECT (extract(epoch FROM expires_at) * 1000)::bigint AS ms FROM orbit.sessions
         WHERE token_hash = ${createHash('sha256').update(token).digest('hex')}`
       expect.fail(`Expected 401 for an expired session, got ${res.status}. Stored expires_at: ${row?.ms} ms; `
-        + `test clock: ${createdAt + SESSION_TTL_MS + 1} at creation, ${sent} when sent, ${received} when answered; `
+        + `test clock: ${createdAt + SESSION_TTL_MS + 2_000} at creation, ${sent} when sent, ${received} when answered; `
         + `server Date header: ${res.headers.get('date')}`)
     }
     expect(res.status).toBe(401)
