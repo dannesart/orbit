@@ -23,6 +23,7 @@ import { checkContract, frozenCopy, kindOf, refOf, sameData, sameDefinition, val
 import type { Accepted } from '#shared/features/acceptance'
 import type { FeatureRef } from '#shared/features/featureCatalogue'
 import { type MappingIssue, type MappingProperty, checkMapping } from '#shared/features/mappings'
+import { canonicalJson } from '#shared/features/exactJson'
 import { executionFor } from './features'
 
 /**
@@ -81,8 +82,30 @@ export interface StepEvidence {
   readonly present?: readonly PropertyPath[]
 }
 
-/** How a run's Value was supplied. Today only by hand ('manual'); Test cases and other sources come later. */
-export type InputSource = 'manual'
+/** How a run's Value was supplied: by hand ('manual'), or by a Test case's revision ('test_case', its Test result records which). */
+export type InputSource = 'manual' | 'test_case'
+
+/**
+ * What a frozen composition runs, and nothing else: each step's kind and exact versions (its Feature,
+ * the Definition version an Input expects, the Mapping version a Transform step has applied), in the
+ * order they run. Step ids, titles, positions and how the Input's Value is supplied aren't part of it:
+ * they say how a Workflow is drawn, named or started, never what runs. Two compositions with the same
+ * executable composition run the same versions in the same order (every version is immutable).
+ */
+export function executableComposition(steps: readonly FrozenStep[]): unknown[] {
+  return steps.map((s) => ({
+    kind: s.kind,
+    ...(s.feature ? { feature: { id: s.feature.id, version: s.feature.version } } : {}),
+    ...(s.expects ? { expects: refOf(s.expects) } : {}),
+    ...(s.example !== undefined ? { example: s.example ? refOf(s.example) : null } : {}),
+    ...(s.mapping !== undefined ? { mapping: s.mapping ? { mappingId: s.mapping.mappingId, version: s.mapping.version, input: refOf(s.mapping.input), output: refOf(s.mapping.output) } : null } : {}),
+  }))
+}
+
+/** Whether two frozen compositions run exactly the same thing (executableComposition). */
+export function sameExecutable(a: readonly FrozenStep[], b: readonly FrozenStep[]): boolean {
+  return canonicalJson(executableComposition(a)) === canonicalJson(executableComposition(b))
+}
 
 /** What a run needs besides its composition, read with it in one snapshot. */
 export interface RunInputs {
