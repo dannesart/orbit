@@ -6,13 +6,16 @@
  * - Sec-Fetch-Site, when sent, must be "same-origin" ("same-site" is a sibling site, not Orbit).
  * - A request with neither is refused: Orbit's API has no other callers to make room for (assistants
  *   use their own protocol routes, which this doesn't govern).
+ * - With no trusted origin at all, everything is refused, Sec-Fetch-Site: same-origin included: a
+ *   deployment that doesn't know its own address can't tell its own pages from anyone's.
  *
  * Orbit's own origins come from configuration, never from the request: the deployment's addresses
- * (trustedOriginsFrom, fixed at build time) and the assistant issuer. Only where none is configured (a
- * local run) is the request's own address used: its Host header and whether its connection is TLS, never
- * a forwarded header.
+ * (trustedOriginsFrom, fixed at build time), the assistant issuer, and NUXT_TRUSTED_ORIGINS. Only a
+ * development build (nuxt dev, on a developer's own machine) also trusts the request's own address: its
+ * Host header and whether its connection is TLS, never a forwarded header.
  */
 export function fromOrbit(site: string | undefined, origin: string | undefined, trusted: readonly string[]): boolean {
+  if (!trusted.length) return false
   if (site === undefined && origin === undefined) return false
   if (site !== undefined && site !== 'same-origin') return false
   if (origin !== undefined && !trusted.includes(originOf(origin) ?? '')) return false
@@ -41,13 +44,14 @@ export function trustedOriginsFrom(env: Record<string, string | undefined>): str
 }
 
 /**
- * The origins Orbit trusts: configured ones; the request's own only when none is configured, or in a
- * development build (a developer's own machine, whatever its .env configures). Never in a production build
- * that has its own.
+ * The origins Orbit trusts: the configured ones, and the request's own only in a development build (a
+ * developer's own machine). A production build never trusts the request's own address, configured or not:
+ * with nothing configured it trusts nothing, and fromOrbit refuses every request that changes something.
+ * A local production build (npm run preview) or a test server says where it is with NUXT_TRUSTED_ORIGINS.
  */
 export function trustedOrigins(configured: readonly (string | undefined)[], own: () => string | null, development = false): string[] {
   const list = [...new Set(configured.flatMap((c) => (c ?? '').split(',')).map((c) => originOf(c.trim())).filter((c): c is string => !!c))]
-  if (list.length && !development) return list
+  if (!development) return list
   const fallback = originOf(own() ?? undefined)
   return fallback && !list.includes(fallback) ? [...list, fallback] : list
 }

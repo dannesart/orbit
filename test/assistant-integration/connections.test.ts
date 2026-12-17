@@ -397,6 +397,40 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await mcpPost(issuer, { jsonrpc: '2.0', id: 1, method: 'initialize' })).status).toBe(401)
     })
 
+    it('refuses every change when a production build has no trusted origin, even one that says it comes from its own page', async () => {
+      // Started with no deployment address, no issuer and no NUXT_TRUSTED_ORIGINS: nothing it may trust.
+      const bare = await startOrbit(runtime, { NUXT_DATABASE_URL: db.url, NUXT_SUPABASE_URL: 'http://127.0.0.1:9', NUXT_SUPABASE_KEY: 'unused' })
+      extra.push(bare)
+      const here = bare.base
+      const send = (headers: Record<string, string>, body?: string) =>
+        fetch(`${here}/api/workspaces`, { method: 'POST', redirect: 'manual', headers: { cookie: `orbit_session=${sessions.ada}`, ...headers }, ...(body === undefined ? {} : { body }) })
+      const json = { 'content-type': 'application/json' }
+      const name = JSON.stringify({ name: `Nowhere ${runtime}` })
+      for (const headers of [
+        { 'sec-fetch-site': 'same-origin' },
+        { 'sec-fetch-site': 'same-origin', origin: here },
+        { origin: here },
+        { 'sec-fetch-site': 'same-origin', origin: here, 'x-forwarded-host': new URL(here).host, 'x-forwarded-proto': 'http' },
+      ] as Record<string, string>[]) {
+        const res = await send({ ...json, ...headers }, name)
+        expect(res.status, JSON.stringify(headers)).toBe(403)
+        expect((await res.json()).data.reason).toBe('cross_site_request')
+      }
+      // A bodyless action too.
+      const signOut = await fetch(`${here}/api/auth/sign-out`, { method: 'POST', redirect: 'manual', headers: { 'sec-fetch-site': 'same-origin', origin: here, cookie: `orbit_session=${sessions.ben}` } })
+      expect(signOut.status).toBe(403)
+      // Nothing was changed, and reading still works.
+      expect(await db.sql`SELECT 1 FROM orbit.workspaces WHERE name = ${`Nowhere ${runtime}`}`).toHaveLength(0)
+      expect((await fetch(`${here}/api/workspaces`, { headers: { cookie: `orbit_session=${sessions.ben}` } })).status).toBe(200) // still signed in
+      expect((await fetch(`${here}/api/workspaces`, { headers: { cookie: `orbit_session=${sessions.ada}` } })).status).toBe(200)
+      // The same deployment told where it is takes the same request.
+      const port = await freePort()
+      const told = await startOrbit(runtime, { NUXT_DATABASE_URL: db.url, NUXT_SUPABASE_URL: 'http://127.0.0.1:9', NUXT_SUPABASE_KEY: 'unused', NUXT_TRUSTED_ORIGINS: `http://127.0.0.1:${port}` }, port)
+      extra.push(told)
+      const res = await fetch(`${told.base}/api/workspaces`, { method: 'POST', headers: { cookie: `orbit_session=${sessions.ada}`, ...json, 'sec-fetch-site': 'same-origin', origin: told.base }, body: name })
+      expect(res.status).toBe(201)
+    })
+
     it('records nothing for an approval the assistant never completes, and repeated answers can\'t create or replace anything', async () => {
       const p = await person('abandoned')
       const jar = p.jar()

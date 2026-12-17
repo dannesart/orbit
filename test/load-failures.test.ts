@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
+import { ownOrigin } from './own-origin'
 
 let cookie = ''
 let workspaceId = ''
@@ -26,7 +27,7 @@ afterAll(() => testDb.close())
 process.env.NUXT_DATABASE_URL = testDb.url
 process.env.NUXT_SUPABASE_URL = 'http://127.0.0.1:9'
 process.env.NUXT_SUPABASE_KEY = 'sb_publishable_test'
-await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false })
+await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false, ...(await ownOrigin()) })
 
 // Ask for HTML like a browser does (Nuxt answers error pages as JSON otherwise).
 const get = (path: string) => fetch(path, { headers: { cookie, accept: 'text/html' }, redirect: 'manual' })

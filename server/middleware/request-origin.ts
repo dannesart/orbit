@@ -1,6 +1,6 @@
 // Orbit's API acts only for Orbit's own pages: a request that changes something (anything but GET,
 // HEAD and OPTIONS) must say, as browsers do, that it comes from one of Orbit's own origins (403
-// otherwise), before anything is read. See utils/request-origin.ts. Assistant protocol routes (/oauth,
+// otherwise), before anything is read. A production build with no trusted origin configured refuses them all. See utils/request-origin.ts. Assistant protocol routes (/oauth,
 // /mcp, /connect) aren't under /api and keep their own rules.
 import { fromOrbit, trustedOrigins } from '../utils/request-origin'
 

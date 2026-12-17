@@ -10,6 +10,7 @@ import { createWorkflow } from '../server/utils/workflows'
 import { createWorkspace as createWorkspaceFor } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { EMAIL_CAP_REACHED, SEND_FAILS, startFakeSupabase } from './fake-supabase'
+import { ownOrigin } from './own-origin'
 
 const supabase = await startFakeSupabase()
 const testDb = await startTestDatabase({ asApp: true }) // the server runs as orbit_app, as on Netlify
@@ -22,7 +23,7 @@ process.env.NUXT_DATABASE_URL = testDb.url
 process.env.NUXT_SUPABASE_URL = supabase.url
 process.env.NUXT_SUPABASE_KEY = 'sb_publishable_test'
 
-await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false })
+await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false, ...(await ownOrigin()) })
 
 const db = testDb.sql
 const ada = await setName(db, (await upsertAccount(db, 'supabase-ada', 'ada@example.com')).id, 'Ada')

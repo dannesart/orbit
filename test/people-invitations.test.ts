@@ -9,6 +9,7 @@ import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
 import { startTestDatabase } from './db'
 import { startFakeSupabase } from './fake-supabase'
+import { ownOrigin } from './own-origin'
 
 const supabase = await startFakeSupabase()
 const testDb = await startTestDatabase({ asApp: true })
@@ -19,7 +20,7 @@ afterAll(async () => {
 process.env.NUXT_DATABASE_URL = testDb.url
 process.env.NUXT_SUPABASE_URL = supabase.url
 process.env.NUXT_SUPABASE_KEY = 'sb_publishable_test'
-await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false })
+await setup({ rootDir: fileURLToPath(new URL('..', import.meta.url)), server: true, browser: false, ...(await ownOrigin()) })
 
 const db = testDb.sql
 let n = 0
