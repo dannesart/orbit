@@ -42,9 +42,17 @@ A result keeps:
 - the exact Test case revision that ran;
 - what the boundary did (`observed`): a reference, a refusal with its reasons, or an Execution's outcome;
 - its verdict;
-- for an expected refusal for `invalid_value`, **each expected reason and whether it occurred**.
+- for an expected refusal for `invalid_value`, **whether each expected reason occurred**: one flag per reason, in the expectation's order (`expected_met`). The reasons themselves stay in the Test case's immutable revision.
 
-**Reasons are judged before any are left out.** Whether each expected reason occurred is decided on every reason the boundary gave. The evidence then keeps the first 200 of the boundary's reasons, in its order, and how many there were. So every expected reason is always explained, however many others there were.
+**Reasons are judged before any are left out.** Whether each expected reason occurred is decided on every reason the boundary gave, and recorded for every expected reason.
+
+**Kept reasons are bounded twice.** The evidence keeps only the first of the boundary's reasons, in its order, with how many there were:
+- **by number:** at most 200;
+- **by bytes:** at most 8 KiB as compact JSON. A place can be long, because an unexpected property's name is a key of the Value, whatever its length.
+
+A reason that doesn't fit ends the list; it's never skipped over, so what's kept is always the first ones, possibly none. Every expected reason is still explained by its flag.
+
+**Database parity:** the database checks every flag it can against what's kept. A flag that a kept reason contradicts is refused. So is "occurred" for a reason that isn't among the kept ones when every reason was kept. A test holds `judge()` and the database's checks to the same verdicts and flags across expectations and observations.
 
 **No Value is kept:** no Test case Value, and no step's input or output. Reasons are problems, places and kinds. An unexpected property's place is a key of the Value, as the boundary reports it, never a value.
 
@@ -56,6 +64,7 @@ A result keeps:
   - a suite with no Test cases has nothing to run (`empty_suite`);
   - a suite larger than one run takes is refused whole (`too_many`), never run in part.
 - **Never changed:** runs and results are never changed or deleted.
+- **The same transaction means the transaction itself.** Results are added only by the transaction that recorded their run, and a result links only an Execution that transaction recorded. Each is proved by the rows' `xmin` (the inserting transaction's id), never by equal timestamps. Orbit records runs, results and their Executions at the transaction's top level.
 
 ## Still current?
 
@@ -79,11 +88,17 @@ Any member of the workspace may run its Test cases, as they may run any of its W
 
 One run takes at most **50** Test cases (`TEST_RUN_MAX`, provisional). Measured on real PostgreSQL 17 with 50 Test cases of each kind, for Input → Transform → Console:
 
-| Suite of 50 | Database queries | Node CPU | Stored |
-|---|---|---|---|
-| Small Values, all accepted | 66 | about 0.1 s | 83 KiB |
-| Largest accepted Values (25 × 10,000 characters) | 66 | about 0.3 s | 84 KiB |
-| Refused, 22,260 unexpected properties each | 16 | about 1.5–2 s | 70 KiB |
+| Suite of 50 | Database queries | Node CPU | Stored | Answer |
+|---|---|---|---|---|
+| Small Values, all accepted | 66 | about 0.1 s | 83 KiB | 18 KiB |
+| Largest accepted Values (25 × 10,000 characters) | 66 | about 0.3 s | 84 KiB | 18 KiB |
+| Refused, 22,260 unexpected properties each | 16 | about 2–3 s | 63 KiB | 421 KiB |
+| Refused, 50 unexpected 5,000-character names each, all of them expected (about 250 KB expectations) | 16 | about 0.3 s | 35 KiB | 597 KiB |
+
+**Answers and memory are bounded per result, so in aggregate:**
+- **Runs and histories:** a view shows a result's kept evidence (at most 8 KiB) and its expectation, whose expected reasons are cut in the database at 8 KiB (`EXPECTED_SHOWN_BYTES`), with how many there are and every flag. A run's answer is at most about 50 × 16 KiB. One Test case's history of 50 results, measured: 606 KiB, read in 8 queries.
+- **Status:** it carries no evidence or expectations: 14 KiB for 50 Test cases.
+- **Memory:** a run holds the expectations and Values of ten Test cases at a time, and one Test case's full set of the boundary's reasons at a time. Heap growth was at most 74 MB in the worst case measured.
 
 - **What dominates in production is the database round trips:** 11 fixed, one per 10 Values read (`VALUES_READ_AT_ONCE`), and one per accepted Input (its Execution).
 - **Why chunks of 10:** reading every Value at once saves a few round trips but holds up to 50 Values in memory at once. In the worst case the process grew to 370–520 MB, against about 300 MB in chunks of 10.
