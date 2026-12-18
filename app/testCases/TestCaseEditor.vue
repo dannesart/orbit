@@ -9,9 +9,11 @@
                             written and saved. A sample can be copied in, deliberately.
     What should happen?     it succeeds, or it's refused for named reasons (ExpectationEditor). Authored,
                             like the other two: never filled in by Orbit on the person's behalf.
-  Beside the surface, Orbit's judgement: how its boundary would meet the Value now (acceptValue, the same
-  function that runs on every start), as guidance. It becomes the expectation only when the person says
-  so. Nothing here runs anything.
+  Beside the surface, apart from what's authored: how the saved Test case has fared (TestCaseResults: its
+  runs as recorded, and Run it, which runs the saved revision only and waits while there are unsaved
+  changes); then Orbit's judgement of the Value as it is here: how its boundary would meet it (acceptValue,
+  the same function that runs on every start), as guidance. It becomes the expectation only when the
+  person says so. The editor itself runs nothing.
   Saved through PageActions, and only there: the next revision, or a refused stale save that keeps every
   edit. The drawer edits this editor's own unsaved Value, and closing it saves nothing. While Orbit
   answers (a save, or the latest), the fields hold still. Leaving with unsaved work asks first.
@@ -30,11 +32,20 @@ import { catalogueKey } from '~/definitions/library'
 import { exampleFields } from '~/workflows/exampleEditor'
 import { testSuitePath } from '~/workflows/library'
 import { canonicalJson } from '#shared/features/exactJson'
+import type { ResultsHistory } from '~/testRuns/runner'
+import TestCaseResults from '~/testRuns/TestCaseResults.vue'
 import ExpectationEditor from './ExpectationEditor.vue'
 import TestValueDrawer from './TestValueDrawer.vue'
 import { type TestCaseRequest, createTestCaseEditor, formatValue, guidanceFor, placesOf, valueSummary } from './testCaseEditor'
 
-const props = defineProps<{ workflow: WorkflowDetail; workspaceId: string; testCase: TestCaseDetail | null; mayEdit: boolean }>()
+const props = defineProps<{
+  workflow: WorkflowDetail
+  workspaceId: string
+  testCase: TestCaseDetail | null
+  mayEdit: boolean
+  /** A saved Test case's results, as its page read them with it (none for a new one). */
+  history?: ResultsHistory | null
+}>()
 const emit = defineEmits<{ saved: [testCase: TestCaseDetail] }>()
 
 // --- This workspace's Definitions: what a Value is laid out and judged by ---
@@ -207,11 +218,25 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
         </section>
       </div>
 
-      <!-- Beside it, apart from what's authored: what Orbit says about the Value now -->
-      <aside aria-labelledby="meet-title" class="xl:pt-2" data-test-case-side>
+      <!--
+        Beside it, apart from what's authored: how it has fared (evidence: its runs, as recorded; a saved
+        Test case only), then what Orbit says about the Value as it is here (guidance: nothing runs)
+      -->
+      <aside :aria-label="testCase && history ? 'How it has fared, and what Orbit says about it now' : 'What Orbit says about it now'" class="xl:pt-2" data-test-case-side>
+        <TestCaseResults
+          v-if="testCase && history"
+          :key="testCase.current.revision"
+          class="mb-8 border-b border-slate-200/80 pb-8"
+          :workspace-id="workspaceId"
+          :workflow-id="workflow.id"
+          :test-case-id="testCase.id"
+          :unsaved="dirty || saving"
+          :label="label"
+          :history="history"
+        />
         <section data-test-case-guidance>
           <h2 id="meet-title" class="text-sm font-semibold text-slate-900">What Orbit says about it now</h2>
-          <p class="mt-1 text-xs text-slate-500">The checks every run starts with. Nothing has run.</p>
+          <p class="mt-1 text-xs text-slate-500">The checks every run starts with, on the Value as it is here. Nothing runs.</p>
           <p v-if="!guidance" class="mt-3 text-sm text-slate-500" data-guidance="unknown">
             {{ !definition ? 'Choose a Definition first.' : !current.readable ? 'Once the JSON is a Value, this says how Orbit would meet it.' : 'Loading this workspace’s Definitions…' }}
           </p>

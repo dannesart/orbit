@@ -652,3 +652,72 @@ describe('a Workflow run with unusual but permitted property names', () => {
     }
   })
 })
+
+describe('Running a Workflow’s Test cases over HTTP (Mission 9.3.3)', () => {
+  it('runs the suite or one Test case for any member, through the real boundary: a refusal makes no Execution; answers each outcome, never cached', async () => {
+    const w = await world()
+    const def = await createDefinition(db, w.owner.id, w.ws, 'Person', [{ name: 'name', type: 'string' }])
+    if (!def.ok) throw new Error('no Definition')
+    const v1 = { id: def.definition.id, version: 1 }
+    const workflow = await made(w, w.member)
+    const [start, consoleStep] = [randomUUID(), randomUUID()]
+    const graph = {
+      steps: [
+        { id: start, kind: 'input', position: { x: 0, y: 0 }, definition: v1 },
+        { id: consoleStep, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 200, y: 0 } },
+      ],
+      connections: [{ source: start, target: consoleStep }],
+    }
+    const tests = `/api/workspaces/${w.ws}/workflows/${workflow.id}/tests`
+    // Nothing to challenge yet: nothing runs, nothing is recorded.
+    expect(await failure(await api(`${tests}/runs`, w.other, { method: 'POST' }))).toMatchObject({ http: 422, reason: 'not_runnable' })
+    expect((await save(w.ws, workflow.id, w.member, draft({ graph }))).status).toBe(200)
+    expect(await failure(await api(`${tests}/runs`, w.other, { method: 'POST' }))).toMatchObject({ http: 422, reason: 'empty_suite' })
+
+    const write = async (name: string, value: unknown, expectation: unknown) => {
+      const res = await api(tests, w.member, { method: 'POST', body: body({ name, input: { definition: v1, value }, expectation }) })
+      expect(res.status).toBe(201)
+      return (await res.json()).id as string
+    }
+    const named = await write('Has a name', { name: 'Zelda Quill 7719' }, { kind: 'succeeds' })
+    const nameless = await write('Has no name', {}, { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['name'] }] })
+
+    // The whole suite, by a member who may not write Test cases: recorded whole (201).
+    const res = await api(`${tests}/runs`, w.other, { method: 'POST' })
+    expect(res.status).toBe(201)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    const run = await res.json()
+    expect(run).toMatchObject({ scope: 'suite', intended: 2, outcome: 'passed', counts: { passed: 2, failed: 0, notRun: 0 }, startedBy: { you: true } })
+    expect(run.results.map((r: { testCase: { id: string }; verdict: string; observed: { kind: string }; executionId: string | null }) => [r.testCase.id, r.verdict, r.observed.kind, !!r.executionId]))
+      .toEqual([[named, 'passed', 'executed', true], [nameless, 'passed', 'refused', false]])
+    expect(JSON.stringify(run)).not.toContain('Zelda')
+    // Exactly one genuine Execution: the accepted Input's. It's listed with the Workflow's runs.
+    const listed = await (await api(`/api/workspaces/${w.ws}/executions?workflow=${workflow.id}`, w.member)).json()
+    expect(listed.executions.map((e: { id: string }) => e.id)).toEqual([run.results[0].executionId])
+
+    // One Test case: a run of its own, with exactly one result.
+    const one = await api(`${tests}/${nameless}/runs`, w.member, { method: 'POST' })
+    expect(one.status).toBe(201)
+    expect(await one.json()).toMatchObject({ scope: 'case', intended: 1, results: [{ testCase: { id: nameless }, verdict: 'passed' }] })
+
+    // Read back as recorded, by another member; how each Test case stands; a Test case's results, newest first.
+    const again = await api(`${tests}/runs/${run.id}`, w.owner)
+    expect(again.status).toBe(200)
+    expect(await again.json()).toEqual({ ...run, startedBy: { you: false, name: 'Robin' } })
+    const status = await (await api(`${tests}/status`, w.member)).json()
+    expect(status.suite).toMatchObject({ runId: run.id, outcome: 'passed', covers: { whole: true } })
+    expect(status.testCases.map((t: { id: string; latest: { verdict: string; current: unknown } }) => [t.id, t.latest.verdict, t.latest.current]))
+      .toEqual([[named, 'passed', { testCase: true, composition: true }], [nameless, 'passed', { testCase: true, composition: true }]])
+    const history = await (await api(`${tests}/${nameless}/results`, w.member)).json()
+    expect(history.results.map((h: { scope: string }) => h.scope)).toEqual(['case', 'suite'])
+
+    // Who may: outsiders and unknown ids learn nothing; the signed out, nothing at all.
+    expect((await api(`${tests}/runs`, w.outsider, { method: 'POST' })).status).toBe(404)
+    expect((await api(`${tests}/${randomUUID()}/runs`, w.member, { method: 'POST' })).status).toBe(404)
+    expect((await api(`${tests}/runs/${run.id}`, w.outsider)).status).toBe(404)
+    expect((await api(`${tests}/runs/${randomUUID()}`, w.member)).status).toBe(404)
+    expect((await api(`${tests}/status`, w.outsider)).status).toBe(404)
+    expect((await api(`${tests}/${named}/results`, w.outsider)).status).toBe(404)
+    expect((await api(`${tests}/runs`, undefined, { method: 'POST' })).status).toBe(401)
+  })
+})

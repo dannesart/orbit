@@ -5,7 +5,8 @@
 // draft as saved (a draft revision, never a published version), and the journey as saved (read-only:
 // its Input, the steps connected after it and the contracts established at each, said with the
 // Designer's own derivations: overview.ts). Beside it, compact summaries leading to their own places:
-// how many Test cases challenge it, and its latest run. Nothing here saves, applies or runs by itself.
+// how many Test cases challenge it and, beside that, the whole suite at a glance (SuiteStatus, as in its
+// Test suite), and its latest run. Nothing here saves, applies or runs by itself.
 //
 // An address from before the overview (when the Designer lived here) still leads where it did: with
 // ?mapping=, to that step's Mapping in Mapping Studio, in the Designer.
@@ -14,6 +15,9 @@ import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { ExecutionSummary } from '~~/server/utils/executions'
 import type { MappingStepSummary } from '~~/server/utils/mappings'
 import type { TestSuite } from '~~/server/utils/testCases'
+import type { TestStatus } from '~~/server/utils/testRuns'
+import SuiteStatus from '~/testRuns/SuiteStatus.vue'
+import { testRunPath, testStatusKey } from '~/testRuns/words'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
@@ -91,6 +95,12 @@ const { data: runsAnswer, error: runsError, refresh: refreshRuns } = useFetch<{ 
 /** Its latest run only: the list holds the newest few, so no total is ever said. */
 const latestRun = computed(() => (runsAnswer.value ? runsAnswer.value.executions[0] ?? null : undefined))
 const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test cases`)
+// The whole suite's last run, and whether it covers the suite as it is now (quietly left out if unknown)
+const { data: testStatus, error: testStatusError } = useFetch<TestStatus>(() => `/api/workspaces/${ws.value.id}/workflows/${id.value}/tests/status`, {
+  key: () => testStatusKey(ws.value.id, id.value),
+  lazy: true,
+  getCachedData: () => undefined,
+})
 </script>
 
 <template>
@@ -173,8 +183,16 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
             <div v-else-if="!suite" class="mt-3 text-sm text-slate-600" role="alert" data-overview-tests-failed>
               Its Test suite couldn’t be loaded. <button type="button" class="link" @click="refreshSuite()">Try again</button>
             </div>
-            <p v-else-if="suite.testCases.length" class="mt-3 text-sm text-slate-600" data-overview-test-count>
-              {{ testCasesWords(suite.testCases.length) }} challenge{{ suite.testCases.length === 1 ? 's' : '' }} this Workflow.
+            <!-- Its count, and beside it the whole suite at a glance (as in its Test suite), shown together -->
+            <div v-else-if="suite.testCases.length && !testStatus && !testStatusError" class="mt-3 flex items-center gap-2 text-sm text-slate-500" role="status"><Spinner />Loading its Test suite…</div>
+            <p v-else-if="suite.testCases.length" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-600" data-overview-test-count>
+              <span>{{ testCasesWords(suite.testCases.length) }} challenge{{ suite.testCases.length === 1 ? 's' : '' }} this Workflow.</span>
+              <SuiteStatus
+                v-if="testStatus"
+                :suite="testStatus.suite"
+                :run-path="testStatus.suite ? testRunPath(ws.id, workflow.id, testStatus.suite.runId) : null"
+                :test-cases="suite.testCases.length"
+              />
             </p>
             <p v-else class="mt-3 text-sm text-slate-500" data-overview-no-tests>
               Nothing challenges it yet.
@@ -203,7 +221,7 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
               <ExecutionMark :outcome="latestRun.outcome" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-medium" :class="latestRun.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(latestRun) }}</span>
-                <span class="block truncate text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }} · draft revision {{ latestRun.revision }}</span>
+                <span class="block text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }} · draft revision {{ latestRun.revision }}<template v-if="latestRun.inputSource === 'test_case'"> · given by a Test case</template></span>
               </span>
               <DefinitionsIcon name="chevron" class="size-4 shrink-0 text-slate-300" />
             </NuxtLink>

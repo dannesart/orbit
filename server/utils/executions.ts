@@ -22,7 +22,7 @@
 //     recorded; one committed while the run waited for that lock fails the attempt (a serialization
 //     failure), nothing is recorded, and it starts again from a fresh snapshot, where it's seen.
 //     Every later read sees the attempt's one snapshot; none of them is a fresh check.
-import type { Data, DefinitionRef } from '#shared/features/definitions'
+import type { Data, DefinitionRef, Resolve } from '#shared/features/definitions'
 import { refOf, sameDefinition } from '#shared/features/definitions'
 import { mappingImplementationFor } from '#shared/features/featureImplementations'
 import type { MappingProperty } from '#shared/features/mappings'
@@ -51,6 +51,8 @@ export interface ExecutionSummary {
   steps: { total: number; succeeded: number }
   /** Where it stopped, when it didn't succeed: the first step that didn't, by its title then. */
   stoppedAt: string | null
+  /** How its Input's Value was supplied (by hand, or by a Test case: a Test run made it); null: it started from Example data. */
+  inputSource: InputSource | null
 }
 
 /** One step as it ran: what it was (frozen), and what happened (evidence). */
@@ -133,6 +135,7 @@ function summaryOf(row: ExecutionRow, viewerId: string): ExecutionSummary {
     startedBy: { you: row.startedBy === viewerId, name: row.byMember ? row.byName : null },
     steps: { total: row.steps.length, succeeded: row.steps.filter((s) => s.outcome.kind === 'succeeded').length },
     stoppedAt: stopped >= 0 ? row.composition[stopped]?.title ?? null : null,
+    inputSource: row.composition.find((s) => s.kind === 'input')?.source ?? null,
   }
 }
 
@@ -173,67 +176,109 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
   return db.begin('isolation level repeatable read', async (tx): Promise<StartExecutionResult> => {
     const actor = await lockStanding(tx, userId, workspaceId) // held until the run is recorded
     if (!actor) return { ok: false, reason: 'not_found' }
-    const [draft] = await tx<{ revision: number; name: string; graph: WorkflowGraph }[]>`
-      SELECT d.revision, d.name, d.graph
-      FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
-      WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
-    if (!draft) return { ok: false, reason: 'not_found' }
-
-    // What runs: from its Input, along its connections, as saved.
-    const entry = workflowEntry(draft.graph)
-    const path = pathFrom(draft.graph)
-    if (!entry || !path.length) return { ok: false, reason: 'not_runnable', problems: ['This Workflow has no Input to start from. Add one in the Designer and save it.'] }
-    if (!entry.definition) return { ok: false, reason: 'not_runnable', problems: ['Its Input doesn’t say what it starts with yet. Choose a Definition in the Designer and save it.'] }
-    if (path.length < 2) return { ok: false, reason: 'not_runnable', problems: ['Nothing is connected after its Input yet. Connect a step to it in the Designer and save it.'] }
-    const expects = entry.definition
-
-    // Each Transform step's applied Mapping version: what runs, never its draft.
-    const applied = await tx<{ stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }[]>`
-      SELECT c.step_id AS "stepId", c.applied_mapping_id AS "mappingId", c.applied_version AS version,
-        mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
-        mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion", v.properties
-      FROM orbit.transform_configurations c
-      JOIN orbit.mappings mp ON mp.id = c.applied_mapping_id AND mp.workspace_id = c.workspace_id
-      JOIN orbit.mapping_versions v ON v.mapping_id = c.applied_mapping_id AND v.version = c.applied_version
-      WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
-    const appliedTo = new Map(applied.map((a) => [a.stepId, a]))
-
-    // The frozen composition: each step on the path, with exactly what it was. The start is the Input
-    // (Example data not yet turned into one runs as the Input it is: inputFromExample).
-    const composition: FrozenStep[] = path.map((id) => {
-      const step = draft.graph.steps.find((s) => s.id === id)!
-      if (step.kind !== 'feature') return { id, kind: 'input', title: 'Input', expects: refOf(expects), source: supplied.source }
-      const feature = { id: step.feature.id, version: step.feature.version }
-      if (!mappingImplementationFor(feature)) return { id, kind: 'feature', title: stepTitle(step), feature }
-      const a = appliedTo.get(id)
-      const mapping: AppliedMapping | null = a ? { mappingId: a.mappingId, version: a.version, input: { id: a.inputId, version: a.inputVersion }, output: { id: a.outputId, version: a.outputVersion } } : null
-      return { id, kind: 'feature', title: stepTitle(step), feature, mapping }
-    })
-
-    const refs = [expects, ...applied.flatMap((a) => [{ id: a.inputId, version: a.inputVersion }, { id: a.outputId, version: a.outputVersion }])]
-    const { resolve, label } = await workspaceVersions(tx, workspaceId, refs)
+    const frozen = await freezeWorkflow(tx, workspaceId, workflowId, supplied.source)
+    if (!frozen.ok) return frozen
     // Supplied for what the Input expects now, or refused: never judged against another version.
-    if (!sameDefinition(supplied.definition, expects)) return { ok: false, reason: 'stale_contract', expected: refOf(expects), label: label(expects) }
+    if (!sameDefinition(supplied.definition, frozen.expects)) return { ok: false, reason: 'stale_contract', expected: refOf(frozen.expects), label: frozen.label(frozen.expects) }
     // The boundary accepts the Value, or says why not; a refused Value never starts a run.
-    const accepted = acceptValue(expects, supplied.value, resolve)
+    const accepted = acceptValue(frozen.expects, supplied.value, frozen.resolve)
     if (!accepted.ok) return { ok: false, reason: 'rejected', rejection: accepted.rejection }
-    const result = runComposition(composition, {
-      resolve,
-      start: accepted.value,
-      properties: (m) => applied.find((a) => a.mappingId === m.mappingId && a.version === m.version)?.properties ?? null,
-    })
-
+    const result = runComposition(frozen.composition, { resolve: frozen.resolve, start: accepted.value, properties: frozen.properties })
     // Recorded as theirs, in their workspace: the same snapshot, the membership still locked (not a fresh check).
-    const json = (value: unknown) => tx.json(JSON.parse(JSON.stringify(value)))
-    const [made] = await tx<{ id: string }[]>`
-      INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
-      SELECT m.workspace_id, ${workflowId}, ${draft.revision}, ${draft.name}, m.user_id, ${result.outcome}, ${json(composition)}, ${json(result.steps)}
-      FROM orbit.memberships m WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId}
-      RETURNING id`
-    if (!made) return { ok: false, reason: 'not_found' }
-    const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${made.id}`
+    const id = await recordExecution(tx, userId, workspaceId, workflowId, frozen, result)
+    if (!id) return { ok: false, reason: 'not_found' }
+    const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${id}`
     return { ok: true, execution: await viewOf(tx, workspaceId, row!, userId), shown: result.shown.map((s) => ({ stepId: s.stepId, data: s.data })), values: result.values }
   })
+}
+
+/** A Workflow's saved draft, frozen for running: exactly what would run now, as the caller's snapshot sees it. */
+export type Frozen =
+  | {
+    ok: true
+    /** The saved draft's revision and name. */
+    revision: number
+    name: string
+    /** The exact Definition version its Input expects. */
+    expects: DefinitionRef
+    /** Each step on its path, in order, with exactly what it is (references only). */
+    composition: FrozenStep[]
+    /** Exactly this workspace's Definition versions, and their names in words. */
+    resolve: Resolve
+    label: (ref: DefinitionRef) => string
+    /** An applied Mapping version's properties (immutable), by its identity. */
+    properties: (mapping: AppliedMapping) => readonly MappingProperty[] | null
+  }
+  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_runnable'; problems: string[] }
+
+/**
+ * Freezes a Workflow's saved draft for running, in the caller's transaction (one snapshot): its path
+ * from its Input along its connections, each step with exactly what it is: its Feature version, the
+ * Mapping version a Transform step has applied (never its draft), and how its Input's Value is
+ * supplied (`source`). Not this workspace's, or unknown: 'not_found'. Nothing to run: 'not_runnable',
+ * with why. Reads only; checks no one's standing (the caller does).
+ */
+export async function freezeWorkflow(tx: Queryable, workspaceId: string, workflowId: string, source: InputSource): Promise<Frozen> {
+  if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
+  const [draft] = await tx<{ revision: number; name: string; graph: WorkflowGraph }[]>`
+    SELECT d.revision, d.name, d.graph
+    FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
+    WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
+  if (!draft) return { ok: false, reason: 'not_found' }
+
+  // What runs: from its Input, along its connections, as saved.
+  const entry = workflowEntry(draft.graph)
+  const path = pathFrom(draft.graph)
+  if (!entry || !path.length) return { ok: false, reason: 'not_runnable', problems: ['This Workflow has no Input to start from. Add one in the Designer and save it.'] }
+  if (!entry.definition) return { ok: false, reason: 'not_runnable', problems: ['Its Input doesn’t say what it starts with yet. Choose a Definition in the Designer and save it.'] }
+  if (path.length < 2) return { ok: false, reason: 'not_runnable', problems: ['Nothing is connected after its Input yet. Connect a step to it in the Designer and save it.'] }
+  const expects = entry.definition
+
+  // Each Transform step's applied Mapping version: what runs, never its draft.
+  const applied = await tx<{ stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }[]>`
+    SELECT c.step_id AS "stepId", c.applied_mapping_id AS "mappingId", c.applied_version AS version,
+      mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
+      mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion", v.properties
+    FROM orbit.transform_configurations c
+    JOIN orbit.mappings mp ON mp.id = c.applied_mapping_id AND mp.workspace_id = c.workspace_id
+    JOIN orbit.mapping_versions v ON v.mapping_id = c.applied_mapping_id AND v.version = c.applied_version
+    WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
+  const appliedTo = new Map(applied.map((a) => [a.stepId, a]))
+
+  // The frozen composition: each step on the path, with exactly what it was. The start is the Input
+  // (Example data not yet turned into one runs as the Input it is: inputFromExample).
+  const composition: FrozenStep[] = path.map((id) => {
+    const step = draft.graph.steps.find((s) => s.id === id)!
+    if (step.kind !== 'feature') return { id, kind: 'input', title: 'Input', expects: refOf(expects), source }
+    const feature = { id: step.feature.id, version: step.feature.version }
+    if (!mappingImplementationFor(feature)) return { id, kind: 'feature', title: stepTitle(step), feature }
+    const a = appliedTo.get(id)
+    const mapping: AppliedMapping | null = a ? { mappingId: a.mappingId, version: a.version, input: { id: a.inputId, version: a.inputVersion }, output: { id: a.outputId, version: a.outputVersion } } : null
+    return { id, kind: 'feature', title: stepTitle(step), feature, mapping }
+  })
+
+  const refs = [expects, ...applied.flatMap((a) => [{ id: a.inputId, version: a.inputVersion }, { id: a.outputId, version: a.outputVersion }])]
+  const { resolve, label } = await workspaceVersions(tx, workspaceId, refs)
+  return {
+    ok: true, revision: draft.revision, name: draft.name, expects: refOf(expects), composition, resolve, label,
+    properties: (m) => applied.find((a) => a.mappingId === m.mappingId && a.version === m.version)?.properties ?? null,
+  }
+}
+
+/**
+ * Records a run of a frozen Workflow as the runner's, in their workspace, in the caller's transaction
+ * (the same snapshot, their membership still locked: not a fresh check). Its composition and evidence
+ * only: never a Value. The run's id, or null when the runner isn't a member.
+ */
+export async function recordExecution(tx: Queryable, userId: string, workspaceId: string, workflowId: string, frozen: Extract<Frozen, { ok: true }>, result: RunResult): Promise<string | null> {
+  const json = (value: unknown) => tx.json(JSON.parse(JSON.stringify(value)))
+  const [made] = await tx<{ id: string }[]>`
+    INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
+    SELECT m.workspace_id, ${workflowId}, ${frozen.revision}, ${frozen.name}, m.user_id, ${result.outcome}, ${json(frozen.composition)}, ${json(result.steps)}
+    FROM orbit.memberships m WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId}
+    RETURNING id`
+  return made?.id ?? null
 }
 
 /**

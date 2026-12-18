@@ -9,7 +9,7 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 - **Exact versions, frozen.** Each step runs its exact Feature version. Each Transform step runs exactly the Mapping version it has **applied**: a Mapping draft never runs, and a step with nothing applied doesn't run. The run's record freezes all of this as references:
   - the step order;
   - each Feature version;
-  - the Definition version its Input expected, and how its Value was supplied (`manual`);
+  - the Definition version its Input expected, and how its Value was supplied (`manual`, or `test_case` when a Test run supplied it: [test-runs.md](test-runs.md));
   - each applied Mapping version, with the exact Definition versions it reads and builds.
 
   Runs recorded before the Input started from Example data, and froze the Definition version it said it was. They're read as they were recorded, for good.
@@ -18,7 +18,7 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 
 Orbit's boundary does everything around a Feature, and the Feature does only its own work, on plain, already-checked, frozen data ([features.md](features.md)).
 
-A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it. It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run.
+A supplied Value enters through the boundary's one way in, `acceptValue`, whatever supplies it: given by hand, or by a Test case ([test-runs.md](test-runs.md)). It's exactly what its version describes, or it's refused with a structured reason (`not_found`, `invalid_contract`, `invalid_value` with paths and kinds, `too_large`), and it never starts a run.
 
 The reason never depends on the order of the Value's keys, which isn't information (jsonb doesn't keep it):
 - **Which reason:** the first that applies, in the order above.
@@ -91,4 +91,4 @@ Any member of the workspace may run any of its Workflows with a Value they give,
 
 ## Not yet
 
-Test suites, scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs. The list shows the newest 50, without paging.
+Scheduling, webhooks, Providers, operational invocation, Workflow publication, branching, waiting, retry and resume. Keeping values from a run (with consent, retention and access rules) is an open decision. So is pruning old runs. The list shows the newest 50, without paging.

@@ -1,6 +1,6 @@
 # Test cases: challenging a Workflow
 
-A Test case states what a Workflow is given and what should happen (Mission 9.3.2, #108, part of #94). It's an intention, not evidence: nothing here runs. Running Test cases and comparing what happened with what was expected come later (9.3.3).
+A Test case states what a Workflow is given and what should happen (Mission 9.3.2, #108, part of #94). It's an intention, not evidence. Running Test cases through the real boundary, and how each fared, is [test-runs.md](test-runs.md) (9.3.3).
 
 ## What a Test case is
 
@@ -70,7 +70,7 @@ The `kind` of an expectation leaves room for these without changing existing Tes
 
 - **Viewing:** every member of the workspace may see a Workflow's Test cases, including their Values.
 - **Writing:** whoever may change the Workflow's draft may write and change them: its maker while they belong to the workspace, the owner and stewards.
-- **9.3.3, not decided here:** whether members may also *run* existing Test cases under today's pure execution capabilities is 9.3.3's to establish.
+- **Running:** every member may run a Workflow's Test cases, as they may run the Workflow itself ([test-runs.md](test-runs.md)).
 
 ## The Test suite
 
