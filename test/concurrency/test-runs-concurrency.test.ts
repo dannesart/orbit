@@ -160,7 +160,8 @@ describe('a result belongs to the transaction that recorded its run: by its iden
   /** B (orbit_app) begins a transaction and reads its start time; X (superuser) then records rows stamped with exactly that time, in its own transaction, with its triggers set aside (as only a superuser could). */
   async function sameTime(forge: (now: string) => Promise<string>) {
     await B.sql`BEGIN`
-    const [{ now }] = await B.sql<{ now: string }[]>`SELECT now()::text AS now`
+    const [started] = await B.sql<{ now: string }[]>`SELECT now()::text AS now`
+    const now = started!.now
     await X.sql`BEGIN`
     await X.sql`SET LOCAL session_replication_role = replica`
     const id = await forge(now)
