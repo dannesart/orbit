@@ -256,14 +256,14 @@ describe('The places and pages, as built', () => {
   const header = source('app/workflows/WorkflowPlaceHeader.vue')
   const drawer = source('app/testCases/TestValueDrawer.vue')
 
-  it('asks the three questions, says what test data is, and runs nothing', () => {
+  it('asks the three questions and says what test data is; the editor itself runs nothing (its results run apart, M9.3.3)', () => {
     for (const q of ['What are we testing?', 'What are we giving it?', 'What should happen?']) expect(editor).toContain(q)
     expect(editor).toContain('{{ TEST_DATA_NOTE }}')
     expect(suite).toContain('TEST_DATA_NOTE')
-    for (const file of [editor, suite]) {
-      const shown = file.slice(file.indexOf('<template>'))
-      expect(shown).not.toMatch(/\bpassed\b|>\s*Failed|Run tests|Test result|Publish/i)
-    }
+    // Writing never runs: running is TestCaseResults' (beside the editor) and the suite's own toolbar.
+    expect(editor).not.toMatch(/\/runs|\$fetch[^\n]*runs/)
+    expect(editor).toContain('<TestCaseResults')
+    for (const file of [editor, suite]) expect(file.slice(file.indexOf('<template>'))).not.toMatch(/Publish|Test, then run/i)
   })
 
   it('offers “Expect these reasons” only as the person’s own action, and the sample only when asked', () => {

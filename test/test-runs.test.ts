@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
 import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
-import { startExecution } from '../server/utils/executions'
+import { listExecutions, startExecution } from '../server/utils/executions'
 import { applyMapping, saveMappingDraft } from '../server/utils/mappings'
 import { createTestCase, saveTestCase } from '../server/utils/testCases'
 import { TEST_RUN_MAX, getTestRun, runTests, testCaseResults, testStatus } from '../server/utils/testRuns'
@@ -163,6 +163,9 @@ describe('Running a Workflow’s Test suite', () => {
       expect(e!.startedBy).toBe(w.member.id)
     }
     expect(run.composition.find((s) => s.kind === 'input')!.source).toBe('test_case')
+    // Listed with the Workflow's Executions as given by a Test case: how they started, never the Value.
+    const listed = await listExecutions(w.db, w.member.id, w.ws, w.workflow)
+    for (const id of linked) expect(listed!.executions.find((e) => e.id === id)?.inputSource).toBe('test_case')
     // What each result says about the reasons.
     const nameless = run.results[1]!
     expect(nameless.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'], expected: 'string' }], total: 1 })

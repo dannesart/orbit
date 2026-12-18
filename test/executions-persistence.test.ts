@@ -101,6 +101,7 @@ describe('Running a Workflow', () => {
       startedBy: { you: true, name: 'Oscar' },
       steps: { total: 3, succeeded: 3 },
       stoppedAt: null,
+      inputSource: 'manual',
       revision: 2,
       now: { revision: 2, name: 'Badges' },
     })

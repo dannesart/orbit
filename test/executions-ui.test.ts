@@ -24,6 +24,8 @@ describe('What happened at a step, in words', () => {
 
   it('says what each step did, and why one didn’t, with the exact versions', () => {
     expect(stepStory(step({ kind: 'input', title: 'Input', feature: undefined, expects: PERSON, source: 'manual', output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1, given by hand.')
+    // A Test run's Execution says so: a Test case gave its Input (never which Value).
+    expect(stepStory(step({ kind: 'input', title: 'Input', feature: undefined, expects: PERSON, source: 'test_case', output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1, given by a Test case.')
     // Runs recorded before the Input, as they were recorded.
     expect(stepStory(step({ kind: 'example', title: 'Example data', feature: undefined, output: PERSON, outcome: { kind: 'succeeded' } }), labels).says).toBe('Started with Person · v1, from its Example data.')
     expect(stepStory(step({ kind: 'input', feature: undefined, outcome: { kind: 'not_attempted', reason: 'contract_mismatch', expected: PERSON, actual: { id: 'p', version: 2 } } }), labels).says).toMatch(/given v2, and it expects Person · v1/)

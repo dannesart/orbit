@@ -123,9 +123,32 @@ One run takes at most **50** Test cases (`TEST_RUN_MAX`, provisional). Measured 
   - `GET status` (each Test case's latest result and whether it's current; the latest suite run and whether it covers the suite);
   - `GET :testCaseId/results` (a Test case's history, newest first).
 
+## How it's shown
+
+The experience (`app/testRuns/`) says what the server recorded. It never decides a verdict.
+
+- **At a glance:** a verdict is always a word and a mark: Passed, Failed, Couldn't run, or Not run yet. Each result also has one line of why, such as "1 expected reason didn't occur" or "Expected success, but it was refused".
+- **Earlier is said as earlier:** a result from before its Test case changed, or before the Workflow ran differently, keeps its verdict, outlined and dashed, and says why it's from before. A suite run that doesn't cover the suite as it is now says what's new or changed since.
+- **Expected and what happened, apart:**
+  - **Expected:** the revision's expectation, with whether each expected reason occurred.
+  - **What happened:** the boundary's answer, as kept, and its Execution when there was one.
+
+  They're shown side by side where there's room and stacked otherwise, never blended. A result that didn't pass shows them from the start; otherwise they're one click away.
+- **History, step by step:**
+  - **Test suite:** each Test case's latest verdict, and the whole suite's last run.
+  - **Each run:** its own page, a permanent record.
+  - **Each Test case:** its latest result, then earlier results when asked.
+- **Running:**
+  - **The whole suite:** run from the Test suite's own toolbar (a neutral button beside New Test case).
+  - **One Test case:** run from its page ("Run it").
+  - **Who and what:** every member may run. A run uses what's saved, so "Run it" waits while the Test case has unsaved changes.
+  - **The answer:** it's said only to whoever started the run, on that page.
+  - **Refusals:** only the server's own refusals, not found and signed out mean nothing ran. Anything else is said as unconfirmed, and what was recorded is read again.
+- **Executions made by a Test run:** listed with the others, and said as given by a Test case (`inputSource` on an Execution's summary).
+- **Deferred until the product has been experienced:** a split Run button in the Workflow's header, and filtering Executions by their source.
+
 ## Not yet
 
-- The experience: running from the Test suite and a Test case, and showing results.
 - Inspecting a test run's Values.
 - "Test, then run".
 - New expectation types.

@@ -51,6 +51,8 @@ export interface ExecutionSummary {
   steps: { total: number; succeeded: number }
   /** Where it stopped, when it didn't succeed: the first step that didn't, by its title then. */
   stoppedAt: string | null
+  /** How its Input's Value was supplied (by hand, or by a Test case: a Test run made it); null: it started from Example data. */
+  inputSource: InputSource | null
 }
 
 /** One step as it ran: what it was (frozen), and what happened (evidence). */
@@ -133,6 +135,7 @@ function summaryOf(row: ExecutionRow, viewerId: string): ExecutionSummary {
     startedBy: { you: row.startedBy === viewerId, name: row.byMember ? row.byName : null },
     steps: { total: row.steps.length, succeeded: row.steps.filter((s) => s.outcome.kind === 'succeeded').length },
     stoppedAt: stopped >= 0 ? row.composition[stopped]?.title ?? null : null,
+    inputSource: row.composition.find((s) => s.kind === 'input')?.source ?? null,
   }
 }
 

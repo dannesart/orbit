@@ -5,7 +5,8 @@
 // draft as saved (a draft revision, never a published version), and the journey as saved (read-only:
 // its Input, the steps connected after it and the contracts established at each, said with the
 // Designer's own derivations: overview.ts). Beside it, compact summaries leading to their own places:
-// how many Test cases challenge it, and its latest run. Nothing here saves, applies or runs by itself.
+// how many Test cases challenge it and the whole suite's last run (with whether it covers the suite as
+// it is now), and its latest run. Nothing here saves, applies or runs by itself.
 //
 // An address from before the overview (when the Designer lived here) still leads where it did: with
 // ?mapping=, to that step's Mapping in Mapping Studio, in the Designer.
@@ -14,6 +15,9 @@ import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { ExecutionSummary } from '~~/server/utils/executions'
 import type { MappingStepSummary } from '~~/server/utils/mappings'
 import type { TestSuite } from '~~/server/utils/testCases'
+import type { TestStatus } from '~~/server/utils/testRuns'
+import VerdictBadge from '~/testRuns/VerdictBadge.vue'
+import { OUTCOME_WORDS, coverageWords, outcomeMark, testRunPath, testStatusKey } from '~/testRuns/words'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
@@ -91,6 +95,12 @@ const { data: runsAnswer, error: runsError, refresh: refreshRuns } = useFetch<{ 
 /** Its latest run only: the list holds the newest few, so no total is ever said. */
 const latestRun = computed(() => (runsAnswer.value ? runsAnswer.value.executions[0] ?? null : undefined))
 const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test cases`)
+// The whole suite's last run, and whether it covers the suite as it is now (quietly left out if unknown)
+const { data: testStatus } = useFetch<TestStatus>(() => `/api/workspaces/${ws.value.id}/workflows/${id.value}/tests/status`, {
+  key: () => testStatusKey(ws.value.id, id.value),
+  lazy: true,
+  getCachedData: () => undefined,
+})
 </script>
 
 <template>
@@ -173,9 +183,26 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
             <div v-else-if="!suite" class="mt-3 text-sm text-slate-600" role="alert" data-overview-tests-failed>
               Its Test suite couldn’t be loaded. <button type="button" class="link" @click="refreshSuite()">Try again</button>
             </div>
-            <p v-else-if="suite.testCases.length" class="mt-3 text-sm text-slate-600" data-overview-test-count>
-              {{ testCasesWords(suite.testCases.length) }} challenge{{ suite.testCases.length === 1 ? 's' : '' }} this Workflow.
-            </p>
+            <template v-else-if="suite.testCases.length">
+              <p class="mt-3 text-sm text-slate-600" data-overview-test-count>
+                {{ testCasesWords(suite.testCases.length) }} challenge{{ suite.testCases.length === 1 ? 's' : '' }} this Workflow.
+              </p>
+              <NuxtLink
+                v-if="testStatus?.suite"
+                :to="testRunPath(ws.id, workflow.id, testStatus.suite.runId)"
+                class="mt-3 flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-card transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+                :data-outcome="testStatus.suite.outcome"
+                data-overview-suite-run
+              >
+                <VerdictBadge :mark="outcomeMark(testStatus.suite.outcome)" :words="OUTCOME_WORDS[testStatus.suite.outcome]" :earlier="!testStatus.suite.covers.whole" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-medium text-slate-900">The whole suite’s last run</span>
+                  <span class="block text-xs" :class="testStatus.suite.covers.whole ? 'text-slate-500' : 'text-amber-800'">{{ momentOf(testStatus.suite.startedAt) }} · {{ coverageWords(testStatus.suite.covers) }}</span>
+                </span>
+                <DefinitionsIcon name="chevron" class="size-4 shrink-0 text-slate-300" />
+              </NuxtLink>
+              <p v-else-if="testStatus" class="mt-1 text-sm text-slate-500" data-overview-suite-never-run>The whole suite hasn’t run yet.</p>
+            </template>
             <p v-else class="mt-3 text-sm text-slate-500" data-overview-no-tests>
               Nothing challenges it yet.
               <NuxtLink v-if="suite.mayEdit" :to="newTestCasePath(ws.id, workflow.id)" class="link" data-overview-first-test>Write its first Test case</NuxtLink>
@@ -203,7 +230,7 @@ const testCasesWords = (n: number) => (n === 1 ? '1 Test case' : `${n} Test case
               <ExecutionMark :outcome="latestRun.outcome" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-medium" :class="latestRun.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(latestRun) }}</span>
-                <span class="block truncate text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }} · draft revision {{ latestRun.revision }}</span>
+                <span class="block text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }} · draft revision {{ latestRun.revision }}<template v-if="latestRun.inputSource === 'test_case'"> · given by a Test case</template></span>
               </span>
               <DefinitionsIcon name="chevron" class="size-4 shrink-0 text-slate-300" />
             </NuxtLink>

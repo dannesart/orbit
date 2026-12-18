@@ -81,15 +81,16 @@ defineExpose({ state })
           class="flex items-center gap-4 px-4 py-4 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-inset sm:px-5"
           :data-execution="e.id"
           :data-outcome="e.outcome"
+          :data-input-source="e.inputSource ?? undefined"
         >
           <ExecutionMark :outcome="e.outcome" />
           <span v-if="withinWorkflow" class="min-w-0 flex-1">
             <span class="block truncate font-medium" :class="e.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(e) }}</span>
-            <span class="block truncate text-sm text-slate-500">Draft revision {{ e.revision }}</span>
+            <span class="block truncate text-sm text-slate-500">Draft revision {{ e.revision }}<template v-if="e.inputSource === 'test_case'"> · given by a Test case</template></span>
           </span>
           <span v-else class="min-w-0 flex-1">
             <span class="block truncate font-semibold text-slate-900">{{ e.workflow.name }}</span>
-            <span class="block truncate text-sm" :class="e.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(e) }}</span>
+            <span class="block truncate text-sm" :class="e.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(e) }}<span v-if="e.inputSource === 'test_case'" class="text-slate-500"> · given by a Test case</span></span>
           </span>
           <span class="hidden shrink-0 text-right text-xs text-slate-500 sm:block">
             <span class="block">{{ momentOf(e.startedAt) }}</span>

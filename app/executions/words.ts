@@ -37,7 +37,7 @@ export function stepStory(step: ExecutionStep, labels: Readonly<Record<string, s
   const label = (r: DefinitionRef) => labels[refKey(r)] ?? `v${r.version}`
   const o = step.outcome
   if (o.kind === 'succeeded') {
-    if (step.kind === 'input') return { says: step.output ? `Started with ${label(step.output)}${step.source === 'manual' ? ', given by hand' : ''}.` : 'Started.', details: [] }
+    if (step.kind === 'input') return { says: step.output ? `Started with ${label(step.output)}${step.source === 'manual' ? ', given by hand' : step.source === 'test_case' ? ', given by a Test case' : ''}.` : 'Started.', details: [] }
     if (step.kind === 'example') return { says: step.output ? `Started with ${label(step.output)}, from its Example data.` : 'Started.', details: [] }
     // A pass-through hands on what it received: decided by its contract kind, never by which Feature it is.
     if (step.feature && resolveFeature(step.feature)?.version.contract.kind === 'pass-through') return { says: 'Showed what reached it, and handed it on unchanged.', details: [] }
