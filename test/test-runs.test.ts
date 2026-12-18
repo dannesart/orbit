@@ -18,7 +18,10 @@ import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import { EXAMPLE_TEXT_MAX } from '../shared/features/exampleData'
 import type { MappingProperty } from '../shared/features/mappings'
+import type { Issue } from '../shared/features/definitions'
 import type { Expectation } from '../shared/features/testCases'
+import { OBSERVED_ISSUES_BYTES, type Seen, judge } from '../shared/features/testResults'
+import { utf8Bytes } from '../shared/features/exactJson'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>> // as orbit_app, as the server runs
@@ -163,8 +166,9 @@ describe('Running a Workflow’s Test suite', () => {
     // What each result says about the reasons.
     const nameless = run.results[1]!
     expect(nameless.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'], expected: 'string' }], total: 1 })
-    expect(nameless.reasons).toEqual([{ problem: 'missing', path: ['firstName'], met: true }])
-    expect(run.results[2]!.reasons).toEqual([{ problem: 'missing', path: ['firstName'], met: false }])
+    expect(nameless.met).toEqual([true])
+    expect(nameless.testCase.expectation).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }], total: 1 })
+    expect(run.results[2]!.met).toEqual([false])
     expect(run.results[4]!.observed).toEqual({ kind: 'refused', reason: 'too_large', limit: 'text' })
     expect(run.results[5]!.observed).toEqual({ kind: 'input_mismatch', expected: w.person1, actual: w.person2 })
     // And it reads back exactly as recorded.
@@ -370,25 +374,25 @@ describe('What the database holds, whatever code writes', () => {
       await results(run!.id, tx as unknown as typeof root.sql)
     }))
   }
-  const result = (tx: typeof root.sql, run: string, r: Awaited<ReturnType<typeof rooted>>, v: { position?: number; testCase: string; revision?: number; verdict: string; observed: unknown; reasons?: unknown; execution?: string | null }) => tx`
-    INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, reasons, execution_id)
+  const result = (tx: typeof root.sql, run: string, r: Awaited<ReturnType<typeof rooted>>, v: { position?: number; testCase: string; revision?: number; verdict: string; observed: unknown; met?: unknown; execution?: string | null }) => tx`
+    INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, expected_met, execution_id)
     VALUES (${run}, ${r.ws}, ${r.workflow}, ${v.position ?? 1}, ${v.testCase}, ${v.revision ?? 1}, ${v.verdict}, ${tx.json(v.observed as never)},
-      ${v.reasons === undefined ? null : tx.json(v.reasons as never)}, ${v.execution ?? null})`
+      ${v.met === undefined ? null : tx.json(v.met as never)}, ${v.execution ?? null})`
   const REFUSED_NAMELESS = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'], expected: 'string' }], total: 1 }
 
   it('records exactly the results a run set out to have, in its own transaction: a single-case run exactly one', async () => {
     const r = await rooted()
-    const ok = (run: string, tx: typeof root.sql) => result(tx, run, r, { testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }] })
+    const ok = (run: string, tx: typeof root.sql) => result(tx, run, r, { testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] })
     expect(await record(r, ok)).toBe('accepted')
     expect(await record(r, ok, { intended: 2 })).toMatch(/set out to run 2 Test cases, and has 1 results/)
     expect(await record(r, async () => {}, { intended: 1 })).toMatch(/set out to run 1 Test cases, and has 0 results/)
     expect(await record(r, ok, { scope: 'case', intended: 2 })).toMatch(/test_runs_intended/)
-    expect(await record(r, (run, tx) => result(tx, run, r, { position: 2, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }] })))
+    expect(await record(r, (run, tx) => result(tx, run, r, { position: 2, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] })))
       .toMatch(/there's no place 2/)
-    expect(await record(r, async (run, tx) => { await ok(run, tx); await result(tx, run, r, { position: 2, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }] }) }, { intended: 2 }))
+    expect(await record(r, async (run, tx) => { await ok(run, tx); await result(tx, run, r, { position: 2, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] }) }, { intended: 2 }))
       .toMatch(/test_results_once_per_run/)
     // Never added to a run afterwards.
-    expect(await message(result(r.db, r.run.id, r, { position: 7, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }] })))
+    expect(await message(result(r.db, r.run.id, r, { position: 7, testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] })))
       .toMatch(/is recorded: results can't be added to it/)
     // A run challenges an Input supplied by Test cases.
     const manual = r.run.composition.map((s) => (s.kind === 'input' ? { ...s, source: 'manual' } : s))
@@ -398,20 +402,20 @@ describe('What the database holds, whatever code writes', () => {
   it('holds every verdict to the expectation and what was observed', async () => {
     const r = await rooted()
     const attempt = (v: Parameters<typeof result>[3]) => record(r, (run, tx) => result(tx, run, r, v))
-    const met = (yes: boolean) => [{ problem: 'missing', path: ['firstName'], met: yes }]
     // An expected refusal: passed only when every expected reason occurred.
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'failed', observed: REFUSED_NAMELESS, reasons: met(true) })).toMatch(/met its expectation: its verdict is passed, not failed/)
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: met(false) })).toMatch(/Whether expected reason 1 occurred isn't what was observed/)
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, issues: [{ problem: 'missing', path: ['lastName'], expected: 'string' }] }, reasons: met(true) }))
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'failed', observed: REFUSED_NAMELESS, met: [true] })).toMatch(/met its expectation: its verdict is passed, not failed/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [false] })).toMatch(/Whether expected reason 1 occurred isn't what was observed/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, issues: [{ problem: 'missing', path: ['lastName'], expected: 'string' }] }, met: [true] }))
       .toMatch(/Whether expected reason 1 occurred/) // every reason kept, and it isn't among them
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, issues: [{ problem: 'missing', path: ['lastName'], expected: 'string' }], total: 300 }, reasons: met(true) }))
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, issues: [{ problem: 'missing', path: ['lastName'], expected: 'string' }], total: 300 }, met: [true] }))
       .toBe('accepted') // not every reason was kept: it may be among the rest
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS })).toMatch(/lists every reason it expects/)
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['lastName'], met: true }] })).toMatch(/isn't the one the Test case expects/)
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { kind: 'refused', reason: 'too_large', limit: 'text' }, reasons: met(true) })).toMatch(/Whether expected reason 1 occurred/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS })).toMatch(/says, for every reason it expects, whether it occurred/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true, true] })).toMatch(/says, for every reason it expects, whether it occurred/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: ['yes'] })).toMatch(/aren't one flag per reason/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { kind: 'refused', reason: 'too_large', limit: 'text' }, met: [true] })).toMatch(/Whether expected reason 1 occurred/)
     // An expected success: passed only for an Execution that succeeded; a refusal fails it.
     expect(await attempt({ testCase: r.c.namelessSucceeds, verdict: 'passed', observed: REFUSED_NAMELESS })).toMatch(/didn't meet its expectation: its verdict is failed, not passed/)
-    expect(await attempt({ testCase: r.c.namelessSucceeds, verdict: 'failed', observed: REFUSED_NAMELESS, reasons: met(false) })).toMatch(/has no expected reasons/)
+    expect(await attempt({ testCase: r.c.namelessSucceeds, verdict: 'failed', observed: REFUSED_NAMELESS, met: [false] })).toMatch(/has no expected reasons/)
     // Too large: only for that limit.
     expect(await attempt({ testCase: r.c.long, verdict: 'passed', observed: { kind: 'refused', reason: 'too_large', limit: 'properties' } })).toMatch(/its verdict is failed, not passed/)
     // Couldn't run is only for what was never judged, and what was never judged is only "couldn't run".
@@ -420,10 +424,10 @@ describe('What the database holds, whatever code writes', () => {
     expect(await attempt({ testCase: r.c.ada, verdict: 'not_run', observed: { kind: 'input_mismatch', expected: r.person1, actual: r.person1 } })).toMatch(/fits the challenged Input as it is/)
     expect(await attempt({ testCase: r.c.v2, verdict: 'failed', observed: REFUSED_NAMELESS })).toMatch(/was written for another version than the challenged Input expects/)
     // Only a sound observation, and only the current revision.
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, value: 'Hopper' }, reasons: met(true) })).toMatch(/test_results_observed/)
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'], expected: 'string', value: 'x' }], total: 1 }, reasons: met(true) })).toMatch(/test_results_observed/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { ...REFUSED_NAMELESS, value: 'Hopper' }, met: [true] })).toMatch(/isn't one Orbit records|test_results_observed/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'], expected: 'string', value: 'x' }], total: 1 }, met: [true] })).toMatch(/isn't one Orbit records|test_results_observed/)
     await saveTestCase(r.db, r.maker.id, r.ws, r.workflow, r.c.nameless, { basedOn: 1, name: 'Renamed', input: { definition: r.person1, value: NAMELESS }, expectation: MISSING_FIRST_NAME })
-    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: met(true) })).toMatch(/isn't its current one/)
+    expect(await attempt({ testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] })).toMatch(/isn't its current one/)
   })
 
   it('links only an Execution the run made of what it challenged, once; and an Execution from a Test case exists only as its result', async () => {
@@ -438,7 +442,7 @@ describe('What the database holds, whatever code writes', () => {
     if (!manual.ok) throw new Error('no run')
     expect(await attempt(manual.execution.id)).toMatch(/isn't one this test run made/)
     expect(await attempt(null)).toMatch(/isn't one this test run made|test_results_execution_when_executed/)
-    expect(await record(r, (run, tx) => result(tx, run, r, { testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }], execution: adaRun })))
+    expect(await record(r, (run, tx) => result(tx, run, r, { testCase: r.c.nameless, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true], execution: adaRun })))
       .toMatch(/test_results_execution_when_executed/)
     // One made now, in the run's transaction, of what it challenged: linked once.
     const insertExecution = (tx: typeof root.sql, composition: unknown, outcome = 'succeeded') => tx<{ id: string }[]>`
@@ -472,12 +476,145 @@ describe('What the database holds, whatever code writes', () => {
     const sameWorkspace = await createTestCase(root.sql, r.maker.id, r.ws, otherWorkflow.workflow.id, { name: 'Elsewhere here', input: { definition: r.person1, value: NAMELESS }, expectation: MISSING_FIRST_NAME })
     if (!sameWorkspace.ok) throw new Error('no test case')
     for (const testCase of [theirs, sameWorkspace.testCase.id]) {
-      expect(await record(r, (run, tx) => result(tx, run, r, { testCase, verdict: 'passed', observed: REFUSED_NAMELESS, reasons: [{ problem: 'missing', path: ['firstName'], met: true }] })))
+      expect(await record(r, (run, tx) => result(tx, run, r, { testCase, verdict: 'passed', observed: REFUSED_NAMELESS, met: [true] })))
         .toMatch(/test_results_test_case|has no revision 1 here/)
     }
     expect(await message(root.sql`INSERT INTO orbit.test_runs (workspace_id, workflow_id, scope, workflow_revision, workflow_name, composition, intended, started_by)
       VALUES (${r.ws}, ${other.workflow}, 'suite', 1, 'x', ${root.sql.json(r.run.composition as never)}, 1, ${r.member.id})`)).toMatch(/test_runs_workflow/)
   })
+
+  it('says false, never unknown, for every malformed shape: no NULL lets one through, and none raises', async () => {
+    const REF = { id: randomUUID(), version: 1 }
+    const cases: Record<string, unknown[]> = {
+      test_definition_ref_is_sound: [null, {}, [], 'x', 1, { id: REF.id }, { id: null, version: 1 }, { id: REF.id, version: null }, { id: REF.id, version: '1' }, { id: REF.id, version: 0 }, { id: REF.id, version: 1.5 }, { id: 'NOT-A-UUID', version: 1 }, { ...REF, extra: 1 }],
+      test_path_is_sound: [null, {}, 'a', 1, [1], [null], [['a']], Array.from({ length: 33 }, () => 'a')],
+      test_expected_met_is_sound: [null, {}, [], [null], ['true'], [1], Array.from({ length: 51 }, () => true)],
+      test_composition_is_sound: [null, {}, [], 'x', [{ kind: 'input', source: 'manual' }], [{ kind: 'input' }], [{ kind: 'input', source: null }], Array.from({ length: 101 }, () => ({ kind: 'input', source: 'test_case' }))],
+      test_observation_is_sound: [
+        null, {}, [], 'x', 1, { kind: null }, { kind: 1 }, { kind: 'executed' }, { kind: 'executed', outcome: null }, { kind: 'executed', outcome: 1 }, { kind: 'executed', outcome: 'maybe' },
+        { kind: 'input_mismatch', expected: {}, actual: {} }, { kind: 'input_mismatch', expected: REF, actual: { id: null, version: 1 } }, { kind: 'input_mismatch', expected: REF },
+        { kind: 'refused' }, { kind: 'refused', reason: null }, { kind: 'refused', reason: 'not_found', extra: 1 }, { kind: 'refused', reason: 'invalid_contract' }, { kind: 'refused', reason: 'invalid_contract', definition: null },
+        { kind: 'refused', reason: 'too_large' }, { kind: 'refused', reason: 'too_large', limit: null }, { kind: 'refused', reason: 'too_large', limit: 'bytes' },
+        { kind: 'refused', reason: 'invalid_value', issues: null, total: 1 }, { kind: 'refused', reason: 'invalid_value', issues: {}, total: 1 }, { kind: 'refused', reason: 'invalid_value', issues: [], total: null },
+        { kind: 'refused', reason: 'invalid_value', issues: [], total: '1' }, { kind: 'refused', reason: 'invalid_value', issues: [], total: 0 }, { kind: 'refused', reason: 'invalid_value', issues: [], total: 1.5 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: ['a'] }], total: 0 }, { kind: 'refused', reason: 'invalid_value', issues: [null], total: 1 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected' }], total: 1 }, { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: null }], total: 1 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: null, path: ['a'] }], total: 1 }, { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['a'] }], total: 1 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['a'], expected: null }], total: 1 }, { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'wrong_type', path: ['a'], expected: 'string' }], total: 1 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: ['a'], value: 'x' }], total: 1 },
+        { kind: 'refused', reason: 'invalid_value', issues: Array.from({ length: 201 }, () => ({ problem: 'unexpected', path: ['a'] })), total: 201 },
+        { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: ['k'.repeat(70_000)] }], total: 1 },
+      ],
+    }
+    // (Each input reaches the function as the JSON it is: an object stays an object, never a string.)
+    expect((await sql()<{ t: string }[]>`SELECT jsonb_typeof(${sql().json({ kind: 'executed' } as never)}::jsonb) AS t`)[0]!.t).toBe('object')
+    for (const [fn, inputs] of Object.entries(cases)) {
+      for (const input of inputs) {
+        const [row] = await sql()<{ ok: boolean | null }[]>`SELECT orbit.${sql().unsafe(fn)}(${input === null ? null : sql().json(input as never)}::jsonb) AS ok`
+        expect(row!.ok, `${fn}(${JSON.stringify(input)?.slice(0, 120)})`).toBe(false)
+      }
+    }
+    // And what Orbit writes is sound, long places included.
+    for (const [fn, input] of [
+      ['test_observation_is_sound', { kind: 'refused', reason: 'invalid_value', issues: [], total: 3 }],
+      ['test_observation_is_sound', { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: [...Array.from({ length: 16 }, (_, i) => `level${i}`), 'k'.repeat(5000)] }], total: 1 }],
+      ['test_path_is_sound', Array.from({ length: 32 }, () => 'a')],
+      ['test_expected_met_is_sound', [true, false]],
+    ] as const) {
+      const [row] = await sql()<{ ok: boolean | null }[]>`SELECT orbit.${sql().unsafe(fn)}(${sql().json(input as never)}::jsonb) AS ok`
+      expect(row!.ok, fn).toBe(true)
+    }
+    // Through the table: an observation without its kind, or an executed one without an outcome, is refused.
+    const r = await rooted()
+    for (const observed of [{ outcome: 'succeeded' }, { kind: 'executed' }]) {
+      expect(await record(r, (run, tx) => result(tx, run, r, { testCase: r.c.ada, verdict: 'failed', observed }))).toMatch(/isn't one Orbit records/)
+    }
+  })
+
+  it('keeps evidence bounded in bytes through the database, whatever the places, and still explains every expected reason', async () => {
+    const r = await rooted()
+    const longName = 'k'.repeat(100_000)
+    // Its Value: Ada with an unexpected property whose name is 100,000 characters, and a nickname.
+    const value = { ...ADA, [longName]: 'x', nickname: 'Ada' }
+    const expectation: Expectation = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: [longName] }, { problem: 'unexpected', path: ['nickname'] }] }
+    const id = await r.write('An unexpected long name', value, expectation)
+    const ran = await runTests(r.db, r.member.id, r.ws, r.workflow, id)
+    if (!ran.ok) throw new Error(JSON.stringify(ran))
+    const res = ran.run.results[0]!
+    expect(res.verdict).toBe('passed')
+    expect(res.met).toEqual([true, true]) // both judged on every reason
+    if (res.observed.kind !== 'refused' || res.observed.reason !== 'invalid_value') throw new Error('not refused')
+    expect(res.observed.total).toBe(2)
+    expect(res.observed.issues).toEqual([]) // the long one comes first (by name), and ends what's kept
+    // The view of its expectation is bounded too: how many reasons it has, and the flags for all of them.
+    expect(res.testCase.expectation).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [], total: 2 })
+    const [stored] = await r.db<{ bytes: number }[]>`SELECT octet_length(observed::text) AS bytes FROM orbit.test_results WHERE test_run_id = ${ran.run.id}`
+    expect(stored!.bytes).toBeLessThan(1024)
+    expect(utf8Bytes(JSON.stringify(ran.run))).toBeLessThan(8 * 1024)
+  })
+
+  it('agrees with Orbit’s judgement exactly: the database records the verdict and flags judge() gives, and nothing else', async () => {
+    const r = await rooted()
+    const multi = await r.write('Two reasons expected', NAMELESS, { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }, { problem: 'unexpected', path: ['nickname'] }] })
+    const expectationOf = async (id: string) => (await r.db<{ expectation: Expectation }[]>`SELECT expectation FROM orbit.test_case_revisions WHERE test_case_id = ${id} ORDER BY revision DESC LIMIT 1`)[0]!.expectation
+    const missingFirst: Issue = { problem: 'missing', path: ['firstName'], expected: 'string' }
+    const nickname: Issue = { problem: 'unexpected', path: ['nickname'] }
+    const filler = Array.from({ length: 250 }, (_, i): Issue => ({ problem: 'unexpected', path: [`f${String(i).padStart(3, '0')}`] }))
+    const refusedFor = (...issues: Issue[]): Seen => ({ kind: 'refused', rejection: { reason: 'invalid_value', issues } })
+    const seens: [string, Seen][] = [
+      ['first name missing', refusedFor(missingFirst)],
+      ['both', refusedFor(missingFirst, nickname)],
+      ['nickname only', refusedFor(nickname)],
+      ['last name missing', refusedFor({ problem: 'missing', path: ['lastName'], expected: 'string' })],
+      ['both, beyond what is kept', refusedFor(...filler, missingFirst, nickname)],
+      ['too much text', { kind: 'refused', rejection: { reason: 'too_large', limit: 'text' } }],
+      ['too many properties', { kind: 'refused', rejection: { reason: 'too_large', limit: 'properties' } }],
+      ['not found', { kind: 'refused', rejection: { reason: 'not_found' } }],
+      ['unusable', { kind: 'refused', rejection: { reason: 'invalid_contract', definition: r.person1, issues: [] } }],
+      ['ran and succeeded', { kind: 'executed', outcome: 'succeeded' }],
+      ['ran and stopped', { kind: 'executed', outcome: 'failed' }],
+    ]
+    const insertExecution = (tx: typeof root.sql, outcome: string) => tx<{ id: string }[]>`
+      INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps)
+      VALUES (${r.ws}, ${r.workflow}, ${r.run.workflow.revision}, 'Badges', ${r.member.id}, ${outcome}, ${tx.json(r.run.composition as never)}, ${tx.json(r.run.composition.map((s) => ({ stepId: s.id, outcome: { kind: 'succeeded' } })) as never)})
+      RETURNING id`
+    const attempt = (testCase: string, seen: Seen, verdict: string, observed: unknown, met: readonly boolean[] | null) => record(r, async (run, tx) => {
+      const execution = seen.kind === 'executed' ? (await insertExecution(tx, seen.outcome))[0]!.id : null
+      await result(tx, run, r, { testCase, verdict, observed, met: met ?? undefined, execution })
+    })
+    let checked = 0
+    for (const testCase of [r.c.ada, r.c.nameless, r.c.long, multi]) {
+      const expectation = await expectationOf(testCase)
+      for (const [label, seen] of seens) {
+        const j = judge(expectation, seen)
+        const where = `${JSON.stringify(expectation)} / ${label}`
+        expect(await attempt(testCase, seen, j.verdict, j.observed, j.met), where).toBe('accepted')
+        for (const other of ['passed', 'failed', 'not_run'].filter((v) => v !== j.verdict)) {
+          expect(await attempt(testCase, seen, other, j.observed, j.met), `${where}: ${other}`).not.toBe('accepted')
+        }
+        // Each flag, turned around, contradicts what was observed: refused whenever the evidence kept can show it.
+        const kept = j.observed.kind === 'refused' && j.observed.reason === 'invalid_value' ? j.observed : null
+        for (const [i, flag] of (j.met ?? []).entries()) {
+          const flipped = j.met!.map((m, k) => (k === i ? !m : m))
+          const e = (expectation as Extract<Expectation, { reason: 'invalid_value' }>).issues[i]!
+          const isKept = !!kept && kept.issues.some((a) => a.problem === e.problem && JSON.stringify(a.path) === JSON.stringify(e.path))
+          // Turned to "didn't occur": refutable when it's among the reasons kept. Turned to "occurred": refutable
+          // unless the boundary's reasons were cut (it may be among the rest). judge() decides on all of them.
+          const provable = flag ? isKept : !kept || kept.total === kept.issues.length
+          if (!provable) continue
+          for (const verdict of ['passed', 'failed']) expect(await attempt(testCase, seen, verdict, j.observed, flipped), `${where}: flag ${i}`).not.toBe('accepted')
+        }
+        checked++
+      }
+    }
+    // Written for another version: couldn't run, and only that.
+    const mismatch: Seen = { kind: 'input_mismatch', expected: r.person1, actual: r.person2 }
+    const j = judge(SUCCEEDS, mismatch)
+    expect(await attempt(r.c.v2, mismatch, j.verdict, j.observed, j.met)).toBe('accepted')
+    for (const other of ['passed', 'failed']) expect(await attempt(r.c.v2, mismatch, other, j.observed, j.met)).not.toBe('accepted')
+    expect(checked).toBe(44)
+    expect(OBSERVED_ISSUES_BYTES).toBe(8 * 1024)
+  }, 120_000)
 
   it('migration 024 is additive: on a database at 023 with data, it adds Test runs and changes nothing else', async () => {
     const old = await startTestDatabase({ upTo: '023_test_cases.sql' })

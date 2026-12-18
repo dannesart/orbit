@@ -20,16 +20,22 @@
 // stopped. A failure unrelated to what was expected never passes.
 //
 // Every one of the boundary's reasons is judged before any is left out of the evidence: whether each
-// expected reason occurred is decided on all of them, and recorded for each expected reason. The
-// evidence then keeps the boundary's first OBSERVED_ISSUES_KEPT reasons, in its order, and how many
-// there were. Never a Value: reasons are problems, places and kinds.
+// expected reason occurred is decided on all of them, and recorded as one flag per expected reason, in
+// the expectation's order (the reasons themselves stay in the Test case's immutable revision). The
+// evidence then keeps only the first of the boundary's reasons, in its order: at most
+// OBSERVED_ISSUES_KEPT of them, and at most OBSERVED_ISSUES_BYTES of them as compact JSON (a place can
+// be long: an unexpected property's name is a key of the Value, whatever its length), and how many there
+// were. Never a Value: reasons are problems, places and kinds.
 import type { Rejection } from './acceptance'
 import type { DefinitionRef, Issue } from './definitions'
 import { refOf } from './definitions'
-import type { Expectation, ExpectedIssue } from './testCases'
+import { utf8Bytes } from './exactJson'
+import type { Expectation } from './testCases'
 
-/** How many of the boundary's reasons a result keeps as evidence (all of them are judged first). */
+/** How many of the boundary's reasons a result keeps as evidence at most (all of them are judged first). */
 export const OBSERVED_ISSUES_KEPT = 200
+/** How much of the boundary's reasons a result keeps as evidence at most, as compact JSON (all of them are judged first). */
+export const OBSERVED_ISSUES_BYTES = 8 * 1024
 
 export type Verdict = 'passed' | 'failed' | 'not_run'
 
@@ -37,7 +43,7 @@ export type Verdict = 'passed' | 'failed' | 'not_run'
 export type Observation =
   /** Written for another Definition version than the challenged Input expects: never judged. */
   | { readonly kind: 'input_mismatch'; readonly expected: DefinitionRef; readonly actual: DefinitionRef }
-  /** Refused for what it is: the boundary's first OBSERVED_ISSUES_KEPT reasons, and how many it gave. */
+  /** Refused for what it is: the boundary's first reasons (within OBSERVED_ISSUES_KEPT and OBSERVED_ISSUES_BYTES; possibly none), and how many it gave. */
   | { readonly kind: 'refused'; readonly reason: 'invalid_value'; readonly issues: readonly Issue[]; readonly total: number }
   | { readonly kind: 'refused'; readonly reason: 'too_large'; readonly limit: 'text' | 'properties' }
   /** Refused before the Value was judged: its Definition version isn't usable here. */
@@ -45,9 +51,6 @@ export type Observation =
   | { readonly kind: 'refused'; readonly reason: 'invalid_contract'; readonly definition: DefinitionRef }
   /** Accepted: a genuine Execution ran it, with this outcome. */
   | { readonly kind: 'executed'; readonly outcome: 'succeeded' | 'failed' }
-
-/** One expected reason, and whether it was among the boundary's reasons (judged on all of them). */
-export interface ReasonCheck extends ExpectedIssue { readonly met: boolean }
 
 /** What the boundary did, in full, before anything is left out. */
 export type Seen =
@@ -58,12 +61,12 @@ export type Seen =
 export interface Judgement {
   readonly verdict: Verdict
   readonly observed: Observation
-  /** For an expected refusal for invalid_value that was judged: each expected reason, in order, and whether it occurred. */
-  readonly reasons: readonly ReasonCheck[] | null
+  /**
+   * For an expected refusal for invalid_value that was judged: whether each expected reason occurred
+   * (judged on all of the boundary's reasons), one flag per reason, in the expectation's order.
+   */
+  readonly met: readonly boolean[] | null
 }
-
-const sameIssue = (a: { problem: string; path: readonly string[] }, b: { problem: string; path: readonly string[] }) =>
-  a.problem === b.problem && a.path.length === b.path.length && a.path.every((n, i) => n === b.path[i])
 
 /** Only the issue's own kinds and place: what Orbit's Issue says, in a fixed shape. */
 function issueOf(i: Issue): Issue {
@@ -75,6 +78,25 @@ function issueOf(i: Issue): Issue {
   }
 }
 
+/**
+ * The boundary's first reasons, in its order, that fit as evidence: at most OBSERVED_ISSUES_KEPT of
+ * them and at most OBSERVED_ISSUES_BYTES of them as a compact JSON list. A reason that doesn't fit ends
+ * the list (never skipped over: what's kept is always the first ones), so it may be empty.
+ */
+export function keptIssues(issues: readonly Issue[]): Issue[] {
+  const kept: Issue[] = []
+  let bytes = 2 // the list's brackets
+  for (const issue of issues) {
+    if (kept.length >= OBSERVED_ISSUES_KEPT) break
+    const own = issueOf(issue)
+    const more = utf8Bytes(JSON.stringify(own)) + (kept.length ? 1 : 0)
+    if (bytes + more > OBSERVED_ISSUES_BYTES) break
+    kept.push(own)
+    bytes += more
+  }
+  return kept
+}
+
 function observationOf(seen: Seen): Observation {
   if (seen.kind === 'input_mismatch') return { kind: 'input_mismatch', expected: refOf(seen.expected), actual: refOf(seen.actual) }
   if (seen.kind === 'executed') return { kind: 'executed', outcome: seen.outcome }
@@ -83,7 +105,7 @@ function observationOf(seen: Seen): Observation {
     case 'not_found': return { kind: 'refused', reason: 'not_found' }
     case 'invalid_contract': return { kind: 'refused', reason: 'invalid_contract', definition: refOf(r.definition) }
     case 'too_large': return { kind: 'refused', reason: 'too_large', limit: r.limit }
-    case 'invalid_value': return { kind: 'refused', reason: 'invalid_value', issues: r.issues.slice(0, OBSERVED_ISSUES_KEPT).map(issueOf), total: r.issues.length }
+    case 'invalid_value': return { kind: 'refused', reason: 'invalid_value', issues: keptIssues(r.issues), total: r.issues.length }
   }
 }
 
@@ -99,17 +121,19 @@ export function couldNotRun(seen: Seen): boolean {
  */
 export function judge(expectation: Expectation, seen: Seen): Judgement {
   const observed = observationOf(seen)
-  if (couldNotRun(seen)) return { verdict: 'not_run', observed, reasons: null }
+  if (couldNotRun(seen)) return { verdict: 'not_run', observed, met: null }
   if (expectation.kind === 'succeeds') {
-    return { verdict: seen.kind === 'executed' && seen.outcome === 'succeeded' ? 'passed' : 'failed', observed, reasons: null }
+    return { verdict: seen.kind === 'executed' && seen.outcome === 'succeeded' ? 'passed' : 'failed', observed, met: null }
   }
   if (expectation.reason === 'too_large') {
     const met = seen.kind === 'refused' && seen.rejection.reason === 'too_large' && seen.rejection.limit === expectation.limit
-    return { verdict: met ? 'passed' : 'failed', observed, reasons: null }
+    return { verdict: met ? 'passed' : 'failed', observed, met: null }
   }
+  // Every one of the boundary's reasons, before any is left out of the evidence.
   const actual = seen.kind === 'refused' && seen.rejection.reason === 'invalid_value' ? seen.rejection.issues : null
-  const reasons: ReasonCheck[] = expectation.issues.map((e) => ({ problem: e.problem, path: [...e.path], met: !!actual && actual.some((a) => sameIssue(a, e)) }))
-  return { verdict: actual && reasons.every((r) => r.met) ? 'passed' : 'failed', observed, reasons }
+  const occurred = new Set(actual?.map((a) => JSON.stringify([a.problem, a.path])) ?? [])
+  const met = expectation.issues.map((e) => occurred.has(JSON.stringify([e.problem, e.path])))
+  return { verdict: actual && met.every(Boolean) ? 'passed' : 'failed', observed, met }
 }
 
 /** A run's outcome, from its results: passed only when it set out to run at least one Test case and every one passed. */

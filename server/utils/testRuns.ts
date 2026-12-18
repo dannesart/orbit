@@ -28,8 +28,8 @@
 // added or changed since, or a different composition, means it doesn't.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { sameDefinition } from '#shared/features/definitions'
-import type { Expectation } from '#shared/features/testCases'
-import { type Observation, type ReasonCheck, type RunOutcome, type Seen, type Verdict, judge, runOutcome } from '#shared/features/testResults'
+import type { Expectation, ExpectedIssue } from '#shared/features/testCases'
+import { type Observation, type RunOutcome, type Seen, type Verdict, judge, runOutcome } from '#shared/features/testResults'
 import { type FrozenStep, acceptValue, runComposition, sameExecutable } from '../execution/run'
 import type { Db, Queryable } from './db'
 import { type Frozen, freezeWorkflow, recordExecution } from './executions'
@@ -43,15 +43,32 @@ export const TEST_RUN_MAX = 50
 /** How many of a Test case's results its history shows, newest first. */
 export const TEST_RESULTS_SHOWN = 50
 
+/**
+ * How much of an expected refusal's reasons a view shows at most (as jsonb text). A view of a run or a
+ * history holds many results, and an expectation may hold up to 512 KiB of reasons: each result shows
+ * the first of them within this bound, with how many there are, and whether each occurred (every one).
+ */
+export const EXPECTED_SHOWN_BYTES = 8 * 1024
+
 export interface TestRunPerson { you: boolean; name: string | null }
+
+/**
+ * A Test case revision's expectation, as views show it: whole, except an expected refusal's reasons,
+ * the first of which are shown (within EXPECTED_SHOWN_BYTES), with how many it has (`total`).
+ */
+export type ExpectationView =
+  | { kind: 'succeeds' }
+  | { kind: 'refused'; reason: 'too_large'; limit: 'text' | 'properties' }
+  | { kind: 'refused'; reason: 'invalid_value'; issues: ExpectedIssue[]; total: number }
 
 /** One Test case's result in a run: the exact revision that ran, and how it fared. */
 export interface TestResultView {
   position: number
-  testCase: { id: string; revision: number; name: string; definition: DefinitionRef; expectation: Expectation }
+  testCase: { id: string; revision: number; name: string; definition: DefinitionRef; expectation: ExpectationView }
   verdict: Verdict
   observed: Observation
-  reasons: ReasonCheck[] | null
+  /** For an expected refusal for invalid_value that was judged: whether each expected reason occurred, in the expectation's order (all of them). */
+  met: boolean[] | null
   /** The genuine Execution that ran its Input, when the boundary accepted it. */
   executionId: string | null
 }
@@ -99,15 +116,15 @@ export async function runTests(db: Db, userId: string, workspaceId: string, work
   }
 }
 
-interface CurrentCase { id: string; revision: number; definitionId: string; definitionVersion: number; expectation: Expectation }
+interface CurrentCase { id: string; revision: number; definitionId: string; definitionVersion: number }
 
-/** The current revision of each of the Workflow's Test cases (or of one), oldest Test case first: never its Value. */
+/** The current revision of each of the Workflow's Test cases (or of one), oldest Test case first: never its Value or expectation. */
 function currentCases(tx: Queryable, workspaceId: string, workflowId: string, only: string | undefined) {
   return tx<CurrentCase[]>`
-    SELECT t.id, r.revision, r.input_definition_id AS "definitionId", r.input_definition_version AS "definitionVersion", r.expectation
+    SELECT t.id, r.revision, r.input_definition_id AS "definitionId", r.input_definition_version AS "definitionVersion"
     FROM orbit.test_cases t
     JOIN LATERAL (
-      SELECT x.revision, x.input_definition_id, x.input_definition_version, x.expectation FROM orbit.test_case_revisions x
+      SELECT x.revision, x.input_definition_id, x.input_definition_version FROM orbit.test_case_revisions x
       WHERE x.test_case_id = t.id AND x.workspace_id = t.workspace_id ORDER BY x.revision DESC LIMIT 1
     ) r ON true
     WHERE t.workspace_id = ${workspaceId} AND t.workflow_id = ${workflowId} ${only ? tx`AND t.id = ${only}` : tx``}
@@ -133,40 +150,47 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       RETURNING id`
     if (!run) return { ok: false, reason: 'not_found' }
 
-    // The Values the run judges, read VALUES_READ_AT_ONCE at a time from the exact revisions read above (in the
-    // same snapshot): few round trips, and only a few Values held in memory at once.
+    // Each Test case's expectation and Value, read VALUES_READ_AT_ONCE at a time from the exact revisions
+    // read above (in the same snapshot): few round trips, and only a few held in memory at once. What's
+    // kept of each is bounded (testResults.ts), whatever the Value or the boundary's reasons were.
     const results: Record<string, unknown>[] = []
-    let values = new Map<string, unknown>()
+    let inputs = new Map<string, Input>()
     for (const [i, c] of cases.entries()) {
-      if (i % VALUES_READ_AT_ONCE === 0) values = await valuesOf(tx, workspaceId, cases.slice(i, i + VALUES_READ_AT_ONCE).filter((x) => fits(x, frozen.expects)))
-      const { seen, executionId } = await challenge(tx, userId, workspaceId, workflowId, frozen, c, values)
-      const judged = judge(c.expectation, seen)
-      results.push({ position: i + 1, test_case_id: c.id, test_case_revision: c.revision, verdict: judged.verdict, observed: judged.observed, reasons: judged.reasons, execution_id: executionId })
+      if (i % VALUES_READ_AT_ONCE === 0) inputs = await inputsOf(tx, workspaceId, cases.slice(i, i + VALUES_READ_AT_ONCE), frozen.expects)
+      const input = inputs.get(c.id)
+      if (!input) throw new Error('Every revision read in this snapshot has its expectation.')
+      const { seen, executionId } = await challenge(tx, userId, workspaceId, workflowId, frozen, c, input)
+      const judged = judge(input.expectation, seen)
+      results.push({ position: i + 1, test_case_id: c.id, test_case_revision: c.revision, verdict: judged.verdict, observed: judged.observed, expected_met: judged.met, execution_id: executionId })
     }
     // One statement for every result; each is held to its run, revision and observation by the database (024).
     await tx`
-      INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, reasons, execution_id)
-      SELECT ${run.id}, ${workspaceId}, ${workflowId}, r.position, r.test_case_id, r.test_case_revision, r.verdict, r.observed, r.reasons, r.execution_id
-      FROM jsonb_to_recordset(${json(results)}) AS r(position int, test_case_id uuid, test_case_revision int, verdict text, observed jsonb, reasons jsonb, execution_id uuid)
+      INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, expected_met, execution_id)
+      SELECT ${run.id}, ${workspaceId}, ${workflowId}, r.position, r.test_case_id, r.test_case_revision, r.verdict, r.observed, r.expected_met, r.execution_id
+      FROM jsonb_to_recordset(${json(results)}) AS r(position int, test_case_id uuid, test_case_revision int, verdict text, observed jsonb, expected_met jsonb, execution_id uuid)
       ORDER BY r.position`
     return { ok: true, run: (await readRun(tx, workspaceId, workflowId, run.id, userId))! }
   })
 }
 
-/** How many Test cases' Values a run reads in one round trip (measured: docs/domain/test-runs.md). */
+/** How many Test cases' expectations and Values a run reads in one round trip (measured: docs/domain/test-runs.md). */
 const VALUES_READ_AT_ONCE = 10
 
 const fits = (c: CurrentCase, expects: DefinitionRef) => sameDefinition({ id: c.definitionId, version: c.definitionVersion }, expects)
 
-/** The Values of these exact Test case revisions, by Test case. */
-async function valuesOf(tx: Queryable, workspaceId: string, cases: readonly CurrentCase[]): Promise<Map<string, unknown>> {
-  if (!cases.length) return new Map()
-  const rows = await tx<{ id: string; value: unknown }[]>`
-    SELECT r.test_case_id AS id, r.input_value AS value FROM orbit.test_case_revisions r
+/** A Test case revision's expectation, and its Value when it's judged (null when it's written for another version). */
+interface Input { expectation: Expectation; value: unknown }
+
+/** The expectations of these exact Test case revisions, and the Values of those that fit what the Input expects, by Test case. */
+async function inputsOf(tx: Queryable, workspaceId: string, cases: readonly CurrentCase[], expects: DefinitionRef): Promise<Map<string, Input>> {
+  const rows = await tx<{ id: string; expectation: Expectation; value: unknown }[]>`
+    SELECT r.test_case_id AS id, r.expectation,
+      CASE WHEN r.input_definition_id = ${expects.id} AND r.input_definition_version = ${expects.version} THEN r.input_value END AS value
+    FROM orbit.test_case_revisions r
     JOIN unnest(${cases.map((c) => c.id)}::uuid[], ${cases.map((c) => c.revision)}::int[]) AS x(id, revision)
       ON r.test_case_id = x.id AND r.revision = x.revision
     WHERE r.workspace_id = ${workspaceId}`
-  return new Map(rows.map((v) => [v.id, v.value]))
+  return new Map(rows.map((r) => [r.id, { expectation: r.expectation, value: r.value }]))
 }
 
 /**
@@ -175,11 +199,10 @@ async function valuesOf(tx: Queryable, workspaceId: string, cases: readonly Curr
  * kept anywhere else) is accepted or refused by acceptValue, and an accepted one runs and is recorded as
  * a genuine Execution.
  */
-async function challenge(tx: Queryable, userId: string, workspaceId: string, workflowId: string, frozen: Extract<Frozen, { ok: true }>, c: CurrentCase, values: ReadonlyMap<string, unknown>): Promise<{ seen: Seen; executionId: string | null }> {
+async function challenge(tx: Queryable, userId: string, workspaceId: string, workflowId: string, frozen: Extract<Frozen, { ok: true }>, c: CurrentCase, input: Input): Promise<{ seen: Seen; executionId: string | null }> {
   const writtenFor = { id: c.definitionId, version: c.definitionVersion }
   if (!fits(c, frozen.expects)) return { seen: { kind: 'input_mismatch', expected: frozen.expects, actual: writtenFor }, executionId: null }
-  if (!values.has(c.id)) throw new Error('Every revision read in this snapshot has its Value.')
-  const accepted = acceptValue(frozen.expects, values.get(c.id), frozen.resolve)
+  const accepted = acceptValue(frozen.expects, input.value, frozen.resolve)
   if (!accepted.ok) return { seen: { kind: 'refused', rejection: accepted.rejection }, executionId: null }
   const result = runComposition(frozen.composition, { resolve: frozen.resolve, start: accepted.value, properties: frozen.properties })
   const executionId = await recordExecution(tx, userId, workspaceId, workflowId, frozen, result)
@@ -198,14 +221,27 @@ const SELECT_RUN = (db: Queryable) => db`
   JOIN orbit.users u ON u.id = r.started_by
   LEFT JOIN orbit.memberships m ON m.user_id = r.started_by AND m.workspace_id = r.workspace_id`
 
+/**
+ * A revision's expectation (`v`), as views show it (ExpectationView): an expected refusal's reasons only
+ * up to EXPECTED_SHOWN_BYTES, cut in the database, so a view never reads more of them than it shows.
+ */
+const EXPECTATION_SHOWN = (db: Queryable) => db`
+  CASE WHEN v.expectation ->> 'reason' = 'invalid_value' THEN jsonb_build_object(
+    'kind', 'refused', 'reason', 'invalid_value', 'total', jsonb_array_length(v.expectation -> 'issues'),
+    'issues', (SELECT coalesce(jsonb_agg(s.issue ORDER BY s.n), '[]'::jsonb) FROM (
+      SELECT i.issue, i.n, sum(octet_length(i.issue::text) + 2) OVER (ORDER BY i.n) AS upto
+      FROM jsonb_array_elements(v.expectation -> 'issues') WITH ORDINALITY AS i(issue, n)) s
+      WHERE s.upto <= ${EXPECTED_SHOWN_BYTES}))
+  ELSE v.expectation END`
+
 interface ResultRow {
   position: number; testCaseId: string; testCaseRevision: number; name: string; definitionId: string; definitionVersion: number
-  expectation: Expectation; verdict: Verdict; observed: Observation; reasons: ReasonCheck[] | null; executionId: string | null
+  expectation: ExpectationView; verdict: Verdict; observed: Observation; met: boolean[] | null; executionId: string | null
 }
 const resultOf = (r: ResultRow): TestResultView => ({
   position: r.position,
   testCase: { id: r.testCaseId, revision: r.testCaseRevision, name: r.name, definition: { id: r.definitionId, version: r.definitionVersion }, expectation: r.expectation },
-  verdict: r.verdict, observed: r.observed, reasons: r.reasons, executionId: r.executionId,
+  verdict: r.verdict, observed: r.observed, met: r.met, executionId: r.executionId,
 })
 
 async function readRun(db: Queryable, workspaceId: string, workflowId: string, runId: string, viewerId: string): Promise<TestRunView | null> {
@@ -213,8 +249,8 @@ async function readRun(db: Queryable, workspaceId: string, workflowId: string, r
   if (!run) return null
   const rows = await db<ResultRow[]>`
     SELECT x.position, x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", v.name,
-      v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", v.expectation,
-      x.verdict, x.observed, x.reasons, x.execution_id AS "executionId"
+      v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", ${EXPECTATION_SHOWN(db)} AS expectation,
+      x.verdict, x.observed, x.expected_met AS met, x.execution_id AS "executionId"
     FROM orbit.test_results x
     JOIN orbit.test_case_revisions v ON v.test_case_id = x.test_case_id AND v.revision = x.test_case_revision
     WHERE x.test_run_id = ${runId} AND x.workspace_id = ${workspaceId}
@@ -367,8 +403,8 @@ export async function testCaseResults(db: Db, userId: string, workspaceId: strin
     const nowComposition = frozen.ok ? frozen.composition : null
     const rows = await tx<(ResultRow & { runId: string; scope: 'suite' | 'case'; revision: number; composition: FrozenStep[]; startedAt: Date; startedBy: string; byMember: boolean; byName: string | null })[]>`
       SELECT x.position, x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", v.name,
-        v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", v.expectation,
-        x.verdict, x.observed, x.reasons, x.execution_id AS "executionId",
+        v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", ${EXPECTATION_SHOWN(tx)} AS expectation,
+        x.verdict, x.observed, x.expected_met AS met, x.execution_id AS "executionId",
         r.id AS "runId", r.scope, r.workflow_revision AS revision, r.composition, r.started_at AS "startedAt", r.started_by AS "startedBy",
         (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
       FROM orbit.test_results x

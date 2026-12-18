@@ -6,7 +6,8 @@ import { type FrozenStep, executableComposition, sameExecutable } from '../serve
 import type { Rejection } from '../shared/features/acceptance'
 import type { Issue } from '../shared/features/definitions'
 import type { Expectation } from '../shared/features/testCases'
-import { OBSERVED_ISSUES_KEPT, type Seen, judge, runOutcome } from '../shared/features/testResults'
+import { utf8Bytes } from '../shared/features/exactJson'
+import { OBSERVED_ISSUES_BYTES, OBSERVED_ISSUES_KEPT, type Seen, judge, keptIssues, runOutcome } from '../shared/features/testResults'
 
 const PERSON = { id: '6f1c2c4e-1111-4222-8333-944455556666', version: 1 }
 const PERSON2 = { id: PERSON.id, version: 2 }
@@ -35,12 +36,12 @@ describe('A Test result compares an expectation with what the boundary did', () 
     const more = judge(MISSING_NAME, invalid(unexpected('nickname'), missing('firstName')))
     expect(more.verdict).toBe('passed')
     expect(more.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [unexpected('nickname'), missing('firstName')], total: 2 })
-    expect(more.reasons).toEqual([{ problem: 'missing', path: ['firstName'], met: true }])
+    expect(more.met).toEqual([true])
     // A different reason, the same problem elsewhere, or none at all: failed, saying which expected reason didn't occur.
     for (const seen of [invalid(unexpected('firstName')), invalid(missing('lastName')), invalid({ problem: 'missing', path: ['person', 'firstName'], expected: 'string' })]) {
       const j = judge(MISSING_NAME, seen)
       expect(j.verdict).toBe('failed')
-      expect(j.reasons).toEqual([{ problem: 'missing', path: ['firstName'], met: false }])
+      expect(j.met).toEqual([false])
     }
   })
 
@@ -48,7 +49,7 @@ describe('A Test result compares an expectation with what the boundary did', () 
     for (const seen of [ran('succeeded'), ran('failed'), refused({ reason: 'too_large', limit: 'text' })]) {
       const j = judge(MISSING_NAME, seen)
       expect(j.verdict).toBe('failed')
-      expect(j.reasons).toEqual([{ problem: 'missing', path: ['firstName'], met: false }])
+      expect(j.met).toEqual([false])
     }
     expect(judge(TOO_MUCH_TEXT, refused({ reason: 'too_large', limit: 'text' })).verdict).toBe('passed')
     expect(judge(TOO_MUCH_TEXT, refused({ reason: 'too_large', limit: 'properties' })).verdict).toBe('failed')
@@ -61,26 +62,52 @@ describe('A Test result compares an expectation with what the boundary did', () 
       for (const seen of [mismatch, refused({ reason: 'not_found' }), refused({ reason: 'invalid_contract', definition: PERSON, issues: [] })]) {
         const j = judge(expectation, seen)
         expect(j.verdict).toBe('not_run')
-        expect(j.reasons).toBeNull()
+        expect(j.met).toBeNull()
       }
     }
     expect(judge(SUCCEEDS, mismatch).observed).toEqual({ kind: 'input_mismatch', expected: PERSON2, actual: PERSON })
     expect(judge(SUCCEEDS, refused({ reason: 'invalid_contract', definition: PERSON, issues: [] })).observed).toEqual({ kind: 'refused', reason: 'invalid_contract', definition: PERSON })
   })
 
-  it('judges every one of the boundary’s reasons before keeping only the first few, and explains every expected reason', () => {
-    const many = Array.from({ length: OBSERVED_ISSUES_KEPT + 50 }, (_, i) => unexpected(`extra${String(i).padStart(4, '0')}`))
+  it('judges every one of the boundary’s reasons before keeping only the first few, and says for every expected reason whether it occurred', () => {
+    const many = Array.from({ length: OBSERVED_ISSUES_KEPT + 50 }, (_, i) => unexpected(`e${i}`))
     const late = missing('firstName') // beyond what's kept
-    const expectation: Expectation = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }, { problem: 'unexpected', path: ['extra0000'] }, { problem: 'missing', path: ['lastName'] }] }
+    const expectation: Expectation = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }, { problem: 'unexpected', path: ['e0'] }, { problem: 'missing', path: ['lastName'] }] }
     const j = judge(expectation, invalid(...many, late))
-    expect(j.observed.kind === 'refused' && j.observed.reason === 'invalid_value' && j.observed.issues.length).toBe(OBSERVED_ISSUES_KEPT)
-    expect(j.observed.kind === 'refused' && j.observed.reason === 'invalid_value' && j.observed.total).toBe(OBSERVED_ISSUES_KEPT + 51)
-    expect(j.reasons).toEqual([
-      { problem: 'missing', path: ['firstName'], met: true }, // judged on all of them, though not kept
-      { problem: 'unexpected', path: ['extra0000'], met: true },
-      { problem: 'missing', path: ['lastName'], met: false },
-    ])
+    if (j.observed.kind !== 'refused' || j.observed.reason !== 'invalid_value') throw new Error('not refused')
+    expect(j.observed.issues).toEqual(many.slice(0, OBSERVED_ISSUES_KEPT)) // short reasons: the count bounds them
+    expect(j.observed.total).toBe(OBSERVED_ISSUES_KEPT + 51)
+    expect(j.met).toEqual([true, true, false]) // judged on all of them, though the first isn't kept
     expect(j.verdict).toBe('failed')
+  })
+
+  it('bounds what it keeps in bytes too, always the first reasons: long places (unexpected names, deep nesting) never make evidence large', () => {
+    const compact = (issues: readonly Issue[]) => utf8Bytes(JSON.stringify(issues))
+    // An unexpected property whose name is 100,000 characters (a key of the Value), deep in nested objects.
+    const deep = Array.from({ length: 16 }, (_, i) => `level${i}`)
+    const longName = 'k'.repeat(100_000)
+    const issues = [missing('firstName'), unexpected(...deep, 'short'), unexpected(...deep, longName), missing('lastName')]
+    const kept = keptIssues(issues)
+    expect(kept).toEqual(issues.slice(0, 2)) // the long one ends the list: never skipped over
+    expect(compact(kept)).toBeLessThanOrEqual(OBSERVED_ISSUES_BYTES)
+    expect(issues[1]!.path).toHaveLength(17)
+    // Expected: the long place itself, and one after it. Both are judged on all the reasons, and both occurred.
+    const expectation: Expectation = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'unexpected', path: [...deep, longName] }, { problem: 'missing', path: ['lastName'] }] }
+    const j = judge(expectation, invalid(...issues))
+    expect(j.met).toEqual([true, true])
+    expect(j.verdict).toBe('passed')
+    expect(j.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: issues.slice(0, 2), total: 4 })
+    // A first reason larger than the bound on its own: none are kept, and how many there were is.
+    const first = judge(expectation, invalid(unexpected(longName), missing('lastName')))
+    expect(first.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [], total: 2 })
+    expect(first.met).toEqual([false, true])
+    // Many reasons, each long enough that the bytes bound them before the count does.
+    const wide = Array.from({ length: 150 }, (_, i) => unexpected(`${'w'.repeat(100)}${i}`))
+    const keptWide = keptIssues(wide)
+    expect(keptWide.length).toBeLessThan(150)
+    expect(keptWide).toEqual(wide.slice(0, keptWide.length))
+    expect(compact(keptWide)).toBeLessThanOrEqual(OBSERVED_ISSUES_BYTES)
+    expect(compact(wide.slice(0, keptWide.length + 1))).toBeGreaterThan(OBSERVED_ISSUES_BYTES)
   })
 
   it('keeps only the boundary’s kinds and places: never a Value', () => {
