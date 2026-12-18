@@ -57,7 +57,7 @@
 ALTER TABLE orbit.test_cases ADD CONSTRAINT test_cases_workflow_identity UNIQUE (workspace_id, workflow_id, id);
 ALTER TABLE orbit.executions ADD CONSTRAINT executions_workflow_identity UNIQUE (workspace_id, workflow_id, id);
 
--- An exact Definition version, as Orbit writes one: {"id": <uuid>, "version": <n ≥ 1>}, nothing else.
+-- An exact Definition version, as Orbit writes one: {"id": <uuid>, "version": <n >= 1>}, nothing else.
 CREATE FUNCTION orbit.test_definition_ref_is_sound(r jsonb) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
   RETURN jsonb_typeof(r) = 'object'
@@ -79,7 +79,7 @@ $$;
 
 -- What the boundary did with a Test case's Input, exactly one of (false, never unknown, for anything else):
 --   {"kind":"input_mismatch","expected":<ref>,"actual":<ref>}       written for another version: not judged
---   {"kind":"refused","reason":"invalid_value","issues":[…],"total":n}  at most 1000 of its n reasons kept
+--   {"kind":"refused","reason":"invalid_value","issues":[...],"total":n}  at most 1000 of its n reasons kept
 --   {"kind":"refused","reason":"too_large","limit":"text"|"properties"}
 --   {"kind":"refused","reason":"not_found"}
 --   {"kind":"refused","reason":"invalid_contract","definition":<ref>}
@@ -144,7 +144,7 @@ END
 $$;
 
 -- For an expected refusal for invalid_value: each expected reason, in the expectation's order, and
--- whether it occurred: [{"problem", "path", "met": true|false}, …].
+-- whether it occurred: [{"problem", "path", "met": true|false}, ...].
 CREATE FUNCTION orbit.test_reasons_are_sound(r jsonb) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
   reason jsonb;

@@ -133,9 +133,13 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
       RETURNING id`
     if (!run) return { ok: false, reason: 'not_found' }
 
+    // The Values the run judges, read VALUES_READ_AT_ONCE at a time from the exact revisions read above (in the
+    // same snapshot): few round trips, and only a few Values held in memory at once.
     const results: Record<string, unknown>[] = []
+    let values = new Map<string, unknown>()
     for (const [i, c] of cases.entries()) {
-      const { seen, executionId } = await challenge(tx, userId, workspaceId, workflowId, frozen, c)
+      if (i % VALUES_READ_AT_ONCE === 0) values = await valuesOf(tx, workspaceId, cases.slice(i, i + VALUES_READ_AT_ONCE).filter((x) => fits(x, frozen.expects)))
+      const { seen, executionId } = await challenge(tx, userId, workspaceId, workflowId, frozen, c, values)
       const judged = judge(c.expectation, seen)
       results.push({ position: i + 1, test_case_id: c.id, test_case_revision: c.revision, verdict: judged.verdict, observed: judged.observed, reasons: judged.reasons, execution_id: executionId })
     }
@@ -149,18 +153,33 @@ async function runOnce(db: Db, userId: string, workspaceId: string, workflowId: 
   })
 }
 
+/** How many Test cases' Values a run reads in one round trip (measured: docs/domain/test-runs.md). */
+const VALUES_READ_AT_ONCE = 10
+
+const fits = (c: CurrentCase, expects: DefinitionRef) => sameDefinition({ id: c.definitionId, version: c.definitionVersion }, expects)
+
+/** The Values of these exact Test case revisions, by Test case. */
+async function valuesOf(tx: Queryable, workspaceId: string, cases: readonly CurrentCase[]): Promise<Map<string, unknown>> {
+  if (!cases.length) return new Map()
+  const rows = await tx<{ id: string; value: unknown }[]>`
+    SELECT r.test_case_id AS id, r.input_value AS value FROM orbit.test_case_revisions r
+    JOIN unnest(${cases.map((c) => c.id)}::uuid[], ${cases.map((c) => c.revision)}::int[]) AS x(id, revision)
+      ON r.test_case_id = x.id AND r.revision = x.revision
+    WHERE r.workspace_id = ${workspaceId}`
+  return new Map(rows.map((v) => [v.id, v.value]))
+}
+
 /**
  * One Test case through the boundary, against the frozen Workflow: not judged when written for another
- * Definition version; otherwise its Value (read now, from its exact revision, and never kept anywhere
- * else) is accepted or refused by acceptValue, and an accepted one runs and is recorded as a genuine
- * Execution.
+ * Definition version; otherwise its Value (read in the run's snapshot from its exact revision, and never
+ * kept anywhere else) is accepted or refused by acceptValue, and an accepted one runs and is recorded as
+ * a genuine Execution.
  */
-async function challenge(tx: Queryable, userId: string, workspaceId: string, workflowId: string, frozen: Extract<Frozen, { ok: true }>, c: CurrentCase): Promise<{ seen: Seen; executionId: string | null }> {
+async function challenge(tx: Queryable, userId: string, workspaceId: string, workflowId: string, frozen: Extract<Frozen, { ok: true }>, c: CurrentCase, values: ReadonlyMap<string, unknown>): Promise<{ seen: Seen; executionId: string | null }> {
   const writtenFor = { id: c.definitionId, version: c.definitionVersion }
-  if (!sameDefinition(writtenFor, frozen.expects)) return { seen: { kind: 'input_mismatch', expected: frozen.expects, actual: writtenFor }, executionId: null }
-  const [row] = await tx<{ value: unknown }[]>`
-    SELECT input_value AS value FROM orbit.test_case_revisions WHERE test_case_id = ${c.id} AND revision = ${c.revision} AND workspace_id = ${workspaceId}`
-  const accepted = acceptValue(frozen.expects, row!.value, frozen.resolve)
+  if (!fits(c, frozen.expects)) return { seen: { kind: 'input_mismatch', expected: frozen.expects, actual: writtenFor }, executionId: null }
+  if (!values.has(c.id)) throw new Error('Every revision read in this snapshot has its Value.')
+  const accepted = acceptValue(frozen.expects, values.get(c.id), frozen.resolve)
   if (!accepted.ok) return { seen: { kind: 'refused', rejection: accepted.rejection }, executionId: null }
   const result = runComposition(frozen.composition, { resolve: frozen.resolve, start: accepted.value, properties: frozen.properties })
   const executionId = await recordExecution(tx, userId, workspaceId, workflowId, frozen, result)
