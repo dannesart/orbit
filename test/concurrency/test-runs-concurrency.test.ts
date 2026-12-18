@@ -153,3 +153,58 @@ describe('two runs of the suite at once', () => {
     expect(await w.counts()).toEqual({ runs: 2, results: 4, executions: 4 })
   })
 })
+
+describe('a result belongs to the transaction that recorded its run: by its identity, never by its time', () => {
+  const message = async (p: Promise<unknown>) => p.then(() => 'accepted', (e: Error) => e.message)
+  // (Times are sent as text: a parameter read as a timestamp would pass through a JavaScript Date and lose its microseconds.)
+  /** B (orbit_app) begins a transaction and reads its start time; X (superuser) then records rows stamped with exactly that time, in its own transaction, with its triggers set aside (as only a superuser could). */
+  async function sameTime(forge: (now: string) => Promise<string>) {
+    await B.sql`BEGIN`
+    const [{ now }] = await B.sql<{ now: string }[]>`SELECT now()::text AS now`
+    await X.sql`BEGIN`
+    await X.sql`SET LOCAL session_replication_role = replica`
+    const id = await forge(now)
+    await X.sql`COMMIT`
+    return { id, now }
+  }
+
+  it('a run recorded by another transaction, stamped with this one’s very start time, takes no results', async () => {
+    const w = await world()
+    const first = await w.run(A)
+    if (!first.ok) throw new Error('no run')
+    const forged = await sameTime(async (now) => (await X.sql<{ id: string }[]>`
+      INSERT INTO orbit.test_runs (workspace_id, workflow_id, scope, workflow_revision, workflow_name, composition, intended, started_by, started_at)
+      VALUES (${w.ws}, ${w.workflow}, 'case', ${first.run.workflow.revision}, 'Notes', ${X.sql.json(first.run.composition as never)}, 1, ${w.M.id}, ${now}::text::timestamptz)
+      RETURNING id`)[0]!.id)
+    const [stamped] = await B.sql<{ same: boolean }[]>`SELECT started_at = now() AS same FROM orbit.test_runs WHERE id = ${forged.id}`
+    expect(stamped!.same).toBe(true) // the times are equal
+    const added = await message(B.sql`
+      INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, expected_met, execution_id)
+      VALUES (${forged.id}, ${w.ws}, ${w.workflow}, 1, ${w.first}, 1, 'failed', ${B.sql.json({ kind: 'refused', reason: 'invalid_value', issues: [], total: 1 } as never)}, NULL, NULL)`.execute())
+    await B.sql`ROLLBACK`
+    expect(added).toMatch(/is recorded: results can't be added to it/) // the transaction isn't
+  })
+
+  it('an Execution recorded by another transaction, stamped with this one’s very start time, isn’t this run’s to link', async () => {
+    const w = await world()
+    const first = await w.run(A)
+    if (!first.ok) throw new Error('no run')
+    const composition = first.run.composition
+    const steps = composition.map((s) => ({ stepId: s.id, outcome: { kind: 'succeeded' } }))
+    const forged = await sameTime(async (now) => (await X.sql<{ id: string }[]>`
+      INSERT INTO orbit.executions (workspace_id, workflow_id, workflow_revision, workflow_name, started_by, outcome, composition, steps, started_at, finished_at)
+      VALUES (${w.ws}, ${w.workflow}, ${first.run.workflow.revision}, 'Notes', ${w.M.id}, 'succeeded', ${X.sql.json(composition as never)}, ${X.sql.json(steps as never)}, ${now}::text::timestamptz, ${now}::text::timestamptz)
+      RETURNING id`)[0]!.id)
+    // B records its own run (stamped now: the same time as the forged Execution), then tries to link it.
+    const [run] = await B.sql<{ id: string; same: boolean }[]>`
+      INSERT INTO orbit.test_runs (workspace_id, workflow_id, scope, workflow_revision, workflow_name, composition, intended, started_by)
+      VALUES (${w.ws}, ${w.workflow}, 'case', ${first.run.workflow.revision}, 'Notes', ${B.sql.json(composition as never)}, 1, ${w.M.id})
+      RETURNING id, started_at = ${forged.now}::text::timestamptz AS same`
+    expect(run!.same).toBe(true)
+    const linked = await message(B.sql`
+      INSERT INTO orbit.test_results (test_run_id, workspace_id, workflow_id, position, test_case_id, test_case_revision, verdict, observed, expected_met, execution_id)
+      VALUES (${run!.id}, ${w.ws}, ${w.workflow}, 1, ${w.first}, 1, 'passed', ${B.sql.json({ kind: 'executed', outcome: 'succeeded' } as never)}, NULL, ${forged.id})`.execute())
+    await B.sql`ROLLBACK`
+    expect(linked).toMatch(/isn't one this test run made of what it challenged/)
+  })
+})
