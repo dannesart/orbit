@@ -7,9 +7,10 @@ import type { DefinitionRef, Issue } from '../shared/features/definitions'
 import type { Expectation } from '../shared/features/testCases'
 import { type Seen, judge } from '../shared/features/testResults'
 import type { ExpectationView } from '../server/utils/testRuns'
+import type { TestStatus } from '../server/utils/testRuns'
 import {
   MARK_WORDS, OUTCOME_WORDS, UNCONFIRMED_TEST_RUN, actualView, changedSinceWords, countsWords, coverageWords, expectedView,
-  outcomeMark, runFailureOf, runTitle, testRunPath, verdictWhy,
+  outcomeMark, runFailureOf, runTitle, suiteRunningWords, suiteStatus, testRunPath, verdictWhy,
 } from '../app/testRuns/words'
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
@@ -83,6 +84,25 @@ describe('A Test result at a glance', () => {
     expect(changedSinceWords({ testCase: false, composition: false })).toBe('The Test case has changed since, and the Workflow runs differently now')
   })
 
+  it('says the whole suite at a glance from its last run, and claims no outcome for a suite that run no longer covers', () => {
+    const WHOLE = { whole: true, composition: true, missing: [], changed: [] }
+    const suite = (over: Partial<NonNullable<TestStatus['suite']>>): TestStatus['suite'] => ({
+      runId: 'r', startedAt: '2026-12-18T15:00:00.000Z', outcome: 'passed', intended: 2, counts: { passed: 2, failed: 0, notRun: 0 }, covers: WHOLE, ...over,
+    })
+    expect(suiteStatus(null)).toEqual({ mark: 'never', words: 'Not run yet', detail: null })
+    expect(suiteStatus(suite({}))).toEqual({ mark: 'passed', words: 'All tests passed', detail: null })
+    expect(suiteStatus(suite({ outcome: 'failed', counts: { passed: 1, failed: 1, notRun: 0 } }))).toEqual({ mark: 'failed', words: '1 of 2 failed', detail: null })
+    expect(suiteStatus(suite({ outcome: 'failed', intended: 7, counts: { passed: 4, failed: 2, notRun: 1 } })).words).toBe('2 of 7 failed')
+    expect(suiteStatus(suite({ outcome: 'incomplete', counts: { passed: 1, failed: 0, notRun: 1 } }))).toEqual({ mark: 'incomplete', words: '1 of 2 couldn’t run', detail: null })
+    // Changed since: whatever the last run's outcome, none is claimed; what changed is said with it.
+    for (const outcome of ['passed', 'failed', 'incomplete'] as const) {
+      expect(suiteStatus(suite({ outcome, covers: { whole: false, composition: true, missing: ['x'], changed: [] } }))).toEqual({ mark: 'changed', words: 'Changed since last run', detail: 'Since it ran: 1 Test case written.' })
+    }
+    expect(suiteStatus(suite({ covers: { whole: false, composition: false, missing: [], changed: [] } })).detail).toBe('Since it ran: the Workflow runs differently.')
+    expect(suiteRunningWords(7)).toBe('Running 7 Test cases…')
+    expect(suiteRunningWords(1)).toBe('Running 1 Test case…')
+  })
+
   it('never says a suite passed for a suite it didn’t run: what’s new or changed since is said', () => {
     expect(coverageWords({ whole: true, composition: true, missing: [], changed: [] })).toBe('It covers the suite as it is now.')
     expect(coverageWords({ whole: false, composition: true, missing: ['a'], changed: [] })).toBe('Since it ran: 1 Test case written.')
@@ -143,10 +163,17 @@ describe('Running, and what its answer means', () => {
     const runner = source('app/testRuns/runner.ts')
     expect(runner).toContain('const authority = runAuthority()')
     expect(runner).toContain('onBeforeUnmount(() => authority.end())')
-    expect(runner).toMatch(/if \(!mayPresent\(/)
+    expect(runner).toMatch(/if \(!present\(\)\) return null/)
     expect(runner).toContain('clearNuxtData(executionsKey(started.workspace))')
-    expect(source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')).toMatch(/await runner\.run\(\)\n\s*await Promise\.all\(\[refreshStatus\(\), refresh\(\)\]\)/)
-    expect(source('app/testRuns/TestCaseResults.vue')).toMatch(/await runner\.run\(props\.testCaseId\)\n\s*clearNuxtData\(testStatusKey[^\n]*\n\s*await refresh\(\)/)
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')).toContain('await runner.run(undefined, () => refreshStatus())')
+    expect(source('app/testRuns/TestCaseResults.vue')).toMatch(/await runner\.run\(props\.testCaseId, async \(\) => \{\n\s*clearNuxtData\(testStatusKey[^\n]*\n\s*await props\.history\.refresh\(\)/)
+  })
+
+  it('keeps running from the click until the result has been read: never a gap with the old result and no running', () => {
+    const runner = source('app/testRuns/runner.ts')
+    // Running ends in one place only, after what was recorded has been read again, with the answer set first.
+    expect(runner.match(/running\.value = false/g)).toHaveLength(1)
+    expect(runner).toMatch(/await readAgain\(\)[\s\S]*answer\.value = said\n\s*return said\n\s*\} finally \{\n\s*running\.value = false/)
   })
 })
 
@@ -164,11 +191,38 @@ describe('The places, as built', () => {
     expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
   })
 
-  it('shows each Test case’s latest verdict, an earlier one as earlier, and the suite’s last run with what it covers', () => {
+  it('shows each Test case’s latest verdict, an earlier one as earlier, and the whole suite as a compact status beside its count, opening its last run', () => {
     expect(suite).toContain(':mark="latestOf.get(t.id)?.verdict ?? \'never\'" :earlier="!!changedOf(t.id)"')
     expect(suite).toContain('data-test-case-changed')
-    expect(suite).toMatch(/data-suite-last-run[\s\S]*coverageWords\(status\.suite\.covers\)[\s\S]*testRunPath/)
-    expect(suite).toContain(':earlier="!status.suite.covers.whole"')
+    // No full-width banner: the status sits beside the count, in the toolbar, and links to the last run.
+    expect(suite).not.toMatch(/data-suite-last-run|data-suite-never-run/)
+    expect(suite).toMatch(/data-test-suite-toolbar[\s\S]*data-test-suite-count[\s\S]*<SuiteStatus[\s\S]*:run-path="status\.suite \? testRunPath\(ws\.id, workflow!\.id, status\.suite\.runId\) : null"[\s\S]*:running="running"[\s\S]*data-run-suite/)
+    const status = source('app/testRuns/SuiteStatus.vue')
+    expect(status).toMatch(/<NuxtLink\s+v-else-if="suite && runPath"\s+:to="runPath"/)
+    expect(status).toContain('suiteStatus(props.suite)')
+    expect(status).toContain(':title="said.detail ?? undefined"') // what changed since, for those who ask
+    // The overview says it the same way, beside its count.
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toMatch(/data-overview-test-count[\s\S]*<SuiteStatus/)
+  })
+
+  it('shows a suite, a Test case and the overview once how they fared is known too, so nothing moves as it arrives', () => {
+    expect(suite).toContain("(suite.value.testCases.length ? (status.value || statusError.value ? 'ready' : 'loading') : 'empty')")
+    const page = source('app/pages/w/[id]/workflows/[workflowId]/tests/[testCaseId].vue')
+    expect(page).toContain('const opened = computed(() => !!testCase.value && (!!results.value || !!resultsError.value))')
+    expect(page).toMatch(/v-else-if="!opened"[\s\S]*<TestCaseEditor[^>]*:history="history"/)
+    expect(results).not.toContain('useFetch') // its page reads them, with the Test case
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('v-else-if="suite.testCases.length && !testStatus && !testStatusError"')
+  })
+
+  it('says it’s running in place, from the click until the result, without moving anything: the same width, the result where it was', () => {
+    for (const [file, idle] of [[suite, 'Run the suite'], [results, 'Run it']] as const) {
+      expect(file).toContain('<Spinner v-if="running" />')
+      expect(file).toContain(`<span class="col-start-1 row-start-1" :class="{ invisible: running }">${idle}</span>`)
+      expect(file).toContain('<span class="col-start-1 row-start-1" :class="{ invisible: !running }">Running…</span>')
+    }
+    // The latest result stays where it is, quieter, under "Running it…" (laid over it, taking no room).
+    expect(results).toMatch(/:class="\{ 'opacity-30': running \}"[\s\S]*v-if="running" class="pointer-events-none absolute/)
+    expect(results).toContain('<template v-if="running"><Spinner />Running it…</template>')
   })
 
   it('keeps a Test case’s history a step away: its latest result first, earlier ones when asked, evidence on demand', () => {

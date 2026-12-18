@@ -32,12 +32,20 @@ import { catalogueKey } from '~/definitions/library'
 import { exampleFields } from '~/workflows/exampleEditor'
 import { testSuitePath } from '~/workflows/library'
 import { canonicalJson } from '#shared/features/exactJson'
+import type { ResultsHistory } from '~/testRuns/runner'
 import TestCaseResults from '~/testRuns/TestCaseResults.vue'
 import ExpectationEditor from './ExpectationEditor.vue'
 import TestValueDrawer from './TestValueDrawer.vue'
 import { type TestCaseRequest, createTestCaseEditor, formatValue, guidanceFor, placesOf, valueSummary } from './testCaseEditor'
 
-const props = defineProps<{ workflow: WorkflowDetail; workspaceId: string; testCase: TestCaseDetail | null; mayEdit: boolean }>()
+const props = defineProps<{
+  workflow: WorkflowDetail
+  workspaceId: string
+  testCase: TestCaseDetail | null
+  mayEdit: boolean
+  /** A saved Test case's results, as its page read them with it (none for a new one). */
+  history?: ResultsHistory | null
+}>()
 const emit = defineEmits<{ saved: [testCase: TestCaseDetail] }>()
 
 // --- This workspace's Definitions: what a Value is laid out and judged by ---
@@ -214,9 +222,9 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
         Beside it, apart from what's authored: how it has fared (evidence: its runs, as recorded; a saved
         Test case only), then what Orbit says about the Value as it is here (guidance: nothing runs)
       -->
-      <aside :aria-label="testCase ? 'How it has fared, and what Orbit says about it now' : 'What Orbit says about it now'" class="xl:pt-2" data-test-case-side>
+      <aside :aria-label="testCase && history ? 'How it has fared, and what Orbit says about it now' : 'What Orbit says about it now'" class="xl:pt-2" data-test-case-side>
         <TestCaseResults
-          v-if="testCase"
+          v-if="testCase && history"
           :key="testCase.current.revision"
           class="mb-8 border-b border-slate-200/80 pb-8"
           :workspace-id="workspaceId"
@@ -224,6 +232,7 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
           :test-case-id="testCase.id"
           :unsaved="dirty || saving"
           :label="label"
+          :history="history"
         />
         <section data-test-case-guidance>
           <h2 id="meet-title" class="text-sm font-semibold text-slate-900">What Orbit says about it now</h2>

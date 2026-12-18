@@ -120,7 +120,7 @@ One run takes at most **50** Test cases (`TEST_RUN_MAX`, provisional). Measured 
   - `POST runs` (the suite);
   - `POST :testCaseId/runs` (one Test case);
   - `GET runs/:runId`;
-  - `GET status` (each Test case's latest result and whether it's current; the latest suite run and whether it covers the suite);
+  - `GET status` (each Test case's latest result and whether it's current; the latest suite run, how its results came out, and whether it covers the suite);
   - `GET :testCaseId/results` (a Test case's history, newest first).
 
 ## How it's shown
@@ -128,20 +128,23 @@ One run takes at most **50** Test cases (`TEST_RUN_MAX`, provisional). Measured 
 The experience (`app/testRuns/`) says what the server recorded. It never decides a verdict.
 
 - **At a glance:** a verdict is always a word and a mark: Passed, Failed, Couldn't run, or Not run yet. Each result also has one line of why, such as "1 expected reason didn't occur" or "Expected success, but it was refused".
-- **Earlier is said as earlier:** a result from before its Test case changed, or before the Workflow ran differently, keeps its verdict, outlined and dashed, and says why it's from before. A suite run that doesn't cover the suite as it is now says what's new or changed since.
+- **Earlier is said as earlier:** a result from before its Test case changed, or before the Workflow ran differently, keeps its verdict, outlined and dashed, and says why it's from before.
+- **The whole suite, beside its count:** a compact status from its last run (`SuiteStatus`), linking to that run: "All tests passed", "1 of 2 failed", "1 of 2 couldn't run", or "Not run yet". When the last run doesn't cover the suite as it is now, no outcome is claimed: it says "Changed since last run", with what changed for those who ask (its title, and screen readers), and each Test case says it too. The same status shows on the overview, beside its count.
 - **Expected and what happened, apart:**
   - **Expected:** the revision's expectation, with whether each expected reason occurred.
   - **What happened:** the boundary's answer, as kept, and its Execution when there was one.
 
   They're shown side by side where there's room and stacked otherwise, never blended. A result that didn't pass shows them from the start; otherwise they're one click away.
 - **History, step by step:**
-  - **Test suite:** each Test case's latest verdict, and the whole suite's last run.
+  - **Test suite:** each Test case's latest verdict, and the whole suite's status beside its count.
   - **Each run:** its own page, a permanent record.
   - **Each Test case:** its latest result, then earlier results when asked.
 - **Running:**
   - **The whole suite:** run from the Test suite's own toolbar (a neutral button beside New Test case).
   - **One Test case:** run from its page ("Run it").
   - **Who and what:** every member may run. A run uses what's saved, so "Run it" waits while the Test case has unsaved changes.
+  - **While it runs:** it says so continuously, from the click until the result is shown. The run isn't over for the person until what was recorded has been read again, so the result replaces "Running…" in one step, never with the old result shown in between. The suite's status says "Running 7 Test cases…" in its place, and a Test case's latest result stays where it is, quieter, under "Running it…". Buttons keep their width.
+  - **Nothing moves as it loads:** a Test suite, a Test case and the overview are shown once how they fared is known too (or couldn't be read), so nothing pops in afterwards.
   - **The answer:** it's said only to whoever started the run, on that page.
   - **Refusals:** only the server's own refusals, not found and signed out mean nothing ran. Anything else is said as unconfirmed, and what was recorded is read again.
 - **Executions made by a Test run:** listed with the others, and said as given by a Test case (`inputSource` on an Execution's summary).

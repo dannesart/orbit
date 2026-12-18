@@ -271,7 +271,8 @@ describe('Results stay as recorded, and say whether they’re still current', ()
     let s = await status()
     expect(s.now).toEqual({ runnable: true, revision: w.revision() })
     expect(s.testCases.every((t) => t.latest?.runId === first.run.id && t.latest.current.testCase && t.latest.current.composition)).toBe(true)
-    expect(s.suite).toEqual({ runId: first.run.id, startedAt: first.run.startedAt, outcome: 'failed', intended: 6, covers: { composition: true, missing: [], changed: [], whole: true } })
+    expect(s.suite).toEqual({ runId: first.run.id, startedAt: first.run.startedAt, outcome: 'failed', intended: 6, counts: first.run.counts, covers: { composition: true, missing: [], changed: [], whole: true } })
+    expect(s.suite!.counts).toEqual({ passed: 3, failed: 2, notRun: 1 }) // how its results came out, as the run itself says
 
     // Moving a step and renaming the Workflow make a new draft revision, and change nothing that runs.
     await w.saveWorkflow(w.graph({ x: 120 }), 'Badges for everyone')

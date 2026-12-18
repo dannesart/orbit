@@ -317,8 +317,8 @@ export interface TestStatus {
   now: { runnable: true; revision: number } | { runnable: false; problems: string[] }
   /** Each Test case, oldest first, with its current revision and its latest result (null: it has never run). */
   testCases: { id: string; revision: number; latest: LatestResult | null }[]
-  /** The latest run of the whole suite, its outcome, and whether it covers the suite as it is now (null: never run). */
-  suite: { runId: string; startedAt: string; outcome: RunOutcome; intended: number; covers: SuiteCoverage } | null
+  /** The latest run of the whole suite, its outcome and how its results came out, and whether it covers the suite as it is now (null: never run). */
+  suite: { runId: string; startedAt: string; outcome: RunOutcome; intended: number; counts: { passed: number; failed: number; notRun: number }; covers: SuiteCoverage } | null
 }
 
 /**
@@ -371,6 +371,7 @@ export async function testStatus(db: Db, userId: string, workspaceId: string, wo
       const composition = sameAsNow(suiteRun.id, suiteRun.composition)
       suite = {
         runId: suiteRun.id, startedAt: suiteRun.startedAt.toISOString(), outcome: runOutcome(ran.map((r) => r.verdict)), intended: suiteRun.intended,
+        counts: { passed: ran.filter((r) => r.verdict === 'passed').length, failed: ran.filter((r) => r.verdict === 'failed').length, notRun: ran.filter((r) => r.verdict === 'not_run').length },
         covers: { composition, missing, changed, whole: composition && !missing.length && !changed.length },
       }
     }

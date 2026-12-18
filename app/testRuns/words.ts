@@ -9,7 +9,7 @@
 import type { DefinitionRef } from '#shared/features/definitions'
 import { issueWords } from '#shared/features/testCases'
 import type { Observation, RunOutcome, Verdict } from '#shared/features/testResults'
-import type { Currentness, ExpectationView, SuiteCoverage, TestResultView } from '~~/server/utils/testRuns'
+import type { Currentness, ExpectationView, SuiteCoverage, TestResultView, TestStatus } from '~~/server/utils/testRuns'
 import { statusOf } from '../definitions/library'
 
 /** A Test run's own address: its record, at any time. */
@@ -60,6 +60,22 @@ export function coverageWords(covers: SuiteCoverage): string {
   ].filter(Boolean)
   return `Since it ran: ${listWords(parts)}.`
 }
+
+/**
+ * The whole suite at a glance, beside its count (SuiteStatus), from its last run: how it came out, but
+ * only while that run covers the suite as it is now. Otherwise it changed since the last run (what changed
+ * is `detail`, and each Test case says it), and no outcome is claimed for a suite that didn't run.
+ */
+export type SuiteMark = 'passed' | 'failed' | 'incomplete' | 'changed' | 'never'
+export function suiteStatus(suite: TestStatus['suite']): { mark: SuiteMark; words: string; detail: string | null } {
+  if (!suite) return { mark: 'never', words: 'Not run yet', detail: null }
+  if (!suite.covers.whole) return { mark: 'changed', words: 'Changed since last run', detail: coverageWords(suite.covers) }
+  if (suite.outcome === 'passed') return { mark: 'passed', words: 'All tests passed', detail: null }
+  if (suite.outcome === 'failed') return { mark: 'failed', words: `${suite.counts.failed} of ${suite.intended} failed`, detail: null }
+  return { mark: 'incomplete', words: `${suite.counts.notRun} of ${suite.intended} couldn’t run`, detail: null }
+}
+/** While the whole suite runs, in its status's place. */
+export const suiteRunningWords = (testCases: number) => `Running ${plural(testCases, 'Test case')}…`
 
 /** One reason, and (for an expected one) whether it occurred: null when that isn't known. */
 export interface ReasonLine { words: string; met: boolean | null }

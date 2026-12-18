@@ -4,9 +4,12 @@
 // before the first. Every member may look and run them; whoever may change the Workflow may write them.
 //
 // At a glance: each Test case's latest verdict (an earlier one, from before the Test case or the Workflow
-// changed, says so: it's never shown as current), and the whole suite's last run, with whether it covers
-// the suite as it is now. A Test case that hasn't run hasn't passed or failed, and says so. The evidence
-// is a step away: in each run's own record, and in each Test case's history.
+// changed, says so: it's never shown as current), and beside the count the whole suite's status from its
+// last run (SuiteStatus: "All tests passed", "1 of 2 failed", or "Changed since last run" when that run no
+// longer covers the suite), opening it. A Test case that hasn't run hasn't passed or failed, and says so.
+// The evidence is a step away: in each run's own record, and in each Test case's history. Nothing moves
+// as the status arrives or is read again: the list is shown with it, and a run's result replaces
+// "Running…" in one step.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { TEST_DATA_NOTE, expectationWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
@@ -18,8 +21,9 @@ import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import { catalogueKey, statusOf } from '~/definitions/library'
 import { momentOf, personWords } from '~/executions/words'
 import { useTestRunner } from '~/testRuns/runner'
+import SuiteStatus from '~/testRuns/SuiteStatus.vue'
 import VerdictBadge from '~/testRuns/VerdictBadge.vue'
-import { OUTCOME_WORDS, UNCONFIRMED_TEST_RUN, changedSinceWords, countsWords, coverageWords, outcomeMark, testRunPath, testStatusKey } from '~/testRuns/words'
+import { UNCONFIRMED_TEST_RUN, changedSinceWords, suiteStatus, testRunPath, testStatusKey } from '~/testRuns/words'
 import { newTestCasePath, testCasePath, testSuiteKey } from '~/workflows/library'
 import { useWorkflowPlace } from '~/workflows/place'
 import WorkflowPlaceHeader from '~/workflows/WorkflowPlaceHeader.vue'
@@ -34,7 +38,11 @@ const { data: suite, error: suiteError, pending: suitePending, refresh } = useFe
   lazy: true,
   getCachedData: () => undefined,
 })
-const state = computed(() => (suite.value ? (suite.value.testCases.length ? 'ready' : 'empty') : suiteError.value && statusOf(suiteError.value) !== 404 ? 'failed' : suitePending.value ? 'loading' : 'failed'))
+// A suite with Test cases is shown once how they fared is known too (or couldn't be): everything arrives in
+// one step, so nothing moves when the status loads.
+const state = computed(() => (suite.value
+  ? (suite.value.testCases.length ? (status.value || statusError.value ? 'ready' : 'loading') : 'empty')
+  : suiteError.value && statusOf(suiteError.value) !== 404 ? 'failed' : suitePending.value ? 'loading' : 'failed'))
 const { data: catalogueAnswer } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${ws.value.id}/definitions/catalogue`, { key: catalogueKey(ws.value.id), lazy: true })
 const catalogue = computed(() => (catalogueAnswer.value ? definitionCatalogue(ws.value.id, catalogueAnswer.value) : null))
 const label = (ref: DefinitionRef) => catalogue.value?.label(ref) ?? `v${ref.version}`
@@ -52,15 +60,14 @@ const changedOf = (testCaseId: string) => {
 }
 
 // --- Running the whole suite: every member may; it runs what's saved, recorded whole ---
+// Running holds from the click until how the Test cases fared has been read again: the result replaces
+// "Running…" in one step, never a gap of the old status in between.
 const runner = useTestRunner(computed(() => ws.value.id), id)
 const running = runner.running
 const answer = runner.answer
 const canRun = computed(() => !!status.value?.now.runnable && !running.value)
-/** This page's own run, when it's the suite's last: its counts are known here. */
-const ranHere = computed(() => (answer.value?.kind === 'ran' && answer.value.run.id === status.value?.suite?.runId ? answer.value.run : null))
 async function runSuite() {
-  await runner.run()
-  await Promise.all([refreshStatus(), refresh()])
+  await runner.run(undefined, () => refreshStatus())
 }
 const retryingStatus = ref(false)
 async function retryStatus() {
@@ -100,7 +107,17 @@ async function retrySuite() {
           whoever may change the Workflow.
         -->
         <div v-if="state === 'ready' || state === 'empty'" class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-3" data-test-suite-toolbar>
-          <p class="text-sm text-slate-500" data-test-suite-count>{{ countWords(suite!.testCases.length) }}</p>
+          <!-- Its count, and beside it the whole suite at a glance: how its last run came out, opening it -->
+          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <p class="text-sm text-slate-500" data-test-suite-count>{{ countWords(suite!.testCases.length) }}</p>
+            <SuiteStatus
+              v-if="suite!.testCases.length && status"
+              :suite="status.suite"
+              :run-path="status.suite ? testRunPath(ws.id, workflow!.id, status.suite.runId) : null"
+              :test-cases="suite!.testCases.length"
+              :running="running"
+            />
+          </div>
           <div class="flex flex-wrap gap-3 max-sm:w-full">
             <button
               v-if="suite!.testCases.length"
@@ -111,8 +128,13 @@ async function retrySuite() {
               data-run-suite
               @click="runSuite"
             >
-              <WorkspaceNavIcon name="executions" class="size-4" />
-              {{ running ? 'Running…' : 'Run the suite' }}
+              <Spinner v-if="running" />
+              <WorkspaceNavIcon v-else name="executions" class="size-4" />
+              <!-- Both words hold the same place, so the button keeps its width while it runs -->
+              <span class="grid">
+                <span class="col-start-1 row-start-1" :class="{ invisible: running }">Run the suite</span>
+                <span class="col-start-1 row-start-1" :class="{ invisible: !running }">Running…</span>
+              </span>
             </button>
             <NuxtLink v-if="suite!.mayEdit" :to="newTestCasePath(ws.id, workflow!.id)" class="btn-outline max-sm:flex-1" data-new-test-case>
               <DefinitionsIcon name="plus" class="size-4" />
@@ -135,7 +157,7 @@ async function retrySuite() {
           <p v-else-if="answer.kind === 'signed_out'">You’ve been signed out. Sign in again, then run it.</p>
           <p v-else>{{ UNCONFIRMED_TEST_RUN }}</p>
         </div>
-        <p v-if="answer?.kind === 'ran'" class="sr-only" role="status">Ran: {{ countsWords(answer.run.counts) }}.</p>
+        <p v-if="answer?.kind === 'ran' && status" class="sr-only" role="status">It ran. {{ suiteStatus(status.suite).words }}.</p>
 
         <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" role="status" data-test-suite-loading><Spinner />Loading its Test cases…</div>
         <div v-else-if="state === 'failed'" class="max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-test-suite-failed>
@@ -157,27 +179,10 @@ async function retrySuite() {
         </div>
 
         <template v-else>
-          <!-- The whole suite's last run: its outcome, and whether it covers the suite as it is now -->
           <div v-if="statusError && !status" class="mt-4 text-sm text-slate-600" role="alert" data-suite-status-failed>
             How its Test cases fared couldn’t be loaded. Nothing was changed.
             <button type="button" class="link" :disabled="retryingStatus" @click="retryStatus">{{ retryingStatus ? 'Trying again…' : 'Try again' }}</button>
           </div>
-          <div
-            v-else-if="status?.suite"
-            class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-200/70"
-            :data-outcome="status.suite.outcome"
-            data-suite-last-run
-          >
-            <VerdictBadge :mark="outcomeMark(status.suite.outcome)" :words="OUTCOME_WORDS[status.suite.outcome]" :earlier="!status.suite.covers.whole" />
-            <p class="min-w-0 flex-1 text-sm text-slate-700">
-              <span class="font-medium text-slate-900">The whole suite’s last run</span>
-              <span class="text-slate-500"> · {{ momentOf(status.suite.startedAt) }}</span>
-              <span v-if="ranHere" data-suite-counts> · {{ countsWords(ranHere.counts) }}</span>
-              <span class="block" :class="status.suite.covers.whole ? 'text-slate-500' : 'text-amber-800'" data-suite-coverage>{{ coverageWords(status.suite.covers) }}</span>
-            </p>
-            <NuxtLink :to="testRunPath(ws.id, workflow!.id, status.suite.runId)" class="link text-sm max-sm:basis-full" data-suite-open-run>Open this run</NuxtLink>
-          </div>
-          <p v-else-if="status" class="mt-4 text-sm text-slate-500" data-suite-never-run>The whole suite hasn’t run yet.</p>
 
           <ul class="mt-4 flex flex-col divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card" :aria-busy="running" data-test-case-list>
             <li v-for="t in suite!.testCases" :key="t.id">
@@ -204,7 +209,7 @@ async function retrySuite() {
                   <span class="block">{{ momentOf(t.updatedAt) }} · {{ personWords(t.updatedBy) }}</span>
                 </span>
                 <!-- One width for every verdict where there's room, so the column beside it holds still; on phones, the name has the room -->
-                <span v-if="status" class="flex shrink-0 justify-end sm:w-[7.5rem]">
+                <span v-if="status" class="flex shrink-0 justify-end transition-opacity sm:w-[7.5rem]" :class="{ 'opacity-40': running }">
                   <VerdictBadge :mark="latestOf.get(t.id)?.verdict ?? 'never'" :earlier="!!changedOf(t.id)" data-test-case-verdict />
                 </span>
                 <DefinitionsIcon name="chevron" class="size-4 shrink-0 text-slate-300" />
