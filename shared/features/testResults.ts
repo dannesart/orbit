@@ -68,6 +68,17 @@ export interface Judgement {
   readonly met: readonly boolean[] | null
 }
 
+/**
+ * The same reason: the same problem at exactly the same place, name by name. Nothing is copied: a
+ * place's names are compared where they are, from the deepest, so reasons that share a long parent
+ * place are told apart by their own names before the parent is compared.
+ */
+function sameIssue(a: { readonly problem: string; readonly path: readonly string[] }, b: { readonly problem: string; readonly path: readonly string[] }): boolean {
+  if (a.problem !== b.problem || a.path.length !== b.path.length) return false
+  for (let i = a.path.length - 1; i >= 0; i--) if (a.path[i] !== b.path[i]) return false
+  return true
+}
+
 /** Only the issue's own kinds and place: what Orbit's Issue says, in a fixed shape. */
 function issueOf(i: Issue): Issue {
   switch (i.problem) {
@@ -129,10 +140,10 @@ export function judge(expectation: Expectation, seen: Seen): Judgement {
     const met = seen.kind === 'refused' && seen.rejection.reason === 'too_large' && seen.rejection.limit === expectation.limit
     return { verdict: met ? 'passed' : 'failed', observed, met: null }
   }
-  // Every one of the boundary's reasons, before any is left out of the evidence.
+  // Every one of the boundary's reasons, before any is left out of the evidence, compared where they
+  // are: deciding makes no copy of any reason or place, however many there are and however long.
   const actual = seen.kind === 'refused' && seen.rejection.reason === 'invalid_value' ? seen.rejection.issues : null
-  const occurred = new Set(actual?.map((a) => JSON.stringify([a.problem, a.path])) ?? [])
-  const met = expectation.issues.map((e) => occurred.has(JSON.stringify([e.problem, e.path])))
+  const met = expectation.issues.map((e) => !!actual && actual.some((a) => sameIssue(a, e)))
   return { verdict: actual && met.every(Boolean) ? 'passed' : 'failed', observed, met }
 }
 

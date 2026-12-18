@@ -1,11 +1,11 @@
 // Test results (Mission 9.3.3): Orbit's one judgement of a Test case's expectation against what the
 // boundary did (shared/features/testResults.ts), and what counts as "the same thing runs"
 // (executableComposition). Pure: no database.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { type FrozenStep, executableComposition, sameExecutable } from '../server/execution/run'
 import type { Rejection } from '../shared/features/acceptance'
-import type { Issue } from '../shared/features/definitions'
-import type { Expectation } from '../shared/features/testCases'
+import { type DefinitionVersion, type Field, type Issue, validate } from '../shared/features/definitions'
+import { type Expectation, parseExpectation } from '../shared/features/testCases'
 import { utf8Bytes } from '../shared/features/exactJson'
 import { OBSERVED_ISSUES_BYTES, OBSERVED_ISSUES_KEPT, type Seen, judge, keptIssues, runOutcome } from '../shared/features/testResults'
 
@@ -108,6 +108,54 @@ describe('A Test result compares an expectation with what the boundary did', () 
     expect(keptWide).toEqual(wide.slice(0, keptWide.length))
     expect(compact(keptWide)).toBeLessThanOrEqual(OBSERVED_ISSUES_BYTES)
     expect(compact(wide.slice(0, keptWide.length + 1))).toBeGreaterThan(OBSERVED_ISSUES_BYTES)
+  })
+
+  it('judges many reasons that share one long parent place where they are: the right verdicts and flags, and no copy of any place', () => {
+    // As the boundary gives them: validate() builds every reason's place on its parent's own names.
+    // Fifteen nested objects, each named with 4,000 characters (a parent place of 60,000), holding
+    // 2,000 unexpected properties and missing one: 2,001 reasons, every one under that parent.
+    const names = Array.from({ length: 15 }, (_, i) => `${'n'.repeat(3_999)}${String.fromCharCode(97 + i)}`)
+    const nest = (i: number): Field => ({ name: names[i]!, type: 'object', fields: i + 1 < names.length ? [nest(i + 1)] : [{ name: 'code', type: 'string' }] })
+    const definition: DefinitionVersion = { ...PERSON, name: 'Deep', workspaceId: null, fields: [nest(0)] }
+    const bottom = Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`extra${i}`, 0]))
+    const issues = validate(definition, names.reduceRight<Record<string, unknown>>((inner, name) => ({ [name]: inner }), bottom))
+    expect(issues).toHaveLength(2_001)
+    expect(issues[0]).toEqual({ problem: 'missing', path: [...names, 'code'], expected: 'string' })
+    expect(issues.every((i) => i.path.length === 16 && i.path.slice(0, 15).every((n, k) => n === names[k]))).toBe(true)
+
+    // Expectations a Test case can hold, read as from its revision: their places are their own strings,
+    // equal to the boundary's by content only.
+    const read = (expected: Array<{ problem: 'missing' | 'unexpected'; path: string[] }>): Expectation => {
+      const parsed = parseExpectation(JSON.parse(JSON.stringify({ kind: 'refused', reason: 'invalid_value', issues: expected })))
+      if (!parsed.ok) throw new Error(parsed.problems.join(' '))
+      return parsed.value
+    }
+    const at = (...path: string[]) => ({ problem: 'unexpected' as const, path })
+    const almost = [`${names[0]!.slice(0, -1)}z`, ...names.slice(1)] // another parent, by the last character of the name compared last
+    const passes = read([at(...names, 'extra0'), at(...names, 'extra1999'), { problem: 'missing', path: [...names, 'code'] }])
+    const fails = read([
+      at(...names, 'extra1000'), // occurred
+      at(...names, 'extra2000'), // no such property
+      at(...almost, 'extra1000'),
+      at(...names.slice(1), 'extra1000'), // one name shorter
+      { problem: 'missing', path: [...names, 'extra1000'] }, // the same place, another problem
+    ])
+
+    // Judged on every reason, compared where they are: what's serialized is at most the evidence kept
+    // and the one reason that ended it (here the first reason, alone larger than the bound), never a
+    // copy per reason (2,001 places of 60,000 characters would be over 120 million, per judgement).
+    const oneReason = JSON.stringify(issues[0]).length
+    const stringify = vi.spyOn(JSON, 'stringify') // calls through
+    const passed = judge(passes, invalid(...issues))
+    const failed = judge(fails, invalid(...issues))
+    const serialized = stringify.mock.results.reduce((n, r) => n + (typeof r.value === 'string' ? r.value.length : 0), 0)
+    stringify.mockRestore()
+    expect(serialized).toBeLessThanOrEqual(2 * (OBSERVED_ISSUES_BYTES + oneReason))
+    expect(passed.met).toEqual([true, true, true])
+    expect(passed.verdict).toBe('passed')
+    expect(failed.met).toEqual([true, false, false, false, false])
+    expect(failed.verdict).toBe('failed')
+    expect(failed.observed).toEqual({ kind: 'refused', reason: 'invalid_value', issues: [], total: 2_001 })
   })
 
   it('keeps only the boundary’s kinds and places: never a Value', () => {

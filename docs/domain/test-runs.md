@@ -44,7 +44,7 @@ A result keeps:
 - its verdict;
 - for an expected refusal for `invalid_value`, **whether each expected reason occurred**: one flag per reason, in the expectation's order (`expected_met`). The reasons themselves stay in the Test case's immutable revision.
 
-**Reasons are judged before any are left out.** Whether each expected reason occurred is decided on every reason the boundary gave, and recorded for every expected reason.
+**Reasons are judged before any are left out.** Whether each expected reason occurred is decided on every reason the boundary gave, and recorded for every expected reason. Reasons are compared where they are: the problem, then the place name by name, from the deepest name. Deciding copies no reason or place, however many reasons share a long parent place.
 
 **Kept reasons are bounded twice.** The evidence keeps only the first of the boundary's reasons, in its order, with how many there were:
 - **by number:** at most 200;
@@ -98,7 +98,7 @@ One run takes at most **50** Test cases (`TEST_RUN_MAX`, provisional). Measured 
 **Answers and memory are bounded per result, so in aggregate:**
 - **Runs and histories:** a view shows a result's kept evidence (at most 8 KiB) and its expectation, whose expected reasons are cut in the database at 8 KiB (`EXPECTED_SHOWN_BYTES`), with how many there are and every flag. A run's answer is at most about 50 × 16 KiB. One Test case's history of 50 results, measured: 606 KiB, read in 8 queries.
 - **Status:** it carries no evidence or expectations: 14 KiB for 50 Test cases.
-- **Memory:** a run holds the expectations and Values of ten Test cases at a time, and one Test case's full set of the boundary's reasons at a time. Heap growth was at most 74 MB in the worst case measured.
+- **Memory:** a run holds the expectations and Values of ten Test cases at a time, and one Test case's full set of the boundary's reasons at a time. Heap growth was at most 74 MB in the worst case measured. Judging at Orbit's bounds (a 256 KiB Value with 12,801 reasons under one 120,000-character parent place, and a 469 KiB expectation) took 3 ms with no measurable heap growth.
 
 - **What dominates in production is the database round trips:** 11 fixed, one per 10 Values read (`VALUES_READ_AT_ONCE`), and one per accepted Input (its Execution).
 - **Why chunks of 10:** reading every Value at once saves a few round trips but holds up to 50 Values in memory at once. In the worst case the process grew to 370–520 MB, against about 300 MB in chunks of 10.
