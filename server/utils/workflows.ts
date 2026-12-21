@@ -214,7 +214,7 @@ async function standing(db: Queryable, userId: string, workspaceId: string): Pro
  * The workspace's Workflows, for one of its members: alphabetical by name (then oldest first, so two
  * with one name keep their order), each as its draft has it. Null for anyone else.
  */
-export async function listWorkflows(db: Db, userId: string, workspaceId: string): Promise<WorkflowLibrary | null> {
+export async function listWorkflows(db: Queryable, userId: string, workspaceId: string): Promise<WorkflowLibrary | null> {
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null
   const rows = await db<{ id: string; name: string; description: string; steps: number; revision: number; createdAt: Date; updatedAt: Date }[]>`
@@ -231,7 +231,7 @@ export async function listWorkflows(db: Db, userId: string, workspaceId: string)
 }
 
 /** One Workflow with its draft, for a member of its workspace; null for anyone else, or a Workflow that isn't here. */
-export async function getWorkflow(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<WorkflowDetail | null> {
+export async function getWorkflow(db: Queryable, userId: string, workspaceId: string, workflowId: string): Promise<WorkflowDetail | null> {
   if (!isOrbitId(workflowId)) return null
   const actor = await standing(db, userId, workspaceId)
   if (!actor) return null

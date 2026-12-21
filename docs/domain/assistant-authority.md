@@ -12,15 +12,16 @@ How a person's assistant (such as Claude) comes to be allowed to do anything in 
 
 **Assistant connection.** A link a person makes between their own Orbit account and an external assistant, through Orbit's sign-in and consent. It belongs to that person only and lasts at most 90 days from consent. A connection establishes **identity**: requests come from this assistant, acting for this person. It establishes nothing else.
 
-**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are three, each changing nothing:
+**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are four, each changing nothing:
 - **Read Definitions:** find and read the workspace's Definitions;
 - **Read Features:** find and read the specifications of the Features available in the workspace;
-- **Read Knowledge:** find, search and read the workspace's Knowledge documents.
+- **Read Knowledge:** find, search and read the workspace's Knowledge documents;
+- **Read Workflows:** find and read the workspace's Workflows with their applied Mappings, their Executions, and their Test suites, runs and results.
 
 Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another.
 
 **Capability class.** Every capability belongs to exactly one class:
-- **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge);
+- **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge, Read Workflows);
 - **sensitive read**;
 - **write**;
 - **execution**.
@@ -46,7 +47,7 @@ An assistant may use a capability in a workspace only while **all** of these hol
 
 1. **Its connection is active.** It hasn't been disconnected, replaced or revoked, and consent hasn't run out.
 2. **Its person is a member** of the workspace, by the same membership under which they let it take part.
-3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, its Feature Library and its Knowledge, so Read Definitions, Read Features and Read Knowledge are open to every member's assistant.
+3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, its Feature Library, its Knowledge and every Workflow's places (its overview, Test suite and Executions), so Read Definitions, Read Features, Read Knowledge and Read Workflows are open to every member's assistant.
 4. **The workspace's policy permits the capability**, now.
 5. **The person has let that connection take part in that workspace**, and hasn't ended it.
 
@@ -196,10 +197,23 @@ The Knowledge domain's meanings hold for assistants as for people, and assistant
 
 **Bounded, and said so.** A listing is paged, and shows each document's newest revisions with how many it has. A search returns a bounded number of matches with how many matched. A revision's content is never cut.
 
+## Read Workflows
+
+An ordinary read (Mission 10.1), independent of the others, added by migration 025. Like every capability it starts disabled: no existing connection or participation gains it until the workspace's Owner permits it. What an authorized assistant may learn is what members see in a Workflow's places, read with the same reads their pages use (`server/assistant/workflow-tools.ts`):
+
+- **Workflows:** which exist (paged), and for one: its saved draft revision, whether it can run now (with Orbit's reasons when not), and its journey from its Input along its connections: exact Feature versions, the Definition version its Input starts with, and each Transform's applied Mapping version (its contracts and how each output property is made, constants included) beside how its Mapping draft stands. Steps not connected are listed apart.
+- **Executions:** the newest runs (of the workspace, or of one Workflow), and one run exactly as recorded: each step's outcome as the execution boundary decided it, what it was handed and handed on, and how its Input was given (by a person or a Test case).
+- **Test suites, results and runs:** each Test case's expectation and latest verdict with whether that result is still current; the latest whole-suite run with whether it covers the suite as it is now; a Test case's results, and a whole Test run, each exactly as recorded.
+
+**One truth.** Verdicts, the per-reason flags, currentness and coverage are Orbit's own judgements, passed on as they are. Assistants are told what they mean, and never to re-judge them; Orbit has no measure of "tested enough", so any such assessment is the assistant's own, and it says so.
+
+**No Values.** No Value reaches an assistant: not a Workflow's Input sample (or legacy Example data), not a Test case's Value, and none from a run (Orbit keeps none). A place can name a key of a Value (an unexpected property), as Orbit's own evidence does.
+
+**Bounded, and said so.** Workflows and Test cases are paged; Executions and a Test case's results are the newest 50; a Test run has at most 50 results; kept reasons and expected reasons are bounded as they are for people.
+
 ## Not covered here
 
 These don't exist yet:
-- Workflow access;
 - writing Knowledge, or proposing changes to it;
 - Definition descriptions and examples;
 - sensitive reads, editing and execution;

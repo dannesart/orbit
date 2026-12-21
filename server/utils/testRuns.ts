@@ -274,11 +274,14 @@ async function isMember(db: Queryable, userId: string, workspaceId: string): Pro
 
 /** One Test run, as recorded, for any member of its workspace; null for anyone else, another Workflow's, or an unknown id. */
 export async function getTestRun(db: Db, userId: string, workspaceId: string, workflowId: string, runId: string): Promise<TestRunView | null> {
+  return db.begin('isolation level repeatable read read only', (tx) => readTestRun(tx, userId, workspaceId, workflowId, runId))
+}
+
+/** getTestRun, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readTestRun(tx: Queryable, userId: string, workspaceId: string, workflowId: string, runId: string): Promise<TestRunView | null> {
   if (!isOrbitId(workflowId) || !isOrbitId(runId)) return null
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    if (!(await isMember(tx, userId, workspaceId))) return null
-    return readRun(tx, workspaceId, workflowId, runId, userId)
-  })
+  if (!(await isMember(tx, userId, workspaceId))) return null
+  return readRun(tx, workspaceId, workflowId, runId, userId)
 }
 
 /** Whether a result still says something about the Test case and the Workflow as they are now. */
@@ -327,56 +330,59 @@ export interface TestStatus {
  * said beside it, never by changing or hiding it.
  */
 export async function testStatus(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<TestStatus | null> {
-  if (!isOrbitId(workflowId)) return null
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    if (!(await isMember(tx, userId, workspaceId))) return null
-    const frozen = await freezeWorkflow(tx, workspaceId, workflowId, 'test_case')
-    if (!frozen.ok && frozen.reason === 'not_found') return null
-    const nowComposition = frozen.ok ? frozen.composition : null
-    const runsNow = new Map<string, boolean>()
-    const sameAsNow = (runId: string, composition: FrozenStep[]) => {
-      if (!runsNow.has(runId)) runsNow.set(runId, !!nowComposition && sameExecutable(composition, nowComposition))
-      return runsNow.get(runId)!
-    }
-    const cases = await currentCases(tx, workspaceId, workflowId, undefined)
-    const latest = await tx<{ testCaseId: string; testCaseRevision: number; verdict: Verdict; runId: string; scope: 'suite' | 'case'; startedAt: Date; workflowRevision: number; composition: FrozenStep[] }[]>`
-      SELECT DISTINCT ON (x.test_case_id) x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", x.verdict,
-        r.id AS "runId", r.scope, r.started_at AS "startedAt", r.workflow_revision AS "workflowRevision", r.composition
-      FROM orbit.test_results x JOIN orbit.test_runs r ON r.id = x.test_run_id
-      WHERE x.workspace_id = ${workspaceId} AND x.workflow_id = ${workflowId}
-      ORDER BY x.test_case_id, r.started_at DESC, r.id DESC`
-    const latestOf = new Map(latest.map((l) => [l.testCaseId, l]))
-    const testCases = cases.map((c) => {
-      const l = latestOf.get(c.id)
-      return {
-        id: c.id, revision: c.revision,
-        latest: l
-          ? { runId: l.runId, scope: l.scope, startedAt: l.startedAt.toISOString(), workflowRevision: l.workflowRevision, testCaseRevision: l.testCaseRevision, verdict: l.verdict,
-              current: { testCase: l.testCaseRevision === c.revision, composition: sameAsNow(l.runId, l.composition) } }
-          : null,
-      }
-    })
+  return db.begin('isolation level repeatable read read only', (tx) => readTestStatus(tx, userId, workspaceId, workflowId))
+}
 
-    const [suiteRun] = await tx<{ id: string; startedAt: Date; intended: number; composition: FrozenStep[] }[]>`
-      SELECT r.id, r.started_at AS "startedAt", r.intended, r.composition FROM orbit.test_runs r
-      WHERE r.workspace_id = ${workspaceId} AND r.workflow_id = ${workflowId} AND r.scope = 'suite'
-      ORDER BY r.started_at DESC, r.id DESC LIMIT 1`
-    let suite: TestStatus['suite'] = null
-    if (suiteRun) {
-      const ran = await tx<{ testCaseId: string; revision: number; verdict: Verdict }[]>`
-        SELECT test_case_id AS "testCaseId", test_case_revision AS revision, verdict FROM orbit.test_results WHERE test_run_id = ${suiteRun.id} ORDER BY position`
-      const ranAt = new Map(ran.map((r) => [r.testCaseId, r.revision]))
-      const missing = cases.filter((c) => !ranAt.has(c.id)).map((c) => c.id)
-      const changed = cases.filter((c) => ranAt.has(c.id) && ranAt.get(c.id) !== c.revision).map((c) => c.id)
-      const composition = sameAsNow(suiteRun.id, suiteRun.composition)
-      suite = {
-        runId: suiteRun.id, startedAt: suiteRun.startedAt.toISOString(), outcome: runOutcome(ran.map((r) => r.verdict)), intended: suiteRun.intended,
-        counts: { passed: ran.filter((r) => r.verdict === 'passed').length, failed: ran.filter((r) => r.verdict === 'failed').length, notRun: ran.filter((r) => r.verdict === 'not_run').length },
-        covers: { composition, missing, changed, whole: composition && !missing.length && !changed.length },
-      }
+/** testStatus, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readTestStatus(tx: Queryable, userId: string, workspaceId: string, workflowId: string): Promise<TestStatus | null> {
+  if (!isOrbitId(workflowId)) return null
+  if (!(await isMember(tx, userId, workspaceId))) return null
+  const frozen = await freezeWorkflow(tx, workspaceId, workflowId, 'test_case')
+  if (!frozen.ok && frozen.reason === 'not_found') return null
+  const nowComposition = frozen.ok ? frozen.composition : null
+  const runsNow = new Map<string, boolean>()
+  const sameAsNow = (runId: string, composition: FrozenStep[]) => {
+    if (!runsNow.has(runId)) runsNow.set(runId, !!nowComposition && sameExecutable(composition, nowComposition))
+    return runsNow.get(runId)!
+  }
+  const cases = await currentCases(tx, workspaceId, workflowId, undefined)
+  const latest = await tx<{ testCaseId: string; testCaseRevision: number; verdict: Verdict; runId: string; scope: 'suite' | 'case'; startedAt: Date; workflowRevision: number; composition: FrozenStep[] }[]>`
+    SELECT DISTINCT ON (x.test_case_id) x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", x.verdict,
+      r.id AS "runId", r.scope, r.started_at AS "startedAt", r.workflow_revision AS "workflowRevision", r.composition
+    FROM orbit.test_results x JOIN orbit.test_runs r ON r.id = x.test_run_id
+    WHERE x.workspace_id = ${workspaceId} AND x.workflow_id = ${workflowId}
+    ORDER BY x.test_case_id, r.started_at DESC, r.id DESC`
+  const latestOf = new Map(latest.map((l) => [l.testCaseId, l]))
+  const testCases = cases.map((c) => {
+    const l = latestOf.get(c.id)
+    return {
+      id: c.id, revision: c.revision,
+      latest: l
+        ? { runId: l.runId, scope: l.scope, startedAt: l.startedAt.toISOString(), workflowRevision: l.workflowRevision, testCaseRevision: l.testCaseRevision, verdict: l.verdict,
+            current: { testCase: l.testCaseRevision === c.revision, composition: sameAsNow(l.runId, l.composition) } }
+        : null,
     }
-    return { now: frozen.ok ? { runnable: true, revision: frozen.revision } : { runnable: false, problems: frozen.problems }, testCases, suite }
   })
+
+  const [suiteRun] = await tx<{ id: string; startedAt: Date; intended: number; composition: FrozenStep[] }[]>`
+    SELECT r.id, r.started_at AS "startedAt", r.intended, r.composition FROM orbit.test_runs r
+    WHERE r.workspace_id = ${workspaceId} AND r.workflow_id = ${workflowId} AND r.scope = 'suite'
+    ORDER BY r.started_at DESC, r.id DESC LIMIT 1`
+  let suite: TestStatus['suite'] = null
+  if (suiteRun) {
+    const ran = await tx<{ testCaseId: string; revision: number; verdict: Verdict }[]>`
+      SELECT test_case_id AS "testCaseId", test_case_revision AS revision, verdict FROM orbit.test_results WHERE test_run_id = ${suiteRun.id} ORDER BY position`
+    const ranAt = new Map(ran.map((r) => [r.testCaseId, r.revision]))
+    const missing = cases.filter((c) => !ranAt.has(c.id)).map((c) => c.id)
+    const changed = cases.filter((c) => ranAt.has(c.id) && ranAt.get(c.id) !== c.revision).map((c) => c.id)
+    const composition = sameAsNow(suiteRun.id, suiteRun.composition)
+    suite = {
+      runId: suiteRun.id, startedAt: suiteRun.startedAt.toISOString(), outcome: runOutcome(ran.map((r) => r.verdict)), intended: suiteRun.intended,
+      counts: { passed: ran.filter((r) => r.verdict === 'passed').length, failed: ran.filter((r) => r.verdict === 'failed').length, notRun: ran.filter((r) => r.verdict === 'not_run').length },
+      covers: { composition, missing, changed, whole: composition && !missing.length && !changed.length },
+    }
+  }
+  return { now: frozen.ok ? { runnable: true, revision: frozen.revision } : { runnable: false, problems: frozen.problems }, testCases, suite }
 }
 
 /** One result in a Test case's history: the run it was part of, and how it stands now. */
@@ -395,33 +401,36 @@ export interface TestCaseResult extends TestResultView {
  * Workflow's. Every earlier result stays exactly as it was recorded.
  */
 export async function testCaseResults(db: Db, userId: string, workspaceId: string, workflowId: string, testCaseId: string): Promise<{ results: TestCaseResult[] } | null> {
+  return db.begin('isolation level repeatable read read only', (tx) => readTestCaseResults(tx, userId, workspaceId, workflowId, testCaseId))
+}
+
+/** testCaseResults, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readTestCaseResults(tx: Queryable, userId: string, workspaceId: string, workflowId: string, testCaseId: string): Promise<{ results: TestCaseResult[] } | null> {
   if (!isOrbitId(workflowId) || !isOrbitId(testCaseId)) return null
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    if (!(await isMember(tx, userId, workspaceId))) return null
-    const [current] = await currentCases(tx, workspaceId, workflowId, testCaseId)
-    if (!current) return null
-    const frozen = await freezeWorkflow(tx, workspaceId, workflowId, 'test_case')
-    const nowComposition = frozen.ok ? frozen.composition : null
-    const rows = await tx<(ResultRow & { runId: string; scope: 'suite' | 'case'; revision: number; composition: FrozenStep[]; startedAt: Date; startedBy: string; byMember: boolean; byName: string | null })[]>`
-      SELECT x.position, x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", v.name,
-        v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", ${EXPECTATION_SHOWN(tx)} AS expectation,
-        x.verdict, x.observed, x.expected_met AS met, x.execution_id AS "executionId",
-        r.id AS "runId", r.scope, r.workflow_revision AS revision, r.composition, r.started_at AS "startedAt", r.started_by AS "startedBy",
-        (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
-      FROM orbit.test_results x
-      JOIN orbit.test_runs r ON r.id = x.test_run_id
-      JOIN orbit.test_case_revisions v ON v.test_case_id = x.test_case_id AND v.revision = x.test_case_revision
-      JOIN orbit.users u ON u.id = r.started_by
-      LEFT JOIN orbit.memberships m ON m.user_id = r.started_by AND m.workspace_id = r.workspace_id
-      WHERE x.workspace_id = ${workspaceId} AND x.workflow_id = ${workflowId} AND x.test_case_id = ${testCaseId}
-      ORDER BY r.started_at DESC, r.id DESC
-      LIMIT ${TEST_RESULTS_SHOWN}`
-    return {
-      results: rows.map((r) => ({
-        ...resultOf(r), runId: r.runId, scope: r.scope, startedAt: r.startedAt.toISOString(),
-        startedBy: { you: r.startedBy === userId, name: r.byMember ? r.byName : null }, workflowRevision: r.revision,
-        current: { testCase: r.testCaseRevision === current.revision, composition: !!nowComposition && sameExecutable(r.composition, nowComposition) },
-      })),
-    }
-  })
+  if (!(await isMember(tx, userId, workspaceId))) return null
+  const [current] = await currentCases(tx, workspaceId, workflowId, testCaseId)
+  if (!current) return null
+  const frozen = await freezeWorkflow(tx, workspaceId, workflowId, 'test_case')
+  const nowComposition = frozen.ok ? frozen.composition : null
+  const rows = await tx<(ResultRow & { runId: string; scope: 'suite' | 'case'; revision: number; composition: FrozenStep[]; startedAt: Date; startedBy: string; byMember: boolean; byName: string | null })[]>`
+    SELECT x.position, x.test_case_id AS "testCaseId", x.test_case_revision AS "testCaseRevision", v.name,
+      v.input_definition_id AS "definitionId", v.input_definition_version AS "definitionVersion", ${EXPECTATION_SHOWN(tx)} AS expectation,
+      x.verdict, x.observed, x.expected_met AS met, x.execution_id AS "executionId",
+      r.id AS "runId", r.scope, r.workflow_revision AS revision, r.composition, r.started_at AS "startedAt", r.started_by AS "startedBy",
+      (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
+    FROM orbit.test_results x
+    JOIN orbit.test_runs r ON r.id = x.test_run_id
+    JOIN orbit.test_case_revisions v ON v.test_case_id = x.test_case_id AND v.revision = x.test_case_revision
+    JOIN orbit.users u ON u.id = r.started_by
+    LEFT JOIN orbit.memberships m ON m.user_id = r.started_by AND m.workspace_id = r.workspace_id
+    WHERE x.workspace_id = ${workspaceId} AND x.workflow_id = ${workflowId} AND x.test_case_id = ${testCaseId}
+    ORDER BY r.started_at DESC, r.id DESC
+    LIMIT ${TEST_RESULTS_SHOWN}`
+  return {
+    results: rows.map((r) => ({
+      ...resultOf(r), runId: r.runId, scope: r.scope, startedAt: r.startedAt.toISOString(),
+      startedBy: { you: r.startedBy === userId, name: r.byMember ? r.byName : null }, workflowRevision: r.revision,
+      current: { testCase: r.testCaseRevision === current.revision, composition: !!nowComposition && sameExecutable(r.composition, nowComposition) },
+    })),
+  }
 }

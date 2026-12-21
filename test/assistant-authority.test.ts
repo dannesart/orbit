@@ -22,6 +22,7 @@ const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
 const READ = 'read_definitions' as const
 const FEATURES = 'read_features' as const
 const KNOWLEDGE = 'read_knowledge' as const
+const WORKFLOWS = 'read_workflows' as const
 
 let db: Awaited<ReturnType<typeof startTestDatabase>>
 const sql = () => db.sql
@@ -67,14 +68,15 @@ describe('authority rules', () => {
     expect(mayChangeAssistantPolicy({ userId: 's', role: 'admin', owner: false })).toBe(false)
     expect(mayChangeAssistantPolicy({ userId: 'm', role: 'member', owner: false })).toBe(false)
     for (const role of ['admin', 'member'] as const) {
-      for (const capability of [READ, FEATURES, KNOWLEDGE]) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, capability)).toBe(true)
+      for (const capability of [READ, FEATURES, KNOWLEDGE, WORKFLOWS]) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, capability)).toBe(true)
     }
   })
 
   it('lets participation cover ordinary reads only: never sensitive reads, writes or execution, nor anything unknown', () => {
     expect(PARTICIPATION_COVERS).toEqual(['read'])
-    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read']]) // all ordinary reads
+    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read'], [WORKFLOWS, 'read']]) // all ordinary reads
     expect(participationCovers(KNOWLEDGE)).toBe(true)
+    expect(participationCovers(WORKFLOWS)).toBe(true)
     expect(participationCovers(READ)).toBe(true)
     expect(participationCovers(FEATURES)).toBe(true)
     // Capabilities of other classes, as they'd be described, are never covered.
@@ -95,6 +97,7 @@ describe('workspace policy', () => {
       expect.objectContaining({ capability: READ, label: 'Read Definitions', enabled: false }),
       expect.objectContaining({ capability: FEATURES, label: 'Read Features', description: 'Discover and read Feature specifications.', enabled: false }),
       expect.objectContaining({ capability: KNOWLEDGE, label: 'Read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false }),
+      expect.objectContaining({ capability: WORKFLOWS, label: 'Read Workflows', enabled: false }), // a new capability: disabled until the owner permits it
     ] })
     for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, FEATURES, true), who).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
@@ -323,7 +326,7 @@ describe('ownership and deletion', () => {
 
     expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
     expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull() // the former owner is still a member
-    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }] })
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }, { capability: WORKFLOWS, enabled: false }] })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true })
     expect(await participations(w.conn.member.id, w.ws)).toEqual([null])

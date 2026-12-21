@@ -143,20 +143,23 @@ async function currentRevisions(db: Queryable, workspaceId: string, workflowId: 
 
 /** A Workflow's Test suite, for a member of its workspace; null for anyone else, or a Workflow that isn't here. */
 export async function listTestCases(db: Db, userId: string, workspaceId: string, workflowId: string): Promise<TestSuite | null> {
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    const actor = await standing(tx, userId, workspaceId)
-    if (!actor) return null
-    const workflow = await workflowOf(tx, workspaceId, workflowId)
-    if (!workflow) return null
-    const rows = await currentRevisions(tx, workspaceId, workflowId, null, false)
-    return {
-      testCases: rows.map((r) => ({
-        id: r.testCaseId, name: r.name, revision: r.revision, definition: { id: r.definitionId, version: r.definitionVersion },
-        expectation: r.expectation, updatedAt: r.createdAt.toISOString(), updatedBy: author(r, userId),
-      })),
-      mayEdit: mayEditWorkflowDraft(actor, workflow.createdBy),
-    }
-  })
+  return db.begin('isolation level repeatable read read only', (tx) => readTestSuite(tx, userId, workspaceId, workflowId))
+}
+
+/** listTestCases, in the caller's snapshot (its pages and assistants read the same): never a Test case's Value. */
+export async function readTestSuite(tx: Queryable, userId: string, workspaceId: string, workflowId: string): Promise<TestSuite | null> {
+  const actor = await standing(tx, userId, workspaceId)
+  if (!actor) return null
+  const workflow = await workflowOf(tx, workspaceId, workflowId)
+  if (!workflow) return null
+  const rows = await currentRevisions(tx, workspaceId, workflowId, null, false)
+  return {
+    testCases: rows.map((r) => ({
+      id: r.testCaseId, name: r.name, revision: r.revision, definition: { id: r.definitionId, version: r.definitionVersion },
+      expectation: r.expectation, updatedAt: r.createdAt.toISOString(), updatedBy: author(r, userId),
+    })),
+    mayEdit: mayEditWorkflowDraft(actor, workflow.createdBy),
+  }
 }
 
 async function readTestCase(db: Queryable, actor: Standing, workspaceId: string, workflowId: string, testCaseId: string): Promise<TestCaseDetail | null> {

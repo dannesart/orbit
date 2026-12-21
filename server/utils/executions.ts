@@ -212,6 +212,25 @@ export type Frozen =
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'not_runnable'; problems: string[] }
 
+/** One Transform step's applied Mapping version, with its contracts and (immutable) properties. */
+export interface AppliedMappingRow { stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }
+
+/**
+ * Each Transform step's applied Mapping version in a Workflow, in the caller's transaction: what runs
+ * (freezeWorkflow), never a draft. Reads only; checks no one's standing (the caller does).
+ */
+export async function readAppliedMappings(tx: Queryable, workspaceId: string, workflowId: string): Promise<AppliedMappingRow[]> {
+  if (!isOrbitId(workflowId)) return []
+  return tx<AppliedMappingRow[]>`
+    SELECT c.step_id AS "stepId", c.applied_mapping_id AS "mappingId", c.applied_version AS version,
+      mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
+      mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion", v.properties
+    FROM orbit.transform_configurations c
+    JOIN orbit.mappings mp ON mp.id = c.applied_mapping_id AND mp.workspace_id = c.workspace_id
+    JOIN orbit.mapping_versions v ON v.mapping_id = c.applied_mapping_id AND v.version = c.applied_version
+    WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
+}
+
 /**
  * Freezes a Workflow's saved draft for running, in the caller's transaction (one snapshot): its path
  * from its Input along its connections, each step with exactly what it is: its Feature version, the
@@ -236,14 +255,7 @@ export async function freezeWorkflow(tx: Queryable, workspaceId: string, workflo
   const expects = entry.definition
 
   // Each Transform step's applied Mapping version: what runs, never its draft.
-  const applied = await tx<{ stepId: string; mappingId: string; version: number; inputId: string; inputVersion: number; outputId: string; outputVersion: number; properties: MappingProperty[] }[]>`
-    SELECT c.step_id AS "stepId", c.applied_mapping_id AS "mappingId", c.applied_version AS version,
-      mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
-      mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion", v.properties
-    FROM orbit.transform_configurations c
-    JOIN orbit.mappings mp ON mp.id = c.applied_mapping_id AND mp.workspace_id = c.workspace_id
-    JOIN orbit.mapping_versions v ON v.mapping_id = c.applied_mapping_id AND v.version = c.applied_version
-    WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
+  const applied = await readAppliedMappings(tx, workspaceId, workflowId)
   const appliedTo = new Map(applied.map((a) => [a.stepId, a]))
 
   // The frozen composition: each step on the path, with exactly what it was. The start is the Input
@@ -286,22 +298,28 @@ export async function recordExecution(tx: Queryable, userId: string, workspaceId
  * With `workflowId`, only that Workflow's runs (none, for a Workflow that isn't this workspace's).
  */
 export async function listExecutions(db: Db, userId: string, workspaceId: string, workflowId?: string): Promise<{ executions: ExecutionSummary[] } | null> {
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    const actor = await standing(tx, userId, workspaceId)
-    if (!actor) return null
-    const only = workflowId ? tx`AND e.workflow_id = ${workflowId}` : tx``
-    const rows = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.workspace_id = ${workspaceId} ${only} ORDER BY e.started_at DESC, e.id DESC LIMIT ${EXECUTIONS_SHOWN}`
-    return { executions: rows.map((r) => summaryOf(r, userId)) }
-  })
+  return db.begin('isolation level repeatable read read only', (tx) => readExecutions(tx, userId, workspaceId, workflowId))
+}
+
+/** listExecutions, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readExecutions(tx: Queryable, userId: string, workspaceId: string, workflowId?: string): Promise<{ executions: ExecutionSummary[] } | null> {
+  const actor = await standing(tx, userId, workspaceId)
+  if (!actor) return null
+  const only = workflowId ? tx`AND e.workflow_id = ${workflowId}` : tx``
+  const rows = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.workspace_id = ${workspaceId} ${only} ORDER BY e.started_at DESC, e.id DESC LIMIT ${EXECUTIONS_SHOWN}`
+  return { executions: rows.map((r) => summaryOf(r, userId)) }
 }
 
 /** One run, as recorded, for any member of its workspace; null for anyone else, another workspace's or an unknown id. */
 export async function getExecution(db: Db, userId: string, workspaceId: string, executionId: string): Promise<ExecutionView | null> {
+  return db.begin('isolation level repeatable read read only', (tx) => readExecution(tx, userId, workspaceId, executionId))
+}
+
+/** getExecution, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readExecution(tx: Queryable, userId: string, workspaceId: string, executionId: string): Promise<ExecutionView | null> {
   if (!isOrbitId(executionId)) return null
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    const actor = await standing(tx, userId, workspaceId)
-    if (!actor) return null
-    const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${executionId} AND e.workspace_id = ${workspaceId}`
-    return row ? viewOf(tx, workspaceId, row, userId) : null
-  })
+  const actor = await standing(tx, userId, workspaceId)
+  if (!actor) return null
+  const [row] = await tx<ExecutionRow[]>`${SELECT_EXECUTION(tx)} WHERE e.id = ${executionId} AND e.workspace_id = ${workspaceId}`
+  return row ? viewOf(tx, workspaceId, row, userId) : null
 }

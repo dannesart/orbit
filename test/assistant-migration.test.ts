@@ -538,3 +538,62 @@ describe('migration 018 (Read Knowledge) on a database at 017, with policies, pa
     for (const c of ['read_definitions', 'read_features', 'read_knowledge'] as const) expect(await authority(c), c).not.toBeNull()
   })
 })
+
+describe('migration 025 (Read Workflows) on a database at 024, with every capability permitted and a participation in force', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let after: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const POLICIES = 'workspace_assistant_policies'
+  const CHECK = `${POLICIES}_capability_check`
+  const seed = { ada: '', ben: '', ws: '', benGrant: 'g-ben-wf' }
+  const authority = (capability: 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows') =>
+    assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws, capability })
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '024_test_runs.sql' })
+    sql = db.sql
+    seed.ada = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    seed.ben = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    seed.ws = (await createWorkspace(sql, seed.ada, 'Existing')).id
+    await sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws}, 'member')`
+    const benConn = await sql.begin((tx) => createConnection(tx, { userId: seed.ben, issuer: ISSUER, clientId: CLAUDE, clientHost: 'claude.ai', grantId: seed.benGrant, scope: 'orbit:connect' }))
+    // Every capability there is today permitted, and Ben's assistant already takes part: none of it may reach Read Workflows.
+    for (const c of ['read_definitions', 'read_features', 'read_knowledge']) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, ${c}, ${seed.ada})`
+    await sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+      SELECT ${benConn}, ${seed.ben}, ${seed.ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${seed.ben} AND m.workspace_id = ${seed.ws}`
+    // Before 025, Read Workflows can't be permitted at all.
+    await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_workflows', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    before = await snapshot(sql)
+    applied = await migrate(sql, { upTo: '025_read_workflows_capability.sql' })
+    after = await snapshot(sql)
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 025 alone, once', async () => {
+    expect(applied).toEqual(['025_read_workflows_capability.sql'])
+    expect(await migrate(sql, { upTo: '025_read_workflows_capability.sql' })).toEqual([])
+  })
+
+  it('changes nothing but the policy’s capability CHECK, which now allows Read Workflows too', async () => {
+    const def = (s: typeof before) => s.constraints.find((c) => c.relname === POLICIES && c.conname === CHECK)?.def
+    expect(def(before)).not.toMatch(/read_workflows/)
+    expect(def(after)).toMatch(/'read_definitions'.*'read_features'.*'read_knowledge'.*'read_workflows'/)
+    const rest = (s: typeof before) => ({ ...s, constraints: s.constraints.filter((c) => !(c.relname === POLICIES && c.conname === CHECK)) })
+    expect(rest(after)).toEqual(rest(before)) // every row, privilege, trigger and function
+  })
+
+  it('gives no existing connection anything: only the owner’s explicit permission lets the participation in force cover it', async () => {
+    expect(await authority('read_workflows')).toBeNull() // every other capability permitted, a participation in force: still nothing
+    for (const c of ['read_definitions', 'read_features', 'read_knowledge'] as const) expect(await authority(c), c).not.toBeNull()
+    await sql`SET ROLE orbit_app`
+    try {
+      await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'read_workflows', ${seed.ada})`
+      await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'write_workflows', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    } finally {
+      await sql`RESET ROLE`
+    }
+    expect(await authority('read_workflows')).not.toBeNull()
+  })
+})

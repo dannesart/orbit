@@ -28,7 +28,7 @@ export interface AssistantPrincipal {
 }
 
 /** What every assistant is told about workspaces, before each capability's own instructions. */
-export const WORKSPACE_INSTRUCTIONS = `You act in Orbit for one person, only in the workspaces they have let you take part in, and only as far as each workspace allows assistants there. list_workspaces says, for each such workspace, exactly which capabilities you have right now: read_definitions (the Definition tools), read_features (the Feature tools) and read_knowledge (the Knowledge tools). Every other tool takes that workspace explicitly.`
+export const WORKSPACE_INSTRUCTIONS = `You act in Orbit for one person, only in the workspaces they have let you take part in, and only as far as each workspace allows assistants there. list_workspaces says, for each such workspace, exactly which capabilities you have right now: read_definitions (the Definition tools), read_features (the Feature tools), read_knowledge (the Knowledge tools) and read_workflows (the Workflow tools: Workflows, their Executions, and their Test suites, runs and results). Every other tool takes that workspace explicitly.`
 
 // ---- Results ----
 
