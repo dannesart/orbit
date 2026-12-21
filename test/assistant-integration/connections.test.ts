@@ -18,6 +18,7 @@ import { createTestCase, saveTestCase } from '../../server/utils/testCases'
 import { getTestRun, runTests, testStatus } from '../../server/utils/testRuns'
 import { createWorkflow, saveWorkflowDraft } from '../../server/utils/workflows'
 import type { MappingProperty } from '../../shared/features/mappings'
+import { RESPONSE_BYTES, jsonBytes, withoutConstants } from '../../server/assistant/workflow-bounds'
 import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
 
 const secrets: string[] = [] // every token, code, verifier and session handled: none may reach a log
@@ -1023,6 +1024,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
 
       it('reads the journey under Read Workflows alone: exactly what runs, the evidence of its runs and how its Test cases fared, as Orbit judges them, never a Value', async () => {
         const SECRET = 'Lovelace-SECRET-VALUE'
+        const GLUE = 'CONST-GLUE-SECRET' // a Mapping constant: its content is never exposed
         const owner = await person('w-owner')
         const member = await person('w-member')
         const A = (await createWorkspace(db.sql, owner.id, 'Alpha')).id
@@ -1056,7 +1058,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const prop = (name: string) => ({ kind: 'property', name })
         const call2 = (fn: string, ...args: unknown[]) => ({ kind: 'call', fn, args })
         const initials = (glue: string) => [{ name: 'initials', source: call2('join', { kind: 'list', items: [call2('firstCharacter', prop('firstName')), call2('firstCharacter', prop('lastName'))] }, { kind: 'literal', value: glue }) }] as unknown as MappingProperty[]
-        const drafted = await saveMappingDraft(db.sql, owner.id, A, wf, tr, { basedOn: null, input: person1, output: badge1, properties: initials(''), aside: [] })
+        const drafted = await saveMappingDraft(db.sql, owner.id, A, wf, tr, { basedOn: null, input: person1, output: badge1, properties: initials(GLUE), aside: [] })
         if (!drafted.ok) throw new Error(JSON.stringify(drafted))
         const applied = await applyMapping(db.sql, owner.id, A, wf, tr, { basedOn: drafted.configuration.draft!.revision })
         if (!applied.ok) throw new Error(JSON.stringify(applied))
@@ -1115,6 +1117,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           const r = await call(client, tool, { workspaceId: A, ...args })
           expect(r.isError, `${tool}: ${r.content[0]?.text}`).toBeFalsy()
           everything.push(r.structuredContent)
+          expect(jsonBytes(r.structuredContent), `${tool} answers within its bound`).toBeLessThanOrEqual(RESPONSE_BYTES)
           return r.structuredContent
         }
 
@@ -1125,15 +1128,23 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(journey.journey.map((s: { stepId: string; kind: string }) => [s.stepId, s.kind])).toEqual([[start, 'input'], [tr, 'feature'], [co, 'feature']])
         expect(journey.journey[0].startsWith).toEqual({ definitionId: person1.id, version: 1, label: 'Person · v1' })
         expect(journey.journey[1].feature).toEqual({ featureId: 'orbit.transform', version: 1 })
-        expect(journey.journey[1].mapping.applied).toMatchObject({ version: 1, input: { definitionId: person1.id, version: 1 }, output: { definitionId: badge1.id, version: 1 }, properties: initials('') })
+        // How it's made, structure exact; its constant shown by type only.
+        expect(journey.journey[1].mapping.applied).toMatchObject({ version: 1, input: { definitionId: person1.id, version: 1 }, output: { definitionId: badge1.id, version: 1 }, propertyCount: 1, properties: withoutConstants(initials(GLUE)) })
+        expect(JSON.stringify(journey.journey[1].mapping.applied.properties)).toContain('{"kind":"literal","valueType":"string","exposed":false}')
+        expect(journey.propertiesNotShown).toEqual([])
         expect(journey.journey[1].mapping.draft).toMatchObject({ revision: 2 }) // saved, not what runs
         expect(journey.notConnected.map((s: { stepId: string }) => s.stepId)).toEqual([loose])
-        expect(JSON.stringify(journey)).not.toMatch(/sample|Lovelace|"Ada"/)
+        expect(JSON.stringify(journey)).not.toMatch(/sample|Lovelace|"Ada"|CONST-GLUE/)
+        // One step's Mapping, read on its own: only that step's properties, from where asked.
+        const focused = await read('get_workflow', { workflowId: wf, stepId: tr })
+        expect(focused.journey[1].mapping.applied).toMatchObject({ propertiesFrom: 0, propertiesNext: null, properties: withoutConstants(initials(GLUE)) })
+        expect(refusedText(await call(client, 'get_workflow', { workspaceId: A, workflowId: wf, stepId: co }))).toMatch(/isn.t a Transform with an applied Mapping/)
 
         // 4. Its runs, as recorded: by hand or by a Test case; outcomes and where it stopped; never a Value.
         const runs = await read('list_executions', { workflowId: wf })
         // By hand once; by Test cases twice (the two Inputs the boundary accepted: a refused one makes no Execution).
         expect(runs.executions.map((e: { inputGivenBy: string }) => e.inputGivenBy).sort()).toEqual(['a Test case', 'a Test case', 'a person'])
+        expect(runs.truncated).toBe(false)
         const one = await read('get_execution', { executionId: byHand.execution.id })
         expect(one).toMatchObject({ executionId: byHand.execution.id, outcome: 'succeeded', inputGivenBy: 'a person', draftRevision: 2, stoppedAt: null })
         expect(one.run.map((s: { stepId: string; outcome: { kind: string } }) => [s.stepId, s.outcome.kind])).toEqual([[start, 'succeeded'], [tr, 'succeeded'], [co, 'succeeded']])
@@ -1156,6 +1167,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 6. Each result's evidence, and a whole run, exactly as Orbit recorded them.
         const results = await read('get_test_results', { workflowId: wf, testCaseId: nameless })
         expect(results.results).toHaveLength(1)
+        expect(results.nextCursor).toBeNull()
         expect(results.results[0]).toMatchObject({ runId: suiteRun.run.id, verdict: 'passed', met: [true], executionId: null, current: { testCase: true, composition: true } })
         expect(results.results[0].observed).toMatchObject({ kind: 'refused', reason: 'invalid_value', total: 1 })
         const whole = await read('get_test_run', { workflowId: wf, runId: suiteRun.run.id })
@@ -1165,12 +1177,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(whole.results.map((r: { testCase: { testCaseId: string }; verdict: string; met: unknown; observed: unknown; executionId: unknown }) => [r.testCase.testCaseId, r.verdict, r.met, r.observed, r.executionId]))
           .toEqual(recorded.results.map((r) => [r.testCase.id, r.verdict, r.met, r.observed, r.executionId]))
         expect(whole.results.find((r: { testCase: { testCaseId: string } }) => r.testCase.testCaseId === turned).verdict).toBe('failed')
+        expect(whole.nextPosition).toBeNull()
+        // From a position: the rest of a run, exactly as recorded.
+        const rest = await read('get_test_run', { workflowId: wf, runId: suiteRun.run.id, fromPosition: 2 })
+        expect(rest.results.map((r: { position: number }) => r.position)).toEqual([2, 3])
+        expect(rest.nextPosition).toBeNull()
         expect(refusedText(await call(client, 'get_test_run', { workspaceId: A, workflowId: wf, runId: randomUUID() }))).toMatch(/isn.t one of this Workflow.s/)
         expect(refusedText(await call(client, 'get_test_results', { workspaceId: A, workflowId: wf, testCaseId: randomUUID() }))).toMatch(/isn.t one of this Workflow.s/)
         expect(refusedText(await call(client, 'get_workflow', { workspaceId: A, workflowId: randomUUID() }))).toMatch(/isn.t in this workspace/)
 
         // 7. Never a Value, anywhere: not the Input's sample, a Test case's Value, or what a run was given.
-        expect(JSON.stringify(everything)).not.toMatch(/Lovelace|Grace|"Ada"|SECRET/)
+        expect(JSON.stringify(everything)).not.toMatch(/Lovelace|Grace|"Ada"|SECRET|CONST-GLUE/)
 
         // 8. Bounded: Workflows are paged, 50 at a time, with a cursor that only this tool gives.
         for (let i = 1; i <= 50; i++) await createWorkflow(db.sql, owner.id, A, { name: `Zeta ${String(i).padStart(2, '0')}` })

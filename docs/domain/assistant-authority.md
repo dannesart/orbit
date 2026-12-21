@@ -201,7 +201,7 @@ The Knowledge domain's meanings hold for assistants as for people, and assistant
 
 An ordinary read (Mission 10.1), independent of the others, added by migration 025. Like every capability it starts disabled: no existing connection or participation gains it until the workspace's Owner permits it. What an authorized assistant may learn is what members see in a Workflow's places, read with the same reads their pages use (`server/assistant/workflow-tools.ts`):
 
-- **Workflows:** which exist (paged), and for one: its saved draft revision, whether it can run now (with Orbit's reasons when not), and its journey from its Input along its connections: exact Feature versions, the Definition version its Input starts with, and each Transform's applied Mapping version (its contracts and how each output property is made, constants included) beside how its Mapping draft stands. Steps not connected are listed apart.
+- **Workflows:** which exist (paged), and for one: its saved draft revision, whether it can run now (with Orbit's reasons when not), and its journey from its Input along its connections: exact Feature versions, the Definition version its Input starts with, and each Transform's applied Mapping version (its contracts and how each output property is made, its structure exact, with every constant shown by its type only: a constant's content is never exposed) beside how its Mapping draft stands. Steps not connected are listed apart.
 - **Executions:** the newest runs (of the workspace, or of one Workflow), and one run exactly as recorded: each step's outcome as the execution boundary decided it, what it was handed and handed on, and how its Input was given (by a person or a Test case).
 - **Test suites, results and runs:** each Test case's expectation and latest verdict with whether that result is still current; the latest whole-suite run with whether it covers the suite as it is now; a Test case's results, and a whole Test run, each exactly as recorded.
 
@@ -209,7 +209,7 @@ An ordinary read (Mission 10.1), independent of the others, added by migration 0
 
 **No Values.** No Value reaches an assistant: not a Workflow's Input sample (or legacy Example data), not a Test case's Value, and none from a run (Orbit keeps none). A place can name a key of a Value (an unexpected property), as Orbit's own evidence does.
 
-**Bounded, and said so.** Workflows and Test cases are paged; Executions and a Test case's results are the newest 50; a Test run has at most 50 results; kept reasons and expected reasons are bounded as they are for people.
+**Bounded in bytes and in counts, and said so.** Every answer is at most 64 KiB as compact JSON (`server/assistant/workflow-bounds.ts`), whatever the counts. Workflows and Test cases are paged (at most 50, fewer when bytes say so, with a cursor); Executions are the newest 50; a Test case's results (its newest 50) and a Test run's results are paged by bytes, with a cursor or a next position. A Workflow too large for one answer names the steps whose Mapping properties it left out, and each is read step by step; an Execution too large shows each step's first reasons with how many there are. Kept and expected reasons are bounded as they are for people.
 
 ## Not covered here
 
