@@ -1,7 +1,7 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -70,7 +70,7 @@ describe('absolute consent', () => {
 
 describe('the assistant guard\'s reach', () => {
   it('covers only the assistant\'s own paths', () => {
-    for (const p of ['/mcp', '/oauth/authorize', '/oauth/token', '/connect/abc', '/connect/abc/approve', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration', '/api/assistant-connections', '/api/assistant-connections/x/disconnect']) expect(isAssistantPath(p), p).toBe(true)
+    for (const p of ['/mcp', '/oauth/authorize', '/oauth/token', '/connect/abc', '/connect/abc/approve', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration', '/api/assistant-connections', '/api/assistant-connections/x/disconnect', '/api/assistant-connections/x/workspaces/y/suggestions']) expect(isAssistantPath(p), p).toBe(true)
     for (const p of ['/', '/settings', '/sign-in', '/welcome', '/new', '/w/abc', '/w/abc/people', '/api/me', '/api/auth/code', '/api/workspaces', '/api/invitations', '/invitations/abc', '/favicon.svg', '/_nuxt/x.js', '/fonts/inter/InterVariable.woff2', '/connections', '/connect', '/mcpx', '/oauthx', '/.well-known/security.txt', '/api/assistant-connectionsx']) expect(isAssistantPath(p), p).toBe(false)
   })
 })
@@ -113,19 +113,26 @@ describe('how a connection is described', () => {
 describe('Workspace access, under a connected assistant', () => {
   const access = {
     workspaces: [
-      { id: 'w1', name: 'Alpha', allows: [{ capability: 'read_definitions' as const, label: 'Read Definitions' }] },
-      { id: 'w2', name: 'Beta', allows: [] },
+      { id: 'w1', name: 'Alpha', allows: [{ capability: 'read_definitions' as const, label: 'Read Definitions' }], allowsSuggestions: true },
+      { id: 'w2', name: 'Beta', allows: [], allowsSuggestions: false },
     ],
-    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z' }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z' }],
+    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z', suggests: false }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z', suggests: true }],
   }
 
   it('lists every workspace, on only where this connection takes part, with what each allows as words, never as controls', () => {
     expect(workspaceAccessRows(access, 'c1')).toEqual([
-      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions' },
-      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet' }, // taking part where nothing is allowed yet is fine
+      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions', suggests: false, allowsSuggestions: true },
+      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet', suggests: false, allowsSuggestions: false }, // taking part where nothing is allowed yet is fine
     ])
-    expect(workspaceAccessRows(access, 'c2').map((r) => r.on)).toEqual([true, false]) // another connection's choices are its own
+    expect(workspaceAccessRows(access, 'c2').map((r) => [r.on, r.suggests])).toEqual([[true, true], [false, false]]) // another connection's choices are its own
     expect(workspaceAccessRows({ workspaces: [], participations: [] }, 'c1')).toEqual([])
+  })
+
+  it('says what letting it suggest means, separately from taking part, and when the workspace doesn’t allow it yet', () => {
+    const [alpha] = workspaceAccessRows(access, 'c2')
+    const [, beta] = workspaceAccessRows(access, 'c1')
+    expect(suggestionWords('Claude', alpha!)).toBe('Claude may prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.')
+    expect(suggestionWords('Claude', beta!)).toBe('Let Claude prepare Test cases for you to review. Only you see them, and none joins a suite until you add it. This workspace doesn’t allow it yet.')
   })
 
   it('says what turning a workspace on means: current and future read-only capabilities, as each workspace permits, within the person’s own', () => {

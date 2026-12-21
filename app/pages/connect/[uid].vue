@@ -99,7 +99,7 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>It can’t change anything in Orbit.</span>
+          <span>It can’t change anything in your workspaces. Where you let it, it may suggest Test cases, which only you see until you add them.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">↺</span>

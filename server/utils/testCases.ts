@@ -2,6 +2,7 @@ import type { DefinitionRef } from '#shared/features/definitions'
 import { type Expectation, type TestCaseContent, parseTestCaseContent, sameTestCase } from '#shared/features/testCases'
 import { SQL_MAY, type Standing, mayEditWorkflowDraft } from './authority'
 import type { Db, Queryable } from './db'
+import { consumeSuggestion, holdSuggestion } from './testCaseSuggestions'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
@@ -67,6 +68,8 @@ export type CreateTestCaseResult =
   | { ok: true; testCase: TestCaseDetail }
   | { ok: false; reason: 'not_found' | 'forbidden' }
   | ({ ok: false } & TestCaseProblem)
+  /** Made from a suggestion that isn't waiting for the person any more (added already, or dismissed): nothing was made. */
+  | { ok: false; reason: 'suggestion_gone'; problems: string[] }
 
 export type SaveTestCaseResult =
   /** Saved (`changed`: a new revision), or exactly what's current already (no new revision). */
@@ -88,6 +91,7 @@ function raced(e: unknown): boolean {
 export const staleTestCaseWords = (basedOn: number, latest: number) =>
   `Revision ${latest} of this Test case was saved while you were editing revision ${basedOn}. Nothing of yours was saved, and your changes are still here.`
 const NOT_THIS_WORKSPACES = 'That Definition version isn’t one of this workspace’s.'
+export const SUGGESTION_GONE_WORDS = 'This suggestion isn’t waiting any more: it was added to the suite or dismissed. Nothing was saved.'
 
 const author = (row: { by: string; byMember: boolean; byName: string | null }, viewerId: string): TestCaseAuthor =>
   ({ you: row.by === viewerId, name: row.byMember ? row.byName : null })
@@ -203,13 +207,21 @@ export async function getTestCase(db: Db, userId: string, workspaceId: string, w
  * Workflow's draft. The database issues the identity, the revision's time and checks everything it
  * holds. Outsiders, unknown Workflows and other workspaces' learn nothing ('not_found'); others,
  * 'forbidden'. The Workflow itself is never written.
+ *
+ * Adding one of the person's own suggestions to the suite (`suggestion`, its id): the Test case is made
+ * from what they send (the suggestion as they've reviewed it, changed or not), as theirs, and the
+ * suggestion is removed in the same transaction. It takes turns with any other add or dismissal of that
+ * suggestion: one that isn't waiting any more makes nothing ('suggestion_gone'), so a second click or a
+ * second tab never makes a second Test case. Anything refused keeps the suggestion waiting.
  */
 export async function createTestCase(
-  db: Db, actorId: string, workspaceId: string, workflowId: string, input: { name?: unknown; input?: unknown; expectation?: unknown },
+  db: Db, actorId: string, workspaceId: string, workflowId: string, input: { name?: unknown; input?: unknown; expectation?: unknown; suggestion?: unknown },
 ): Promise<CreateTestCaseResult> {
   const parsed = parseTestCaseContent(input)
   if (!parsed.ok) return { ok: false, reason: 'invalid_test_case', problems: parsed.problems }
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
+  const suggestion = input.suggestion
+  if (suggestion !== undefined && (typeof suggestion !== 'string' || !isOrbitId(suggestion))) return { ok: false, reason: 'suggestion_gone', problems: [SUGGESTION_GONE_WORDS] }
   const { name, input: given, expectation } = parsed.value
   return db.begin(async (tx): Promise<CreateTestCaseResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
@@ -218,6 +230,9 @@ export async function createTestCase(
     if (!workflow) return { ok: false, reason: 'not_found' }
     if (!mayEditWorkflowDraft(actor, workflow.createdBy)) return { ok: false, reason: 'forbidden' }
     if (!(await isThisWorkspaces(tx, workspaceId, given.definition))) return { ok: false, reason: 'invalid_test_case', problems: [NOT_THIS_WORKSPACES] }
+    if (suggestion !== undefined && !(await holdSuggestion(tx, actorId, workspaceId, workflowId, suggestion))) {
+      return { ok: false, reason: 'suggestion_gone', problems: [SUGGESTION_GONE_WORDS] }
+    }
     const [made] = await tx<{ id: string }[]>`
       INSERT INTO orbit.test_cases (workspace_id, workflow_id, created_by)
       SELECT w.id, wf.id, m.user_id
@@ -230,6 +245,8 @@ export async function createTestCase(
     await tx`
       INSERT INTO orbit.test_case_revisions (test_case_id, workspace_id, revision, name, input_definition_id, input_definition_version, input_value, expectation, created_by)
       VALUES (${made.id}, ${workspaceId}, 1, ${name}, ${given.definition.id}, ${given.definition.version}, ${asJsonb(given.value)}::text::jsonb, ${asJsonb(expectation)}::text::jsonb, ${actorId})`
+    // Held since before the Test case was made, so it's still there: removed now, with it.
+    if (suggestion !== undefined && !(await consumeSuggestion(tx, actorId, workspaceId, workflowId, suggestion))) throw new Error('A held suggestion was gone')
     return { ok: true, testCase: (await readTestCase(tx, actor, workspaceId, workflowId, made.id))! }
   })
 }

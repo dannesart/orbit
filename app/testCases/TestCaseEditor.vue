@@ -17,18 +17,26 @@
   Saved through PageActions, and only there: the next revision, or a refused stale save that keeps every
   edit. The drawer edits this editor's own unsaved Value, and closing it saves nothing. While Orbit
   answers (a save, or the latest), the fields hold still. Leaving with unsaved work asks first.
+
+  From a suggestion (Mission 10.2, `suggestion`): a new Test case that starts as suggested, everything in
+  it editable as ever. Add to suite makes the Test case, as the person's, and removes the suggestion in the
+  same step; Dismiss (asked first) removes it for good. Leaving keeps it waiting. Orbit says who suggested
+  it, that it's not in the suite and nothing has run, asks the person to check its Values (never claiming
+  they're illustrative), and, when the Workflow's Input has changed since, says so: the suggestion keeps
+  what it was suggested with until the person changes it.
 -->
 <script setup lang="ts">
 import type { DefinitionRef } from '#shared/features/definitions'
 import { EXPECTED_ISSUES_MAX, TEST_DATA_NOTE, nameWords, offerFor, rejectionWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { TestCaseDetail } from '~~/server/utils/testCases'
+import type { TestCaseSuggestionDetail } from '~~/server/utils/testCaseSuggestions'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionTile from '~/definitions/DefinitionTile.vue'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
-import { catalogueKey } from '~/definitions/library'
+import { catalogueKey, statusOf } from '~/definitions/library'
 import { exampleFields } from '~/workflows/exampleEditor'
 import { testSuitePath } from '~/workflows/library'
 import { canonicalJson } from '#shared/features/exactJson'
@@ -36,6 +44,7 @@ import type { ResultsHistory } from '~/testRuns/runner'
 import TestCaseResults from '~/testRuns/TestCaseResults.vue'
 import ExpectationEditor from './ExpectationEditor.vue'
 import TestValueDrawer from './TestValueDrawer.vue'
+import { SUGGESTED_VALUES_NOTE, inputChangeWords, suggestedWords } from './suggestionWords'
 import { type TestCaseRequest, createTestCaseEditor, formatValue, guidanceFor, placesOf, valueSummary } from './testCaseEditor'
 
 const props = defineProps<{
@@ -45,8 +54,10 @@ const props = defineProps<{
   mayEdit: boolean
   /** A saved Test case's results, as its page read them with it (none for a new one). */
   history?: ResultsHistory | null
+  /** A new Test case from one of the person's own suggestions: it starts as suggested, and adding it removes the suggestion. */
+  suggestion?: TestCaseSuggestionDetail | null
 }>()
-const emit = defineEmits<{ saved: [testCase: TestCaseDetail] }>()
+const emit = defineEmits<{ saved: [testCase: TestCaseDetail]; dismissed: [] }>()
 
 // --- This workspace's Definitions: what a Value is laid out and judged by ---
 const { data: catalogueAnswer, error: catalogueError, refresh: refreshCatalogue } = useFetch<DefinitionCatalogue>(() => `/api/workspaces/${props.workspaceId}/definitions/catalogue`, {
@@ -62,13 +73,16 @@ const input = computed(() => {
 })
 
 const base = `/api/workspaces/${props.workspaceId}/workflows/${props.workflow.id}/tests`
+const suggested = props.suggestion ? toRaw(props.suggestion) : null
 const editor = createTestCaseEditor({
   saved: props.testCase,
-  start: { definition: input.value?.definition ?? null, value: {} },
+  start: suggested
+    ? { definition: suggested.definition, value: toRaw(suggested.value), name: suggested.name, expectation: toRaw(suggested.expectation) }
+    : { definition: input.value?.definition ?? null, value: {} },
   mayEdit: props.mayEdit,
   format: (value, definition) => formatValue(value, definition && catalogue.value ? catalogue.value.resolve(definition)?.fields ?? null : null, catalogue.value?.resolve ?? null),
   // (Plain strings: the typed router would otherwise narrow these paths to their GET.)
-  create: (request: TestCaseRequest) => $fetch<TestCaseDetail>(base as string, { method: 'POST', body: request }),
+  create: (request: TestCaseRequest) => $fetch<TestCaseDetail>(base as string, { method: 'POST', body: suggested ? { ...request, suggestion: suggested.id } : request }),
   save: (request) => $fetch<{ changed: boolean; testCase: TestCaseDetail }>(`${base}/${props.testCase!.id}` as string, { method: 'PUT', body: request }),
 })
 const { name, definition, value, expectation, saving, stale, dirty, shown, ready, current } = editor
@@ -82,6 +96,14 @@ const summary = computed(() => valueSummary(value.value, layout.value))
 /** The Workflow's Input expects another version now: this Test case keeps its own, as written. */
 const otherThanInput = computed(() => !!definition.value && !!input.value?.definition
   && (input.value.definition.id !== definition.value.id || input.value.definition.version !== definition.value.version))
+/** A suggestion whose Workflow's Input has changed since it was suggested: said, never applied (while it still gives what it was suggested with). */
+const inputChange = computed(() => {
+  const change = props.suggestion?.inputChanged
+  const given = definition.value
+  return change && given && given.id === props.suggestion!.definition.id && given.version === props.suggestion!.definition.version
+    ? inputChangeWords(change, given, label)
+    : null
+})
 const editingValue = ref(false)
 
 // --- How Orbit's boundary would meet it now: guidance, never the expectation by itself ---
@@ -95,8 +117,31 @@ const reasons = computed(() => (guidance.value && !guidance.value.accepted ? rej
 const allReasons = ref(false)
 const alreadyExpected = computed(() => !!offered.value && canonicalJson(offered.value) === canonicalJson(expectation.value))
 
+// --- A suggestion: dismissed for good (asked first); then there's nothing left to lose here ---
+const confirmingDismiss = ref(false)
+const dismissing = ref(false)
+const dismissed = ref(false)
+const dismissProblem = ref('')
+async function dismiss() {
+  confirmingDismiss.value = false
+  if (!props.suggestion || dismissing.value) return
+  dismissing.value = true
+  dismissProblem.value = ''
+  try {
+    await $fetch(`${base}/suggestions/${props.suggestion.id}` as string, { method: 'DELETE' })
+    dismissed.value = true
+  } catch (e: unknown) {
+    // Already gone (added or dismissed elsewhere): it isn't waiting either way.
+    if (statusOf(e) === 404) dismissed.value = true
+    else dismissProblem.value = statusOf(e) === 401 ? 'You’ve been signed out, and nothing was dismissed. Sign in again, then try once more.' : 'That didn’t work, and nothing was dismissed. Please try again.'
+  } finally {
+    dismissing.value = false
+  }
+  if (dismissed.value) emit('dismissed')
+}
+
 // --- Protection: only someone who may change it has anything to lose ---
-const guard = createLeaveGuard(() => ({ dirty: props.mayEdit && dirty.value, saving: saving.value, saved: false }))
+const guard = createLeaveGuard(() => ({ dirty: props.mayEdit && dirty.value && !dismissed.value, saving: saving.value, saved: false }))
 const { asking, held } = guard
 onBeforeRouteLeave(guard.beforeLeave)
 const onBeforeUnload = (event: BeforeUnloadEvent) => { guard.beforeUnload(event) }
@@ -139,17 +184,21 @@ async function loadLatest() {
   }
 }
 /** While Orbit is answering (a save, or the latest), everything holds still: nothing typed meanwhile could be lost. */
-const holding = computed(() => saving.value || loadingLatest.value)
+const holding = computed(() => saving.value || loadingLatest.value || dismissing.value)
 const editable = computed(() => props.mayEdit && !holding.value)
 const nextRevision = computed(() => (props.testCase ? editor.saved.value!.current.revision + 1 : 1))
 </script>
 
 <template>
-  <form novalidate class="mt-8" :aria-label="testCase ? testCase.current.name : 'New Test case'" data-test-case-editor @submit.prevent="save">
+  <form novalidate class="mt-8" :aria-label="testCase ? testCase.current.name : suggestion ? 'Suggested Test case' : 'New Test case'" data-test-case-editor @submit.prevent="save">
     <div class="page-columns">
       <!-- The working surface: the three questions, each answered by the person -->
       <div class="card p-5 sm:p-8" data-test-case-surface>
-        <p v-if="!mayEdit" class="mb-6 text-sm text-slate-600" data-test-case-view-only>Only those who may change this Workflow can change its Test cases.</p>
+        <p v-if="suggestion" class="mb-6 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-slate-600" data-suggestion-about>
+          <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">Suggestion</span>
+          <span class="text-pretty">{{ suggestedWords(suggestion.suggestedBy, suggestion.suggestedAt) }}</span>
+        </p>
+        <p v-if="!mayEdit" class="mb-6 text-sm text-slate-600" data-test-case-view-only>{{ suggestion ? 'Only those who may change this Workflow can add its Test cases. You can still dismiss this suggestion.' : 'Only those who may change this Workflow can change its Test cases.' }}</p>
 
         <section aria-labelledby="testing-title">
           <h2 id="testing-title" class="text-sm font-semibold text-slate-900">What are we testing?</h2>
@@ -169,7 +218,8 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
 
         <section aria-labelledby="giving-title" class="mt-9" data-test-case-input>
           <h2 id="giving-title" class="text-sm font-semibold text-slate-900">What are we giving it?</h2>
-          <p class="mt-1 text-xs text-slate-500" data-test-data-note>{{ TEST_DATA_NOTE }}</p>
+          <p v-if="suggestion" class="mt-1 text-xs text-slate-600" data-suggested-values-note>{{ SUGGESTED_VALUES_NOTE }}</p>
+          <p v-else class="mt-1 text-xs text-slate-500" data-test-data-note>{{ TEST_DATA_NOTE }}</p>
 
           <!-- The Value, briefly, however large it is: the drawer edits it -->
           <div class="mt-3 rounded-2xl bg-slate-50 px-4 py-3" data-test-value-summary>
@@ -199,7 +249,8 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
                 And {{ summary.total - summary.shown.length }} more {{ summary.total - summary.shown.length === 1 ? 'property' : 'properties' }}
               </p>
             </template>
-            <p v-if="otherThanInput" class="mt-2 text-xs text-amber-800" data-test-value-other-input>
+            <p v-if="inputChange" class="mt-2 text-xs text-pretty text-amber-800" data-suggestion-input-changed>{{ inputChange }}</p>
+            <p v-else-if="otherThanInput" class="mt-2 text-xs text-amber-800" data-test-value-other-input>
               Written for {{ label(definition!) }}, while the Workflow now starts with {{ label(input!.definition!) }}.
             </p>
           </div>
@@ -271,6 +322,9 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
           <p v-if="latestProblem" class="mt-2" role="status">{{ latestProblem }}</p>
         </div>
       </template>
+      <template v-else-if="dismissProblem" #notice>
+        <div class="rounded-xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200" role="alert" data-suggestion-dismiss-problem>{{ dismissProblem }}</div>
+      </template>
       <template v-else-if="shown.length" #notice>
         <div id="test-case-problems" tabindex="-1" class="rounded-xl bg-red-50/60 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200 outline-none" role="alert" data-test-case-problems>
           <ul class="list-disc pl-5"><li v-for="p in shown" :key="p">{{ p }}</li></ul>
@@ -278,22 +332,37 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
       </template>
       <template #status>
         <p v-if="held && saving" role="status">Still saving. You can leave once Orbit has answered.</p>
+        <p v-else-if="mayEdit && suggestion" class="hidden sm:block" data-test-case-revision>Adding it makes revision 1 of a new Test case</p>
         <p v-else-if="mayEdit" class="hidden sm:block" data-test-case-revision>{{ testCase ? `Revision ${nextRevision - 1}. Saving makes revision ${nextRevision}` : 'Saving makes revision 1' }}</p>
+        <p v-else-if="suggestion" class="hidden sm:block" data-test-case-revision>Waiting for review</p>
         <p v-else class="hidden sm:block" data-test-case-revision>Revision {{ nextRevision - 1 }}</p>
       </template>
-      <NuxtLink :to="testSuitePath(workspaceId, workflow.id)" class="link text-sm" data-test-case-cancel>{{ mayEdit ? 'Cancel' : 'Back to the Test suite' }}</NuxtLink>
-      <button v-if="mayEdit" type="submit" class="btn-primary" :disabled="!ready" :aria-busy="saving" data-test-case-save>
+      <!-- A suggestion on a phone: its two actions keep one row; the way back is at the top of the page, and leaving keeps it waiting -->
+      <NuxtLink :to="testSuitePath(workspaceId, workflow.id)" class="link text-sm" :class="{ 'max-sm:hidden': suggestion }" data-test-case-cancel>{{ mayEdit && !suggestion ? 'Cancel' : 'Back to the Test suite' }}</NuxtLink>
+      <button v-if="suggestion" type="button" class="btn-secondary" :disabled="holding" :aria-busy="dismissing" data-suggestion-dismiss @click="confirmingDismiss = true">
+        <Spinner v-if="dismissing" />
+        {{ dismissing ? 'Dismissing…' : 'Dismiss' }}
+      </button>
+      <button v-if="mayEdit" type="submit" class="btn-primary" :disabled="!ready || dismissing" :aria-busy="saving" data-test-case-save>
         <Spinner v-if="saving" />
-        {{ saving ? 'Saving…' : testCase ? 'Save' : 'Save Test case' }}
+        {{ suggestion ? (saving ? 'Adding…' : 'Add to suite') : saving ? 'Saving…' : testCase ? 'Save' : 'Save Test case' }}
       </button>
     </PageActions>
 
     <DiscardDialog
       :open="asking"
       title="Discard your changes?"
-      text="They haven’t been saved. Discarding them keeps the Test case as it was."
+      :text="suggestion ? 'They haven’t been saved. Discarding them keeps the suggestion waiting as it was.' : 'They haven’t been saved. Discarding them keeps the Test case as it was.'"
       @stay="guard.answer(false)"
       @discard="guard.answer(true)"
+    />
+    <DiscardDialog
+      :open="confirmingDismiss"
+      title="Dismiss this suggestion?"
+      :text="dirty ? 'It’s removed for good, with your changes to it. Nothing in the Test suite changes.' : 'It’s removed for good. Nothing in the Test suite changes.'"
+      confirm="Dismiss"
+      @stay="confirmingDismiss = false"
+      @discard="dismiss"
     />
     <DiscardDialog
       :open="confirmingLatest"
@@ -313,6 +382,7 @@ const nextRevision = computed(() => (props.testCase ? editor.saved.value!.curren
     :input="input"
     :editable="editable"
     :guidance="guidance"
+    :note="suggestion ? SUGGESTED_VALUES_NOTE : undefined"
     @close="editingValue = false"
     @retry-catalogue="refreshCatalogue()"
   />

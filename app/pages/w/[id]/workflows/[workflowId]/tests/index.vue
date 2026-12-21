@@ -10,10 +10,16 @@
 // The evidence is a step away: in each run's own record, and in each Test case's history. Nothing moves
 // as the status arrives or is read again: the list is shown with it, and a run's result replaces
 // "Running…" in one step.
+//
+// Below the suite, quietly, the person's own Test case suggestions (Mission 10.2), when any wait: a compact,
+// folded section, gone when none do. They aren't Test cases: never counted, run or judged here. Each opens
+// in the Test case editor to review, add or dismiss.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { TEST_DATA_NOTE, expectationWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { TestSuite } from '~~/server/utils/testCases'
+import type { TestCaseSuggestionList } from '~~/server/utils/testCaseSuggestions'
+import { suggestionCountWords } from '~/testCases/suggestionWords'
 import type { TestStatus } from '~~/server/utils/testRuns'
 import { definitionCatalogue } from '~/definitions/catalogue'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
@@ -24,7 +30,7 @@ import { useTestRunner } from '~/testRuns/runner'
 import SuiteStatus from '~/testRuns/SuiteStatus.vue'
 import VerdictBadge from '~/testRuns/VerdictBadge.vue'
 import { UNCONFIRMED_TEST_RUN, changedSinceWords, suiteStatus, testRunPath, testStatusKey } from '~/testRuns/words'
-import { newTestCasePath, testCasePath, testSuiteKey } from '~/workflows/library'
+import { newTestCasePath, testCasePath, testSuggestionPath, testSuggestionsKey, testSuiteKey } from '~/workflows/library'
 import { useWorkflowPlace } from '~/workflows/place'
 import WorkflowPlaceHeader from '~/workflows/WorkflowPlaceHeader.vue'
 import WorkflowPlaceStates from '~/workflows/WorkflowPlaceStates.vue'
@@ -54,6 +60,14 @@ const { data: status, error: statusError, refresh: refreshStatus } = useFetch<Te
   getCachedData: () => undefined,
 })
 const latestOf = computed(() => new Map((status.value?.testCases ?? []).map((t) => [t.id, t.latest])))
+
+// --- The person's own suggestions waiting here: always read afresh; nothing shows while there are none ---
+const { data: suggestionList } = useFetch<TestCaseSuggestionList>(() => `/api/workspaces/${ws.value.id}/workflows/${id.value}/tests/suggestions`, {
+  key: () => testSuggestionsKey(ws.value.id, id.value),
+  lazy: true,
+  getCachedData: () => undefined,
+})
+const suggestions = computed(() => suggestionList.value?.suggestions ?? [])
 const changedOf = (testCaseId: string) => {
   const latest = latestOf.value.get(testCaseId)
   return latest ? changedSinceWords(latest.current) : null
@@ -218,6 +232,33 @@ async function retrySuite() {
           </ul>
           <p class="mt-3 text-xs text-slate-500">{{ TEST_DATA_NOTE }}</p>
         </template>
+
+        <!-- The person's own suggestions, folded and quiet: not Test cases, so never counted, run or judged here -->
+        <details v-if="(state === 'ready' || state === 'empty') && suggestions.length" class="group mt-8 border-t border-slate-200/70 pt-4" data-test-suggestions>
+          <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900" data-test-suggestions-summary>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" class="size-4 transition group-open:rotate-90" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
+            {{ suggestionCountWords(suggestions.length) }}
+            <span class="font-normal text-slate-500">for you to review</span>
+          </summary>
+          <p class="mt-2 text-xs text-pretty text-slate-500">Prepared by your assistant, and only shown to you. Not in the suite, and never run, until you add them.</p>
+          <ul class="mt-2 max-w-3xl divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-slate-200/70">
+            <li v-for="s in suggestions" :key="s.id">
+              <NuxtLink
+                :to="testSuggestionPath(ws.id, workflow!.id, s.id)"
+                class="flex items-center gap-3 px-4 py-2.5 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-inset"
+                :data-test-suggestion="s.id"
+              >
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-medium text-slate-800">{{ s.name }}</span>
+                  <span class="block truncate text-xs text-slate-500">{{ expectationWords(s.expectation) }} · Given {{ label(s.definition) }}</span>
+                  <span v-if="s.inputChanged" class="block text-xs text-amber-800" data-test-suggestion-input-changed>The Workflow’s Input has changed since it was suggested</span>
+                </span>
+                <span class="shrink-0 text-xs text-slate-500">Review</span>
+                <DefinitionsIcon name="chevron" class="size-4 shrink-0 text-slate-300" />
+              </NuxtLink>
+            </li>
+          </ul>
+        </details>
       </section>
     </WorkflowPlaceStates>
   </main>

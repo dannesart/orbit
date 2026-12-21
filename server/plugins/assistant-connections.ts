@@ -11,7 +11,7 @@
 //   /mcp                                            the MCP endpoint
 //   /connect/<uid>                                  Orbit's consent page (a Nuxt page; passes through)
 //   /connect/<uid>/{details,approve,deny}           its server side
-//   /api/assistant-connections[/<id>/disconnect | /<id>/workspaces/<workspace>]
+//   /api/assistant-connections[/<id>/disconnect | /<id>/workspaces/<workspace>[/suggestions]]
 //                                                   Personal settings (Nitro routes; pass through)
 //
 // The public origin is the configured issuer, never the request's word for it: Host and
@@ -30,7 +30,7 @@ import { useDb } from '../utils/db'
 const PROVIDER = /^\/(oauth\/(authorize(\/[\w-]+)?|token|revoke|jwks|end-session\/confirm)|\.well-known\/(openid-configuration|oauth-authorization-server))$/
 const CONSENT_PAGE = /^\/connect\/([\w-]+)$/
 const CONSENT_API = /^\/connect\/([\w-]+)\/(details|approve|deny)$/
-const SETTINGS_API = /^\/api\/assistant-connections(\/[\w-]+\/(disconnect|workspaces\/[\w-]+))?$/
+const SETTINGS_API = /^\/api\/assistant-connections(\/[\w-]+\/(disconnect|workspaces\/[\w-]+(\/suggestions)?))?$/
 
 function notFound(event: H3Event) {
   setResponseStatus(event, 404)

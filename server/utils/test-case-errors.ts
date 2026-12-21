@@ -21,6 +21,8 @@ export function testCaseFailure(failure: Failure, notFound: 'Workflow not found'
       return createError({ statusCode: 422, statusMessage: failure.problems[0]!, data: { reason: failure.reason, problems: failure.problems } })
     case 'stale':
       return createError({ statusCode: 409, statusMessage: failure.problems[0]!, data: { reason: failure.reason, latest: failure.latest, problems: failure.problems } })
+    case 'suggestion_gone':
+      return createError({ statusCode: 409, statusMessage: failure.problems[0]!, data: { reason: failure.reason, problems: failure.problems } })
   }
 }
 

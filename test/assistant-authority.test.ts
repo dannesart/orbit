@@ -9,8 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection, disconnect } from '../server/assistant/connections'
 import { type AssistantCapability, mayChangeAssistantPolicy, mayUseAssistantCapability } from '../server/utils/authority'
 import {
-  ASSISTANT_CAPABILITIES, PARTICIPATION_COVERS, allowWorkspace, assistantAuthorizedWorkspaces, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endWorkspace,
-  getPersonalWorkspaceAccess, getWorkspaceAssistants, participationCovers, setAssistantPolicy,
+  ASSISTANT_CAPABILITIES, PARTICIPATION_COVERS, SUGGESTION_CONSENT_COVERS, allowWorkspace, assistantAuthorizedWorkspaces, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endWorkspace,
+  getPersonalWorkspaceAccess, getWorkspaceAssistants, participationCovers, setAssistantPolicy, suggestionConsentCovers,
 } from '../server/utils/assistant-authority'
 import { transferOwnership } from '../server/utils/ownership'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -23,6 +23,7 @@ const READ = 'read_definitions' as const
 const FEATURES = 'read_features' as const
 const KNOWLEDGE = 'read_knowledge' as const
 const WORKFLOWS = 'read_workflows' as const
+const SUGGEST = 'suggest_test_cases' as const
 
 let db: Awaited<ReturnType<typeof startTestDatabase>>
 const sql = () => db.sql
@@ -74,7 +75,12 @@ describe('authority rules', () => {
 
   it('lets participation cover ordinary reads only: never sensitive reads, writes or execution, nor anything unknown', () => {
     expect(PARTICIPATION_COVERS).toEqual(['read'])
-    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read'], [WORKFLOWS, 'read']]) // all ordinary reads
+    // The ordinary reads, and Suggest Test cases: a class of its own, which participation alone never covers.
+    expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read'], [WORKFLOWS, 'read'], [SUGGEST, 'suggest']])
+    expect(participationCovers(SUGGEST)).toBe(false)
+    expect(SUGGESTION_CONSENT_COVERS).toEqual(['suggest'])
+    expect(suggestionConsentCovers(SUGGEST)).toBe(true)
+    for (const c of [READ, FEATURES, KNOWLEDGE, WORKFLOWS]) expect(suggestionConsentCovers(c)).toBe(false)
     expect(participationCovers(KNOWLEDGE)).toBe(true)
     expect(participationCovers(WORKFLOWS)).toBe(true)
     expect(participationCovers(READ)).toBe(true)
@@ -98,6 +104,7 @@ describe('workspace policy', () => {
       expect.objectContaining({ capability: FEATURES, label: 'Read Features', description: 'Discover and read Feature specifications.', enabled: false }),
       expect.objectContaining({ capability: KNOWLEDGE, label: 'Read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false }),
       expect.objectContaining({ capability: WORKFLOWS, label: 'Read Workflows', enabled: false }), // a new capability: disabled until the owner permits it
+      expect.objectContaining({ capability: SUGGEST, label: 'Suggest Test cases', enabled: false }),
     ] })
     for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, FEATURES, true), who).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
@@ -301,13 +308,13 @@ describe('what the person sees in Personal settings', () => {
 
     const seen = await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)
     expect(seen.workspaces).toEqual([
-      { id: beta, name: 'beta', allows: [] },
-      { id: w.ws, name: 'W', allows: [{ capability: READ, label: 'Read Definitions' }] },
-      { id: zed, name: 'zed', allows: [] },
+      { id: beta, name: 'beta', allows: [], allowsSuggestions: false },
+      { id: w.ws, name: 'W', allows: [{ capability: READ, label: 'Read Definitions' }], allowsSuggestions: false },
+      { id: zed, name: 'zed', allows: [], allowsSuggestions: false },
     ])
     expect(seen.participations).toEqual(expect.arrayContaining([
-      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String) },
-      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String) },
+      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String), suggests: false },
+      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String), suggests: false },
     ]))
     expect(seen.participations).toHaveLength(2)
     expect(JSON.stringify(seen)).not.toMatch(/description|owner|member|email/) // nothing about the workspaces beyond this
@@ -326,7 +333,7 @@ describe('ownership and deletion', () => {
 
     expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
     expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull() // the former owner is still a member
-    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }, { capability: WORKFLOWS, enabled: false }] })
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }, { capability: WORKFLOWS, enabled: false }, { capability: SUGGEST, enabled: false }] })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true })
     expect(await participations(w.conn.member.id, w.ws)).toEqual([null])
@@ -445,7 +452,7 @@ describe('Read Features', () => {
   it('appears in Personal settings as what the workspace allows, after Read Definitions', async () => {
     const w = await world()
     await setAssistantPolicy(sql(), w.owner, w.ws, FEATURES, true)
-    expect((await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)).workspaces).toEqual([{ id: w.ws, name: 'W', allows: [{ capability: FEATURES, label: 'Read Features' }] }])
+    expect((await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)).workspaces).toEqual([{ id: w.ws, name: 'W', allows: [{ capability: FEATURES, label: 'Read Features' }], allowsSuggestions: false }])
     await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
     expect((await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)).workspaces[0]!.allows.map((a) => a.label)).toEqual(['Read Definitions', 'Read Features'])
   })

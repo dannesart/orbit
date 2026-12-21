@@ -17,6 +17,8 @@ export function assistantAuthorityFailure(failure: AssistantAuthorityFailure) {
       return createError({ statusCode: 403, statusMessage: 'Only the workspace’s owner can change what assistants may do here.', data: { reason: failure.reason } })
     case 'connection_not_found':
       return createError({ statusCode: 404, statusMessage: 'That assistant isn’t connected to your account.', data: { reason: failure.reason } })
+    case 'not_taking_part':
+      return createError({ statusCode: 409, statusMessage: 'Let it take part in this workspace first.', data: { reason: failure.reason } })
   }
 }
 

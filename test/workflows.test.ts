@@ -547,7 +547,7 @@ describe('What the database holds, whatever code writes', () => {
         versions: await db`SELECT * FROM orbit.definition_versions ORDER BY definition_id, version`,
       })
       const before = await facts()
-      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql', '022_workflow_input.sql', '023_test_cases.sql', '024_test_runs.sql', '025_read_workflows_capability.sql'])
+      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql', '022_workflow_input.sql', '023_test_cases.sql', '024_test_runs.sql', '025_read_workflows_capability.sql', '026_test_case_suggestions.sql'])
       expect(await facts()).toEqual(before)
       expect(await count(ws, db)).toEqual({ workflows: 0, drafts: 0 })
     } finally {

@@ -1,8 +1,8 @@
 <!--
   Workspace Settings → Assistants: what assistants may do in this workspace, the workspace's own
-  policy (Read Definitions, Read Features, Read Knowledge). Only the owner changes it; everyone else sees it. Allowing something lets
-  no assistant in by itself: each person decides where their own assistants may take part, in Personal
-  settings → Assistants. Stopping refuses it to every assistant here from now on (asked first),
+  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases). Only the owner changes it;
+  everyone else sees it. Allowing something lets no assistant in by itself: each person decides where their own
+  assistants may take part, and whether they may suggest there, in Personal settings → Assistants. Stopping refuses it to every assistant here from now on (asked first),
   without ending anyone's choice to let theirs take part: allowing it again permits it to them again.
 
   Everything shown comes from the server (server/utils/assistant-authority.ts), which also decides
@@ -37,7 +37,7 @@ async function setPolicy(capability: string, action: string, enabled: boolean) {
   try {
     data.value = await $fetch<WorkspaceAssistantsView>(`${url.value}/policy/${capability}`, { method: 'PUT', body: { enabled } })
     notice.value = enabled
-      ? `Assistants may now ${action} here, where their own person has let them take part.`
+      ? `Assistants may now ${action} here, where their own person lets them.`
       : `Assistants can no longer ${action} here.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')

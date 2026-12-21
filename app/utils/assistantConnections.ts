@@ -30,10 +30,10 @@ export function connectionHistory(c: AssistantConnection): string {
   return `${connected} · Disconnected ${ended}`
 }
 
-/** What the assistant can do with the connection: only what each workspace you let it into allows; change nothing. */
+/** What the assistant can do with the connection: only what each workspace you let it into allows, and suggestions only where you let it; change nothing. */
 export function connectionAccess(c: AssistantConnection): string {
   return c.status === 'connected'
-    ? `${c.name} can only take part in the workspaces you choose below, and only in what each of them allows assistants to read. It can’t change anything.`
+    ? `${c.name} can only take part in the workspaces you choose below, and only in what each of them allows assistants to read. Where you let it, it can also suggest Test cases for you to review. It can’t change anything in them.`
     : `${c.name} no longer has any access to your account.`
 }
 
@@ -56,6 +56,10 @@ export interface WorkspaceAccessRow {
   on: boolean
   /** What it allows, compactly: "Allows Read Definitions, Read Knowledge", or "Allows nothing yet". */
   allows: string
+  /** Whether the person lets it suggest Test cases there too (only while it takes part). */
+  suggests: boolean
+  /** Whether the workspace permits suggestions now, within the person's own permissions. */
+  allowsSuggestions: boolean
 }
 
 /** The person's workspaces as rows under one of their connections: in the server's order (by name). */
@@ -65,7 +69,17 @@ export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionI
     name: w.name,
     on: access.participations.some((p) => p.connectionId === connectionId && p.workspaceId === w.id),
     allows: w.allows.length ? `Allows ${w.allows.map((a) => a.label).join(', ')}` : 'Allows nothing yet',
+    suggests: access.participations.some((p) => p.connectionId === connectionId && p.workspaceId === w.id && p.suggests),
+    allowsSuggestions: w.allowsSuggestions,
   }))
+}
+
+/** What letting it suggest Test cases in a workspace means, and whether the workspace allows it yet. */
+export function suggestionWords(name: string, row: WorkspaceAccessRow): string {
+  const what = row.suggests
+    ? `${name} may prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.`
+    : `Let ${name} prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.`
+  return row.allowsSuggestions ? what : `${what} This workspace doesn’t allow it yet.`
 }
 
 /** What turning a workspace on means, said once above the workspaces: current and future read-only capabilities, as each workspace permits, within the person's own. */

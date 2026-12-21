@@ -4,7 +4,9 @@
 // index, function, privilege or row; 014 adds only the two named triggers that record when authority
 // ends). 015 adds one table and retires 014's authorizations: it supersedes those in force, keeps every
 // ended one exactly, creates no participation from any, and changes nothing else that it doesn't name.
-// 016 and 018 each widen the policy's capability CHECK and change nothing else.
+// 016, 018 and 025 each widen the policy's capability CHECK and change nothing else. 026 widens it too, adds
+// two tables (the person's suggestion consents, and the suggestions waiting), and on existing tables only the
+// trigger that ends a consent with its participation.
 // Each one's own constraints and privileges must hold.
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -595,5 +597,85 @@ describe('migration 025 (Read Workflows) on a database at 024, with every capabi
       await sql`RESET ROLE`
     }
     expect(await authority('read_workflows')).not.toBeNull()
+  })
+})
+
+describe('migration 026 (Suggest Test cases) on a database at 025, with every capability permitted and a participation in force', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let after: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const POLICIES = 'workspace_assistant_policies'
+  const CHECK = `${POLICIES}_capability_check`
+  const NEW_026 = ['assistant_suggestion_consents', 'test_case_suggestions']
+  const FUNCTIONS_026 = ['assistant_suggestion_consent_check', 'assistant_suggestion_consent_only_ends', 'assistant_suggestion_consent_end', 'test_case_suggestions_check', 'test_case_suggestions_unchanged']
+  const TRIGGER_026 = 'assistant_workspace_participations.assistant_suggestion_consent_participation_ended'
+  const seed = { ada: '', ben: '', ws: '', benGrant: 'g-ben-sg', participation: '' }
+  const authority = (capability: 'read_workflows' | 'suggest_test_cases') =>
+    assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws, capability })
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '025_read_workflows_capability.sql' })
+    sql = db.sql
+    seed.ada = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    seed.ben = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    seed.ws = (await createWorkspace(sql, seed.ada, 'Existing')).id
+    await sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws}, 'admin')`
+    const benConn = await sql.begin((tx) => createConnection(tx, { userId: seed.ben, issuer: ISSUER, clientId: CLAUDE, clientHost: 'claude.ai', grantId: seed.benGrant, scope: 'orbit:connect' }))
+    // Every capability there is today permitted, and Ben's assistant already takes part: none of it may reach suggestions.
+    for (const c of ['read_definitions', 'read_features', 'read_knowledge', 'read_workflows']) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, ${c}, ${seed.ada})`
+    const [p] = await sql<{ id: string }[]>`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+      SELECT ${benConn}, ${seed.ben}, ${seed.ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${seed.ben} AND m.workspace_id = ${seed.ws} RETURNING id`
+    seed.participation = p!.id
+    // Before 026, Suggest Test cases can't be permitted at all.
+    await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'suggest_test_cases', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    before = await snapshot(sql)
+    applied = await migrate(sql, { upTo: '026_test_case_suggestions.sql' })
+    after = await snapshot(sql)
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 026 alone, once', async () => {
+    expect(applied).toEqual(['026_test_case_suggestions.sql'])
+    expect(await migrate(sql, { upTo: '026_test_case_suggestions.sql' })).toEqual([])
+  })
+
+  it('is additive: the policy’s CHECK allows Suggest Test cases too, two new tables, and on existing tables only the trigger that ends a consent with its participation', async () => {
+    const def = (s: typeof before) => s.constraints.find((c) => c.relname === POLICIES && c.conname === CHECK)?.def
+    expect(def(before)).not.toMatch(/suggest_test_cases/)
+    expect(def(after)).toMatch(/'read_definitions'.*'read_features'.*'read_knowledge'.*'read_workflows'.*'suggest_test_cases'/)
+    expect(after.tables.filter((t) => !before.tables.includes(t))).toEqual(NEW_026)
+    expect(after.triggers.filter((t) => !NEW_026.includes(t.relname) && !before.triggers.some((b) => b.tgname === t.tgname)).map((t) => `${t.relname}.${t.tgname}`)).toEqual([TRIGGER_026])
+    const rest = (s: typeof before) => {
+      const w = withoutNew(s, NEW_026, { triggers: [TRIGGER_026], functions: FUNCTIONS_026 })
+      return { ...w, constraints: w.constraints.filter((c) => !(c.relname === POLICIES && c.conname === CHECK)) }
+    }
+    expect(rest(after)).toEqual(rest(before)) // every existing row, column, privilege, trigger and function
+    expect(after.rows.assistant_suggestion_consents).toEqual([]) // no consent made from anything
+    expect(after.rows.test_case_suggestions).toEqual([])
+  })
+
+  it('grants orbit_app only what the app needs: suggestions are read, made and deleted, never changed; consents only ever end', async () => {
+    const can = async (table: string, privilege: string, role = 'orbit_app') =>
+      (await sql<{ ok: boolean }[]>`SELECT has_table_privilege(${role}, ${`orbit.${table}`}, ${privilege}) AS ok`)[0]!.ok
+    expect([await can('test_case_suggestions', 'SELECT'), await can('test_case_suggestions', 'DELETE'), await can('test_case_suggestions', 'UPDATE')]).toEqual([true, true, false])
+    expect([await can('assistant_suggestion_consents', 'SELECT'), await can('assistant_suggestion_consents', 'DELETE')]).toEqual([true, false])
+    for (const role of ['anon', 'authenticated']) for (const t of NEW_026) expect(await can(t, 'SELECT', role), `${role} ${t}`).toBe(false)
+  })
+
+  it('gives no existing connection anything: not the owner’s permission alone, only with the person’s own consent', async () => {
+    expect(await authority('suggest_test_cases')).toBeNull() // every read permitted, a participation in force: nothing
+    expect(await authority('read_workflows')).not.toBeNull()
+    await sql`SET ROLE orbit_app`
+    try {
+      await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'suggest_test_cases', ${seed.ada})`
+      await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'write_test_cases', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+      expect(await authority('suggest_test_cases')).toBeNull() // permitted now, but the person hasn't consented
+      await sql`INSERT INTO orbit.assistant_suggestion_consents (participation_id) VALUES (${seed.participation})`
+      expect(await authority('suggest_test_cases')).not.toBeNull()
+    } finally {
+      await sql`RESET ROLE`
+    }
   })
 })

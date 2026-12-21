@@ -20,6 +20,13 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * and the capability is one participation covers: an ordinary read (participationCovers). Sensitive
  * reads, writes and execution are other classes, which no participation ever authorizes.
  *
+ * Suggestions (Mission 10.2, migration 026) are a class of their own: making suggestions a person
+ * reviews in Orbit (Suggest Test cases), changing nothing the workspace holds. Participation doesn't
+ * cover them either: they also need the person's own suggestion consent, given explicitly for one
+ * participation (allowSuggestions), off for every participation until then. It ends when the person
+ * turns it off or the participation ends (the database records which), and returns only by turning it
+ * on again. Every other condition holds as for reads, checked the same way at every access.
+ *
  * Policy: disabled by default; only the owner changes it (mayChangeAssistantPolicy); enabling grants
  * nobody anything. It changes effective authority at once, both ways, and never ends a participation:
  * enabling a capability again permits it to every assistant whose participation is still in force.
@@ -42,8 +49,10 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * Kinds of capability. Participation covers ordinary reads only; sensitive reads, writes and execution
  * are outside personal workspace consent, and a capability of those classes is never authorized by it.
  */
-export type AssistantCapabilityClass = 'read' | 'sensitive_read' | 'write' | 'execute'
+export type AssistantCapabilityClass = 'read' | 'sensitive_read' | 'suggest' | 'write' | 'execute'
 export const PARTICIPATION_COVERS: readonly AssistantCapabilityClass[] = ['read']
+/** What a person's suggestion consent covers, on top of their participation (and only with it). */
+export const SUGGESTION_CONSENT_COVERS: readonly AssistantCapabilityClass[] = ['suggest']
 
 export interface AssistantCapabilityInfo {
   capability: AssistantCapability
@@ -83,6 +92,13 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     action: 'read Workflows, their runs and Test results',
     description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.',
   },
+  {
+    capability: 'suggest_test_cases',
+    class: 'suggest',
+    label: 'Suggest Test cases',
+    action: 'suggest Test cases',
+    description: 'Prepare Test cases for a Workflow, which only the person who asked sees and reviews. Nothing joins a Test suite until they add it. Each person also decides whether their own assistant may suggest.',
+  },
 ]
 
 export const parseAssistantCapability = (input: unknown): AssistantCapability | null =>
@@ -97,6 +113,15 @@ export function participationCovers(
   return !!known && PARTICIPATION_COVERS.includes(known.class)
 }
 
+/** Whether `capability` needs the person's suggestion consent too (with participation): a known capability of a class it covers. */
+export function suggestionConsentCovers(capability: unknown): boolean {
+  const known = ASSISTANT_CAPABILITIES.find((c) => c.capability === capability)
+  return !!known && SUGGESTION_CONSENT_COVERS.includes(known.class)
+}
+
+/** Whether any consent a person can give covers `capability`: participation (ordinary reads), or participation with suggestion consent (suggestions). */
+export const consentCovers = (capability: unknown) => participationCovers(capability) || suggestionConsentCovers(capability)
+
 /** Workspace Settings → Assistants: the workspace's policy, and whether this person may change it. */
 export interface WorkspaceAssistantsView {
   /** May change the policy: the owner only. */
@@ -106,10 +131,13 @@ export interface WorkspaceAssistantsView {
 
 /** Personal settings → Assistants: where the person's assistants may take part, and what each workspace allows them. */
 export interface PersonalWorkspaceAccess {
-  /** Every workspace the person belongs to, by name, with what assistants may do there now, within the person's own permissions. */
-  workspaces: { id: string; name: string; allows: { capability: AssistantCapability; label: string }[] }[]
-  /** The participations in force: which of the person's live connections may take part where, since when. */
-  participations: { connectionId: string; workspaceId: string; since: string }[]
+  /**
+   * Every workspace the person belongs to, by name, with what assistants may read there now (`allows`), and
+   * whether it permits them to suggest Test cases now (`allowsSuggestions`), within the person's own permissions.
+   */
+  workspaces: { id: string; name: string; allows: { capability: AssistantCapability; label: string }[]; allowsSuggestions: boolean }[]
+  /** The participations in force: which of the person's live connections may take part where, since when, and whether it may suggest there. */
+  participations: { connectionId: string; workspaceId: string; since: string; suggests: boolean }[]
 }
 
 export type AssistantAuthorityFailure =
@@ -117,12 +145,13 @@ export type AssistantAuthorityFailure =
   | { ok: false; reason: 'invalid_capability' }
   | { ok: false; reason: 'forbidden' } // policy: not the owner
   | { ok: false; reason: 'connection_not_found' } // not their connection in this deployment (a live one, to allow it)
+  | { ok: false; reason: 'not_taking_part' } // suggestions: the assistant doesn't take part in that workspace
 
 const UNIQUE_VIOLATION = '23505'
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === UNIQUE_VIOLATION
 
 /** The person's own live connections in this deployment (issuer). */
-const LIVE_CONNECTION = `c.ended_at IS NULL AND c.consent_expires_at > now()`
+export const LIVE_CONNECTION = `c.ended_at IS NULL AND c.consent_expires_at > now()`
 
 /** What the person sees in Workspace Settings → Assistants. Null if they aren't a member here. */
 export async function getWorkspaceAssistants(db: Db, userId: string, workspaceId: string): Promise<WorkspaceAssistantsView | null> {
@@ -153,8 +182,9 @@ export async function getPersonalWorkspaceAccess(db: Db, userId: string, issuer:
         JOIN orbit.memberships m ON m.workspace_id = p.workspace_id AND m.user_id = ${userId}
        WHERE p.disabled_at IS NULL`
     // In force: under the person's current membership, for their live connections in this deployment.
-    const participating = await tx<{ connection_id: string; workspace_id: string; granted_at: Date }[]>`
-      SELECT a.connection_id, a.workspace_id, a.granted_at
+    const participating = await tx<{ connection_id: string; workspace_id: string; granted_at: Date; suggests: boolean }[]>`
+      SELECT a.connection_id, a.workspace_id, a.granted_at,
+             EXISTS (SELECT 1 FROM orbit.assistant_suggestion_consents s WHERE s.participation_id = a.id AND s.ended_at IS NULL) AS suggests
         FROM orbit.assistant_workspace_participations a
         JOIN orbit.memberships m ON m.id = a.membership_id AND m.user_id = a.user_id AND m.workspace_id = a.workspace_id
         JOIN orbit.assistant_connections c ON c.id = a.connection_id AND c.user_id = a.user_id
@@ -169,8 +199,10 @@ export async function getPersonalWorkspaceAccess(db: Db, userId: string, issuer:
             && mayUseAssistantCapability({ userId, role: m.role, owner: m.owner }, c.capability)
             && enabled.some((e) => e.workspace_id === m.id && e.capability === c.capability))
           .map(({ capability, label }) => ({ capability, label })),
+        allowsSuggestions: mayUseAssistantCapability({ userId, role: m.role, owner: m.owner }, 'suggest_test_cases')
+          && enabled.some((e) => e.workspace_id === m.id && e.capability === 'suggest_test_cases'),
       })),
-      participations: participating.map((p) => ({ connectionId: p.connection_id, workspaceId: p.workspace_id, since: p.granted_at.toISOString() })),
+      participations: participating.map((p) => ({ connectionId: p.connection_id, workspaceId: p.workspace_id, since: p.granted_at.toISOString(), suggests: p.suggests })),
     }
   })
 }
@@ -265,20 +297,84 @@ export async function endWorkspace(
 }
 
 /**
+ * The person lets their assistant, already taking part in a workspace, also suggest there (Suggest Test
+ * cases, as far as the workspace permits it and their own permissions reach). Their consent belongs to
+ * that participation: it ends with it. Locks the membership, the connection and the participation for
+ * the write, so a concurrent removal, disconnect or turning off waits and then ends it. Allowing what's
+ * already allowed changes nothing and succeeds; an assistant that doesn't take part there is refused.
+ */
+export async function allowSuggestions(
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+): Promise<{ ok: true } | AssistantAuthorityFailure> {
+  if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
+  if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
+  try {
+    return await db.begin(async (tx) => {
+      const [m] = await tx`SELECT m.id FROM orbit.memberships m WHERE m.user_id = ${userId} AND m.workspace_id = ${workspaceId} FOR SHARE`
+      if (!m) return { ok: false, reason: 'not_found' } as const
+      const [c] = await tx`
+        SELECT c.id FROM orbit.assistant_connections c
+         WHERE c.id = ${connectionId} AND c.user_id = ${userId} AND c.issuer = ${issuer} AND ${tx.unsafe(LIVE_CONNECTION)}
+         FOR SHARE`
+      if (!c) return { ok: false, reason: 'connection_not_found' } as const
+      const [a] = await tx<{ id: string }[]>`
+        SELECT a.id FROM orbit.assistant_workspace_participations a
+         WHERE a.connection_id = ${connectionId} AND a.user_id = ${userId} AND a.workspace_id = ${workspaceId} AND a.membership_id = ${m.id} AND a.ended_at IS NULL
+         FOR SHARE`
+      if (!a) return { ok: false, reason: 'not_taking_part' } as const
+      await tx`
+        INSERT INTO orbit.assistant_suggestion_consents (participation_id) VALUES (${a.id})
+        ON CONFLICT (participation_id) WHERE ended_at IS NULL DO NOTHING`
+      return { ok: true } as const
+    })
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: true }
+    throw e
+  }
+}
+
+/**
+ * The person stops their assistant suggesting in a workspace: its suggestion consent there ends. It keeps
+ * taking part (reads), and suggestions already waiting stay theirs to review. Ending what isn't in force
+ * changes nothing and succeeds, for a member and their own connection.
+ */
+export async function endSuggestions(
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+): Promise<{ ok: true } | AssistantAuthorityFailure> {
+  if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
+  if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
+  return db.begin(async (tx) => {
+    if (!(await lockStanding(tx, userId, workspaceId))) return { ok: false, reason: 'not_found' } as const
+    const [c] = await tx`SELECT 1 FROM orbit.assistant_connections WHERE id = ${connectionId} AND user_id = ${userId} AND issuer = ${issuer}`
+    if (!c) return { ok: false, reason: 'connection_not_found' } as const
+    await tx`
+      UPDATE orbit.assistant_suggestion_consents s SET ended_at = now(), ended_reason = 'revoked'
+        FROM orbit.assistant_workspace_participations a
+       WHERE s.participation_id = a.id AND s.ended_at IS NULL
+         AND a.connection_id = ${connectionId} AND a.user_id = ${userId} AND a.workspace_id = ${workspaceId}`
+    return { ok: true } as const
+  })
+}
+
+/**
  * Whether the assistant behind `grantId` (its person `userId`, in deployment `issuer`) may use
  * `capability` in `workspaceId` right now: every condition, in one statement, for a capability
- * participation covers. The one check every assistant access to workspace data must pass (the
- * Definition, Feature and Knowledge tools call it on every request, in the same read-only snapshot as their
- * read: server/assistant/tools.ts). Returns the participation that permits it, or null.
+ * participation covers, or (a suggestion) participation with the person's suggestion consent in force.
+ * The one check every assistant access to workspace data must pass (the read tools call it on every
+ * request, in the same read-only snapshot as their read: server/assistant/tools.ts; suggestions, in the
+ * transaction that makes one: server/utils/testCaseSuggestions.ts). Returns the participation that
+ * permits it, or null.
  */
 export async function assistantWorkspaceAuthority(
   db: Queryable,
   { issuer, grantId, userId, workspaceId, capability }: { issuer: string; grantId: string; userId: string; workspaceId: string; capability: AssistantCapability },
 ): Promise<{ participationId: string } | null> {
-  if (!participationCovers(capability) || !isOrbitId(workspaceId) || !isOrbitId(userId)) return null
+  const suggests = suggestionConsentCovers(capability)
+  if ((!participationCovers(capability) && !suggests) || !isOrbitId(workspaceId) || !isOrbitId(userId)) return null
   const [row] = await db<{ id: string }[]>`
     SELECT a.id
       FROM orbit.assistant_workspace_participations a
+      ${suggests ? db`JOIN orbit.assistant_suggestion_consents s ON s.participation_id = a.id AND s.ended_at IS NULL` : db``}
       JOIN orbit.assistant_connections c ON c.id = a.connection_id
       JOIN orbit.memberships m ON m.id = a.membership_id
       JOIN orbit.workspaces w ON w.id = m.workspace_id
@@ -301,11 +397,13 @@ export async function assistantWorkspaceCapabilities(
   db: Queryable,
   { issuer, grantId, userId }: { issuer: string; grantId: string; userId: string },
 ): Promise<{ id: string; name: string; capabilities: AssistantCapability[] }[]> {
-  const covered = ASSISTANT_CAPABILITIES.filter((c) => participationCovers(c.capability))
+  const covered = ASSISTANT_CAPABILITIES.filter((c) => consentCovers(c.capability))
   if (!covered.length || !isOrbitId(userId)) return []
-  // Per policy row: the person's own permission for that row's capability. Capabilities participation
-  // doesn't cover match nothing. (Identifiers and expressions here are Orbit's own constants, never input.)
-  const mayUse = `CASE p.capability ${covered.map((c) => `WHEN '${c.capability}' THEN ${SQL_MAY_USE_ASSISTANT_CAPABILITY[c.capability]}`).join(' ')} ELSE false END`
+  // Per policy row: the person's own permission for that row's capability, and for a suggestion their
+  // suggestion consent on this participation. Capabilities no consent covers match nothing. (Identifiers
+  // and expressions here are Orbit's own constants, never input.)
+  const consented = `EXISTS (SELECT 1 FROM orbit.assistant_suggestion_consents s WHERE s.participation_id = a.id AND s.ended_at IS NULL)`
+  const mayUse = `CASE p.capability ${covered.map((c) => `WHEN '${c.capability}' THEN ${SQL_MAY_USE_ASSISTANT_CAPABILITY[c.capability]}${suggestionConsentCovers(c.capability) ? ` AND ${consented}` : ''}`).join(' ')} ELSE false END`
   const rows = await db<{ id: string; name: string; capability: AssistantCapability }[]>`
     SELECT w.id, w.name, p.capability
       FROM orbit.assistant_workspace_participations a
@@ -333,7 +431,7 @@ export async function assistantAuthorizedWorkspaces(
   db: Queryable,
   { issuer, grantId, userId, capability }: { issuer: string; grantId: string; userId: string; capability: AssistantCapability },
 ): Promise<{ id: string; name: string }[]> {
-  if (!participationCovers(capability)) return []
+  if (!consentCovers(capability)) return []
   return (await assistantWorkspaceCapabilities(db, { issuer, grantId, userId }))
     .filter((w) => w.capabilities.includes(capability))
     .map(({ id, name }) => ({ id, name }))

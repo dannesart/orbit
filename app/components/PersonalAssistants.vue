@@ -6,7 +6,9 @@
     connected                  Connected, Disconnect (one confirmation) and an information toggle, and
                                beneath it Workspace access: one switch per workspace the person belongs
                                to, for whether it may take part there, with what that workspace allows
-                               assistants now as quiet secondary words (never a control)
+                               assistants now as quiet secondary words (never a control); and,
+                               where it takes part, a second switch: whether it may also
+                               suggest Test cases there, for the person to review
     not available yet          a disabled Connect and an information toggle saying so
   A row is Connected only when the server holds a live connection for it: one the assistant completed
   (it redeemed its authorization code), never consent alone, never inferred. Ended connections
@@ -22,13 +24,15 @@
   Workspace access is where (Personal settings), never what: what assistants may do in a workspace is
   its owner's choice (Workspace Settings → Assistants). Turning a workspace on is the person's consent
   to every ordinary read that workspace allows assistants, now and later, within their own access;
-  turning it off ends all of that assistant's access there. The server decides every change.
+  turning it off ends all of that assistant's access there. Suggestions are a separate consent, never
+  part of taking part: off until the person turns it on for that workspace, and ended with it. The
+  server decides every change.
 -->
 <script setup lang="ts">
 import { statusOf } from '~/definitions/library'
 import {
   type AssistantConnection, type AssistantConnections, type CatalogueRow, type WorkspaceAccessRow,
-  catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, workspaceAccessRows, workspaceConsentWords,
+  catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, workspaceAccessRows, workspaceConsentWords,
 } from '~/utils/assistantConnections'
 
 const { data, error, pending, refresh } = await useAssistantConnections()
@@ -107,6 +111,27 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
     changing.value = null
   }
 }
+
+/** Lets the assistant, taking part in a workspace, also suggest Test cases there, or stops that: the server's answer is how it now stands. */
+async function setSuggestions(connection: AssistantConnection, w: WorkspaceAccessRow) {
+  if (changing.value || !data.value) return
+  changing.value = `${connection.id}:${w.id}:suggestions`
+  notice.value = ''
+  problem.value = ''
+  try {
+    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: w.suggests ? 'DELETE' : 'PUT' })
+    data.value = { ...data.value, access }
+    notice.value = w.suggests
+      ? `${connection.name} no longer suggests Test cases in ${w.name}. Suggestions already waiting stay yours to review.`
+      : `${connection.name} may now suggest Test cases for you in ${w.name}.`
+  } catch (e: unknown) {
+    if (statusOf(e) === 401) return navigateTo('/sign-in')
+    problem.value = `That didn’t work for ${w.name}. Please try again.`
+    await load() // show how things are now
+  } finally {
+    changing.value = null
+  }
+}
 </script>
 
 <template>
@@ -176,23 +201,40 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
               <li
                 v-for="w in workspaceAccessRows(data.access, row.connection.id)"
                 :key="w.id"
-                class="flex items-center gap-3 px-3 py-2.5"
+                class="px-3 py-2.5"
                 :data-workspace-access-row="w.id"
                 :data-workspace-access-on="w.on"
               >
-                <WorkspaceAvatar :name="w.name" class="size-7 shrink-0 rounded-full text-xs" />
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
-                  <p class="truncate text-xs text-slate-500" data-workspace-allows>{{ w.allows }}</p>
+                <div class="flex items-center gap-3">
+                  <WorkspaceAvatar :name="w.name" class="size-7 shrink-0 rounded-full text-xs" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
+                    <p class="truncate text-xs text-slate-500" data-workspace-allows>{{ w.allows }}</p>
+                  </div>
+                  <ToggleSwitch
+                    :checked="w.on"
+                    :label="`Let ${row.name} take part in ${w.name}`"
+                    :disabled="!!changing"
+                    :busy="changing === `${row.connection.id}:${w.id}`"
+                    data-workspace-access-toggle
+                    @toggle="setWorkspace(row.connection, w)"
+                  />
                 </div>
-                <ToggleSwitch
-                  :checked="w.on"
-                  :label="`Let ${row.name} take part in ${w.name}`"
-                  :disabled="!!changing"
-                  :busy="changing === `${row.connection.id}:${w.id}`"
-                  data-workspace-access-toggle
-                  @toggle="setWorkspace(row.connection, w)"
-                />
+                <!-- Suggestions: the person's own, separate consent, only where it takes part -->
+                <div v-if="w.on" class="mt-2.5 ml-10 flex items-center gap-3 border-t border-slate-200/70 pt-2.5" :data-workspace-suggestions="w.id" :data-workspace-suggestions-on="w.suggests">
+                  <div class="min-w-0 flex-1">
+                    <p class="text-sm text-slate-800">Suggest Test cases</p>
+                    <p class="text-xs text-pretty text-slate-500" data-workspace-suggestions-words>{{ suggestionWords(row.name, w) }}</p>
+                  </div>
+                  <ToggleSwitch
+                    :checked="w.suggests"
+                    :label="`Let ${row.name} suggest Test cases in ${w.name}`"
+                    :disabled="!!changing"
+                    :busy="changing === `${row.connection.id}:${w.id}:suggestions`"
+                    data-workspace-suggestions-toggle
+                    @toggle="setSuggestions(row.connection, w)"
+                  />
+                </div>
               </li>
             </ul>
           </section>

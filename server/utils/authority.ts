@@ -117,10 +117,10 @@ export function mayEditKnowledge(actor: Standing): boolean {
 /**
  * What a workspace may permit assistants to do, each named explicitly, with its class
  * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in the
- * policy CHECK: migrations 014, 016, 018, 025): no policy made before it covers it, so the owner decides whether
+ * policy CHECK: migrations 014, 016, 018, 025, 026): no policy made before it covers it, so the owner decides whether
  * to permit it. There is no "all".
  */
-export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows'
+export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows' | 'suggest_test_cases'
 
 /**
  * Whether `actor` may change which capabilities the workspace permits to assistants: the owner only.
@@ -137,7 +137,9 @@ export function mayChangeAssistantPolicy(actor: Standing): boolean {
  * read the Feature Library. Read Knowledge: every member, as every member may discover, search and read
  * the workspace's Knowledge, every revision included. Read Workflows: every member, as every member may
  * look at every Workflow's places: its overview (its journey and applied Mappings), its Executions, and
- * its Test suite with its Test runs and results.
+ * its Test suite with its Test runs and results. Suggest Test cases: every member, as a role; for each Workflow,
+ * only where the person may write its Test cases themselves (mayEditWorkflowDraft, checked by
+ * server/utils/testCaseSuggestions.ts for the Workflow named), so a suggestion is never one its person couldn't make.
  */
 export function mayUseAssistantCapability(actor: Standing, capability: AssistantCapability): boolean {
   switch (capability) {
@@ -145,6 +147,7 @@ export function mayUseAssistantCapability(actor: Standing, capability: Assistant
     case 'read_features': return actor.role === 'admin' || actor.role === 'member'
     case 'read_knowledge': return actor.role === 'admin' || actor.role === 'member'
     case 'read_workflows': return actor.role === 'admin' || actor.role === 'member'
+    case 'suggest_test_cases': return actor.role === 'admin' || actor.role === 'member'
   }
 }
 
@@ -205,6 +208,7 @@ export const SQL_MAY_USE_ASSISTANT_CAPABILITY: Record<AssistantCapability, strin
   read_features: `(m.role IN ('admin', 'member'))`,
   read_knowledge: `(m.role IN ('admin', 'member'))`,
   read_workflows: `(m.role IN ('admin', 'member'))`,
+  suggest_test_cases: `(m.role IN ('admin', 'member'))`,
 }
 
 /**
