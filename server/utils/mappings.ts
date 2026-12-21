@@ -265,61 +265,64 @@ export interface MappingStepSummary {
 export async function getWorkflowMappingSummaries(
   db: Db, userId: string, workspaceId: string, workflowId: string,
 ): Promise<{ ok: true; steps: MappingStepSummary[] } | { ok: false; reason: 'not_found' }> {
+  return db.begin('isolation level repeatable read read only', (tx) => readWorkflowMappingSummaries(tx, userId, workspaceId, workflowId))
+}
+
+/** getWorkflowMappingSummaries, in the caller's snapshot: what people's pages show is exactly what assistants read. */
+export async function readWorkflowMappingSummaries(tx: Queryable, userId: string, workspaceId: string, workflowId: string): Promise<{ ok: true; steps: MappingStepSummary[] } | { ok: false; reason: 'not_found' }> {
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
-  return db.begin('isolation level repeatable read read only', async (tx) => {
-    const actor = await standing(tx, userId, workspaceId)
-    if (!actor) return { ok: false, reason: 'not_found' } as const
-    const [workflow] = await tx<{ graph: WorkflowGraph }[]>`
-      SELECT d.graph FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
-      WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
-    if (!workflow) return { ok: false, reason: 'not_found' } as const
-    const steps = workflow.graph.steps.flatMap((s) => {
-      if (s.kind !== 'feature') return []
-      const implementation = mappingImplementationFor(s.feature)
-      return implementation ? [{ id: s.id, implementation }] : []
-    })
-    if (!steps.length) return { ok: true, steps: [] } as const
-    const rows = await tx<(ConfigurationRow & { stepId: string })[]>`
-      SELECT c.id, c.step_id AS "stepId", c.revision, c.input_definition_id AS "inputId", c.input_version AS "inputVersion",
-        c.output_definition_id AS "outputId", c.output_version AS "outputVersion", c.properties, c.aside,
-        c.updated_at AS "updatedAt", c.updated_by AS by, false AS "byMember", NULL AS "byName",
-        c.applied_mapping_id AS "appliedMappingId", c.applied_version AS "appliedVersion"
-      FROM orbit.transform_configurations c
-      WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
-    const versions = rows.length ? await tx<{
-      configurationId: string; id: string; inputId: string; inputVersion: number; outputId: string; outputVersion: number
-      version: number; featureId: string; featureVersion: number; properties: MappingProperty[]
-    }[]>`
-      SELECT mp.configuration_id AS "configurationId", mp.id, mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
-        mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion",
-        v.version, v.feature_id AS "featureId", v.feature_version AS "featureVersion", v.properties
-      FROM orbit.mappings mp JOIN orbit.mapping_versions v ON v.mapping_id = mp.id AND v.workspace_id = mp.workspace_id
-      WHERE mp.workspace_id = ${workspaceId} AND mp.configuration_id IN ${tx(rows.map((r) => r.id))}
-      ORDER BY mp.created_at, mp.id, v.version` : []
-    const refs = rows.flatMap((r) => [refFrom(r.inputId, r.inputVersion), refFrom(r.outputId, r.outputVersion)]).filter((r): r is DefinitionRef => !!r)
-    const { resolve, label } = await workspaceVersions(tx, workspaceId, refs)
-    const summaries = steps.map(({ id, implementation }): MappingStepSummary => {
-      const row = rows.find((r) => r.stepId === id) ?? null
-      const draft = draftOf(row)
-      const byId = new Map<string, { id: string; input: DefinitionRef; output: DefinitionRef; versions: { version: number; properties: MappingProperty[]; feature: FeatureRef }[] }>()
-      for (const v of versions.filter((x) => row && x.configurationId === row.id)) {
-        const m = byId.get(v.id) ?? byId.set(v.id, { id: v.id, input: { id: v.inputId, version: v.inputVersion }, output: { id: v.outputId, version: v.outputVersion }, versions: [] }).get(v.id)!
-        m.versions.push({ version: v.version, properties: v.properties, feature: { id: v.featureId, version: v.featureVersion } })
-      }
-      const mappings = [...byId.values()]
-      const existing = existingFor(draft, mappings, row)
-      const assessment = assessMappingDraft(draft, { implementation, resolve, label, existing })
-      const count = (c: string) => assessment.problems.filter((p) => p.category === c).length
-      return {
-        stepId: id,
-        draft: row ? { revision: row.revision, input: draft.input, output: draft.output } : null,
-        applied: existing.applied,
-        state: assessment.state,
-        problems: { unfinished: count('unfinished'), invalid: count('invalid'), unresolved: count('unresolved') },
-      }
-    })
-    return { ok: true, steps: summaries } as const
+  const actor = await standing(tx, userId, workspaceId)
+  if (!actor) return { ok: false, reason: 'not_found' } as const
+  const [workflow] = await tx<{ graph: WorkflowGraph }[]>`
+    SELECT d.graph FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
+    WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}`
+  if (!workflow) return { ok: false, reason: 'not_found' } as const
+  const steps = workflow.graph.steps.flatMap((s) => {
+    if (s.kind !== 'feature') return []
+    const implementation = mappingImplementationFor(s.feature)
+    return implementation ? [{ id: s.id, implementation }] : []
   })
+  if (!steps.length) return { ok: true, steps: [] } as const
+  const rows = await tx<(ConfigurationRow & { stepId: string })[]>`
+    SELECT c.id, c.step_id AS "stepId", c.revision, c.input_definition_id AS "inputId", c.input_version AS "inputVersion",
+      c.output_definition_id AS "outputId", c.output_version AS "outputVersion", c.properties, c.aside,
+      c.updated_at AS "updatedAt", c.updated_by AS by, false AS "byMember", NULL AS "byName",
+      c.applied_mapping_id AS "appliedMappingId", c.applied_version AS "appliedVersion"
+    FROM orbit.transform_configurations c
+    WHERE c.workspace_id = ${workspaceId} AND c.workflow_id = ${workflowId}`
+  const versions = rows.length ? await tx<{
+    configurationId: string; id: string; inputId: string; inputVersion: number; outputId: string; outputVersion: number
+    version: number; featureId: string; featureVersion: number; properties: MappingProperty[]
+  }[]>`
+    SELECT mp.configuration_id AS "configurationId", mp.id, mp.input_definition_id AS "inputId", mp.input_version AS "inputVersion",
+      mp.output_definition_id AS "outputId", mp.output_version AS "outputVersion",
+      v.version, v.feature_id AS "featureId", v.feature_version AS "featureVersion", v.properties
+    FROM orbit.mappings mp JOIN orbit.mapping_versions v ON v.mapping_id = mp.id AND v.workspace_id = mp.workspace_id
+    WHERE mp.workspace_id = ${workspaceId} AND mp.configuration_id IN ${tx(rows.map((r) => r.id))}
+    ORDER BY mp.created_at, mp.id, v.version` : []
+  const refs = rows.flatMap((r) => [refFrom(r.inputId, r.inputVersion), refFrom(r.outputId, r.outputVersion)]).filter((r): r is DefinitionRef => !!r)
+  const { resolve, label } = await workspaceVersions(tx, workspaceId, refs)
+  const summaries = steps.map(({ id, implementation }): MappingStepSummary => {
+    const row = rows.find((r) => r.stepId === id) ?? null
+    const draft = draftOf(row)
+    const byId = new Map<string, { id: string; input: DefinitionRef; output: DefinitionRef; versions: { version: number; properties: MappingProperty[]; feature: FeatureRef }[] }>()
+    for (const v of versions.filter((x) => row && x.configurationId === row.id)) {
+      const m = byId.get(v.id) ?? byId.set(v.id, { id: v.id, input: { id: v.inputId, version: v.inputVersion }, output: { id: v.outputId, version: v.outputVersion }, versions: [] }).get(v.id)!
+      m.versions.push({ version: v.version, properties: v.properties, feature: { id: v.featureId, version: v.featureVersion } })
+    }
+    const mappings = [...byId.values()]
+    const existing = existingFor(draft, mappings, row)
+    const assessment = assessMappingDraft(draft, { implementation, resolve, label, existing })
+    const count = (c: string) => assessment.problems.filter((p) => p.category === c).length
+    return {
+      stepId: id,
+      draft: row ? { revision: row.revision, input: draft.input, output: draft.output } : null,
+      applied: existing.applied,
+      state: assessment.state,
+      problems: { unfinished: count('unfinished'), invalid: count('invalid'), unresolved: count('unresolved') },
+    }
+  })
+  return { ok: true, steps: summaries } as const
 }
 
 /**

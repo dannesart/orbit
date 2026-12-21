@@ -76,6 +76,13 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     action: 'read Knowledge',
     description: 'Discover, search and read Knowledge documents.',
   },
+  {
+    capability: 'read_workflows',
+    class: 'read',
+    label: 'Read Workflows',
+    action: 'read Workflows, their runs and Test results',
+    description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.',
+  },
 ]
 
 export const parseAssistantCapability = (input: unknown): AssistantCapability | null =>

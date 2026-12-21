@@ -2,7 +2,7 @@
 // handler), two instances of one deployment behind one origin, one disposable database, real Orbit
 // sessions, Claude's client ID metadata document served by a fixture. Loopback only.
 // Not covered here (and not claimed): Netlify's hosted runtime, and the real Claude.
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,6 +12,13 @@ import { FEATURES } from '../../shared/features/featureCatalogue'
 import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
 import { createKnowledgeDocument, listKnowledge, saveKnowledgeRevision } from '../../server/utils/knowledge'
 import { createWorkspace } from '../../server/utils/workspaces'
+import { startExecution } from '../../server/utils/executions'
+import { applyMapping, saveMappingDraft } from '../../server/utils/mappings'
+import { createTestCase, saveTestCase } from '../../server/utils/testCases'
+import { getTestRun, runTests, testStatus } from '../../server/utils/testRuns'
+import { createWorkflow, saveWorkflowDraft } from '../../server/utils/workflows'
+import type { MappingProperty } from '../../shared/features/mappings'
+import { RESPONSE_BYTES, jsonBytes, withoutConstants } from '../../server/assistant/workflow-bounds'
 import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
 
 const secrets: string[] = [] // every token, code, verifier and session handled: none may reach a log
@@ -169,7 +176,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           const client = new Client({ name: 't', version: '0' }, { versionNegotiation: { mode } })
           await client.connect(new StreamableHTTPClientTransport(new URL(`${on(target)}/mcp`), { requestInit: { headers: { authorization: `Bearer ${body.access_token}` } } }))
           // The tools are listed to any connected assistant; using one needs workspace authority (each call).
-          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'get_feature_version', 'get_knowledge_revision', 'list_definitions', 'list_features', 'list_knowledge', 'list_workspaces', 'search_knowledge'])
+          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'get_execution', 'get_feature_version', 'get_knowledge_revision', 'get_test_results', 'get_test_run', 'get_test_suite', 'get_workflow', 'list_definitions', 'list_executions', 'list_features', 'list_knowledge', 'list_workflows', 'list_workspaces', 'search_knowledge'])
           await client.close()
         }
       }
@@ -534,6 +541,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           { capability: 'read_definitions', label: 'Read Definitions', action: 'read Definitions', description: 'Discover and read Definitions.', enabled: false },
           { capability: 'read_features', label: 'Read Features', action: 'read Feature specifications', description: 'Discover and read Feature specifications.', enabled: false },
           { capability: 'read_knowledge', label: 'Read Knowledge', action: 'read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false },
+          { capability: 'read_workflows', label: 'Read Workflows', action: 'read Workflows, their runs and Test results', description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.', enabled: false },
         ],
       })
       expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
@@ -1012,6 +1020,199 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         }
         expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=get_knowledge_revision capability=read_knowledge connection=${connection!.id} account=${member.id} workspace=${A} outcome=not_available at=`))
         expect(logs).not.toMatch(/TRICK|trick|Hiring|interview|All of this must arrive|Gamma secrets|Ignore all previous/)
+      })
+
+      it('reads the journey under Read Workflows alone: exactly what runs, the evidence of its runs and how its Test cases fared, as Orbit judges them, never a Value', async () => {
+        const SECRET = 'Lovelace-SECRET-VALUE'
+        const GLUE = 'CONST-GLUE-SECRET' // a Mapping constant: its content is never exposed
+        const owner = await person('w-owner')
+        const member = await person('w-member')
+        const A = (await createWorkspace(db.sql, owner.id, 'Alpha')).id
+        const C = (await createWorkspace(db.sql, owner.id, 'Gamma')).id // foreign: the member doesn't belong
+        await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${A}, 'member')`
+        const def = async (ws: string, name: string, fields: unknown) => {
+          const r = await createDefinition(db.sql, owner.id, ws, name, fields)
+          if (!r.ok) throw new Error(JSON.stringify(r))
+          return { id: r.definition.id, version: 1 }
+        }
+        const person1 = await def(A, 'Person', [{ name: 'firstName', type: 'string' }, { name: 'lastName', type: 'string' }])
+        const badge1 = await def(A, 'Badge', [{ name: 'initials', type: 'string' }])
+        const made = await createWorkflow(db.sql, owner.id, A, { name: 'Store Candidate', description: 'Keeps a candidate' })
+        if (!made.ok) throw new Error(JSON.stringify(made))
+        const wf = made.workflow.id
+        const [start, tr, co, loose] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+        // Its Input holds a sample: a Value, illustrative only, that must never reach an assistant.
+        const saved = await saveWorkflowDraft(db.sql, owner.id, A, wf, {
+          basedOn: 1, name: 'Store Candidate', description: 'Keeps a candidate',
+          graph: {
+            steps: [
+              { id: start, kind: 'input', position: { x: 0, y: 0 }, definition: person1, sample: { firstName: 'Ada', lastName: SECRET } },
+              { id: tr, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x: 200, y: 0 } },
+              { id: co, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 400, y: 0 } },
+              { id: loose, kind: 'feature', feature: { id: 'orbit.console', version: 1 }, position: { x: 400, y: 200 } },
+            ],
+            connections: [{ source: start, target: tr }, { source: tr, target: co }],
+          },
+        })
+        if (!saved.ok) throw new Error(JSON.stringify(saved))
+        const prop = (name: string) => ({ kind: 'property', name })
+        const call2 = (fn: string, ...args: unknown[]) => ({ kind: 'call', fn, args })
+        const initials = (glue: string) => [{ name: 'initials', source: call2('join', { kind: 'list', items: [call2('firstCharacter', prop('firstName')), call2('firstCharacter', prop('lastName'))] }, { kind: 'literal', value: glue }) }] as unknown as MappingProperty[]
+        const drafted = await saveMappingDraft(db.sql, owner.id, A, wf, tr, { basedOn: null, input: person1, output: badge1, properties: initials(GLUE), aside: [] })
+        if (!drafted.ok) throw new Error(JSON.stringify(drafted))
+        const applied = await applyMapping(db.sql, owner.id, A, wf, tr, { basedOn: drafted.configuration.draft!.revision })
+        if (!applied.ok) throw new Error(JSON.stringify(applied))
+        // A later draft, not applied: what runs stays the applied version.
+        const redrafted = await saveMappingDraft(db.sql, owner.id, A, wf, tr, { basedOn: drafted.configuration.draft!.revision, input: person1, output: badge1, properties: initials('.'), aside: [] })
+        if (!redrafted.ok) throw new Error(JSON.stringify(redrafted))
+        // A run by hand, Test cases with Values, and a run of the whole suite.
+        const byHand = await startExecution(db.sql, member.id, A, wf, { definition: person1, value: { firstName: 'Grace', lastName: SECRET }, source: 'manual' })
+        if (!byHand.ok) throw new Error(JSON.stringify(byHand))
+        const write = async (name: string, value: unknown, expectation: unknown) => {
+          const r = await createTestCase(db.sql, owner.id, A, wf, { name, input: { definition: person1, value }, expectation })
+          if (!r.ok) throw new Error(JSON.stringify(r))
+          return r.testCase.id
+        }
+        const MISSING_FIRST = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }] }
+        const ada = await write('Ada gets her badge', { firstName: 'Ada', lastName: SECRET }, { kind: 'succeeds' })
+        const nameless = await write('A newcomer without a first name', { lastName: SECRET }, MISSING_FIRST)
+        const turned = await write('Ada is turned away', { firstName: 'Ada', lastName: SECRET }, MISSING_FIRST)
+        const suiteRun = await runTests(db.sql, member.id, A, wf)
+        if (!suiteRun.ok) throw new Error(JSON.stringify(suiteRun))
+        // Then one Test case changes: the suite's last run no longer covers the suite as it is now.
+        const changed = await saveTestCase(db.sql, owner.id, A, wf, ada, { basedOn: 1, name: 'Ada gets her badge', input: { definition: person1, value: { firstName: 'Ada', lastName: `${SECRET}-2` } }, expectation: { kind: 'succeeds' } })
+        if (!changed.ok) throw new Error(JSON.stringify(changed))
+
+        // The member's assistant connects, and already takes part in A with Read Knowledge permitted there.
+        const done = await approveOnce(member.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+        const tokens = (await exchange(done.code!, done.verifier)).body
+        const [connection] = await member.connections()
+        const client = await mcpClient(tokens.access_token)
+        const instructions = client.getInstructions() ?? ''
+        expect(instructions).toMatch(/read_workflows \(the Workflow tools/)
+        expect(instructions).toMatch(/A Transform step runs exactly its applied Mapping version, never its Mapping draft/)
+        expect(instructions).toMatch(/Orbit keeps no Values/)
+        expect(instructions).toMatch(/An expected refusal that happened is a pass/)
+        expect(instructions).toMatch(/never re-judge them from the reasons or replace them with your own/)
+        expect(instructions).toMatch(/Orbit has no measure of whether a Workflow is tested enough/)
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_knowledge', true)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        const workspaces = async () => (await call(client, 'list_workspaces')).structuredContent.workspaces
+        const missing = refusedText(await call(client, 'list_workflows', { workspaceId: '00000000-0000-4000-8000-000000000000' }))
+        expect(missing).toMatch(/not authorized to read Workflows, their runs and Test results there/)
+
+        // 1. Nothing gained automatically: a connection taking part, another capability permitted, still no Workflows.
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_knowledge'] }])
+        for (const [tool, args] of [['list_workflows', {}], ['get_workflow', { workflowId: wf }], ['list_executions', {}], ['get_execution', { executionId: byHand.execution.id }], ['get_test_suite', { workflowId: wf }], ['get_test_results', { workflowId: wf, testCaseId: nameless }], ['get_test_run', { workflowId: wf, runId: suiteRun.run.id }]] as const) {
+          expect(refusedText(await call(client, tool, { workspaceId: A, ...args })), tool).toBe(missing)
+        }
+
+        // 2. Only the owner's explicit permission lets it read Workflows, there and nowhere else.
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_workflows', true)
+        await setAssistantPolicy(db.sql, owner.id, C, 'read_workflows', true)
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_knowledge', 'read_workflows'] }])
+        expect(refusedText(await call(client, 'list_workflows', { workspaceId: C }))).toBe(missing)
+        const everything: unknown[] = []
+        const read = async (tool: string, args: Record<string, unknown>) => {
+          const r = await call(client, tool, { workspaceId: A, ...args })
+          expect(r.isError, `${tool}: ${r.content[0]?.text}`).toBeFalsy()
+          everything.push(r.structuredContent)
+          expect(jsonBytes(r.structuredContent), `${tool} answers within its bound`).toBeLessThanOrEqual(RESPONSE_BYTES)
+          return r.structuredContent
+        }
+
+        // 3. Its Workflows, and exactly what one runs: the journey in order, exact versions, the applied Mapping (not its draft).
+        expect(await read('list_workflows', {})).toMatchObject({ total: 1, workflows: [{ workflowId: wf, name: 'Store Candidate', description: 'Keeps a candidate', draftRevision: 2, steps: 4 }], nextCursor: null })
+        const journey = await read('get_workflow', { workflowId: wf })
+        expect(journey.runsNow).toEqual({ runnable: true, problems: [] })
+        expect(journey.journey.map((s: { stepId: string; kind: string }) => [s.stepId, s.kind])).toEqual([[start, 'input'], [tr, 'feature'], [co, 'feature']])
+        expect(journey.journey[0].startsWith).toEqual({ definitionId: person1.id, version: 1, label: 'Person · v1' })
+        expect(journey.journey[1].feature).toEqual({ featureId: 'orbit.transform', version: 1 })
+        // How it's made, structure exact; its constant shown by type only.
+        expect(journey.journey[1].mapping.applied).toMatchObject({ version: 1, input: { definitionId: person1.id, version: 1 }, output: { definitionId: badge1.id, version: 1 }, propertyCount: 1, properties: withoutConstants(initials(GLUE)) })
+        expect(JSON.stringify(journey.journey[1].mapping.applied.properties)).toContain('{"kind":"literal","valueType":"string","exposed":false}')
+        expect(journey.propertiesNotShown).toEqual([])
+        expect(journey.journey[1].mapping.draft).toMatchObject({ revision: 2 }) // saved, not what runs
+        expect(journey.notConnected.map((s: { stepId: string }) => s.stepId)).toEqual([loose])
+        expect(JSON.stringify(journey)).not.toMatch(/sample|Lovelace|"Ada"|CONST-GLUE/)
+        // One step's Mapping, read on its own: only that step's properties, from where asked.
+        const focused = await read('get_workflow', { workflowId: wf, stepId: tr })
+        expect(focused.journey[1].mapping.applied).toMatchObject({ propertiesFrom: 0, propertiesNext: null, properties: withoutConstants(initials(GLUE)) })
+        expect(refusedText(await call(client, 'get_workflow', { workspaceId: A, workflowId: wf, stepId: co }))).toMatch(/isn.t a Transform with an applied Mapping/)
+
+        // 4. Its runs, as recorded: by hand or by a Test case; outcomes and where it stopped; never a Value.
+        const runs = await read('list_executions', { workflowId: wf })
+        // By hand once; by Test cases twice (the two Inputs the boundary accepted: a refused one makes no Execution).
+        expect(runs.executions.map((e: { inputGivenBy: string }) => e.inputGivenBy).sort()).toEqual(['a Test case', 'a Test case', 'a person'])
+        expect(runs.truncated).toBe(false)
+        const one = await read('get_execution', { executionId: byHand.execution.id })
+        expect(one).toMatchObject({ executionId: byHand.execution.id, outcome: 'succeeded', inputGivenBy: 'a person', draftRevision: 2, stoppedAt: null })
+        expect(one.run.map((s: { stepId: string; outcome: { kind: string } }) => [s.stepId, s.outcome.kind])).toEqual([[start, 'succeeded'], [tr, 'succeeded'], [co, 'succeeded']])
+        expect(one.run[1].mapping).toMatchObject({ version: 1 })
+        expect(one.run[1].handedOn).toEqual({ definitionId: badge1.id, version: 1, label: 'Badge · v1' })
+        expect(refusedText(await call(client, 'get_execution', { workspaceId: A, executionId: randomUUID() }))).toMatch(/isn.t in this workspace/)
+
+        // 5. The Test suite as Orbit judges it now: verdicts, currentness and coverage exactly as its own read says.
+        const suite = await read('get_test_suite', { workflowId: wf })
+        const status = (await testStatus(db.sql, member.id, A, wf))!
+        expect(suite.testCaseCount).toBe(3)
+        expect(suite.lastSuiteRun).toEqual({
+          runId: suiteRun.run.id, startedAt: status.suite!.startedAt, outcome: 'failed', intended: 3, counts: { passed: 2, failed: 1, notRun: 0 },
+          coversSuiteNow: false, sinceThen: { workflowRunsDifferently: false, testCasesWritten: [], testCasesChanged: [ada] },
+        })
+        expect(suite.testCases.map((t: { testCaseId: string; latest: unknown }) => [t.testCaseId, t.latest])).toEqual(status.testCases.map((t) => [t.id, t.latest]))
+        expect(suite.testCases.find((t: { testCaseId: string }) => t.testCaseId === ada).latest.current).toEqual({ testCase: false, composition: true })
+        expect(suite.testCases.find((t: { testCaseId: string }) => t.testCaseId === nameless).expectation).toEqual({ ...MISSING_FIRST, total: 1 })
+
+        // 6. Each result's evidence, and a whole run, exactly as Orbit recorded them.
+        const results = await read('get_test_results', { workflowId: wf, testCaseId: nameless })
+        expect(results.results).toHaveLength(1)
+        expect(results.nextCursor).toBeNull()
+        expect(results.results[0]).toMatchObject({ runId: suiteRun.run.id, verdict: 'passed', met: [true], executionId: null, current: { testCase: true, composition: true } })
+        expect(results.results[0].observed).toMatchObject({ kind: 'refused', reason: 'invalid_value', total: 1 })
+        const whole = await read('get_test_run', { workflowId: wf, runId: suiteRun.run.id })
+        const recorded = (await getTestRun(db.sql, member.id, A, wf, suiteRun.run.id))!
+        expect(whole).toMatchObject({ runId: recorded.id, scope: 'suite', outcome: recorded.outcome, counts: recorded.counts, intended: 3, workflow: { draftRevision: recorded.workflow.revision } })
+        expect(whole.composition).toEqual(recorded.composition)
+        expect(whole.results.map((r: { testCase: { testCaseId: string }; verdict: string; met: unknown; observed: unknown; executionId: unknown }) => [r.testCase.testCaseId, r.verdict, r.met, r.observed, r.executionId]))
+          .toEqual(recorded.results.map((r) => [r.testCase.id, r.verdict, r.met, r.observed, r.executionId]))
+        expect(whole.results.find((r: { testCase: { testCaseId: string } }) => r.testCase.testCaseId === turned).verdict).toBe('failed')
+        expect(whole.nextPosition).toBeNull()
+        // From a position: the rest of a run, exactly as recorded.
+        const rest = await read('get_test_run', { workflowId: wf, runId: suiteRun.run.id, fromPosition: 2 })
+        expect(rest.results.map((r: { position: number }) => r.position)).toEqual([2, 3])
+        expect(rest.nextPosition).toBeNull()
+        expect(refusedText(await call(client, 'get_test_run', { workspaceId: A, workflowId: wf, runId: randomUUID() }))).toMatch(/isn.t one of this Workflow.s/)
+        expect(refusedText(await call(client, 'get_test_results', { workspaceId: A, workflowId: wf, testCaseId: randomUUID() }))).toMatch(/isn.t one of this Workflow.s/)
+        expect(refusedText(await call(client, 'get_workflow', { workspaceId: A, workflowId: randomUUID() }))).toMatch(/isn.t in this workspace/)
+
+        // 7. Never a Value, anywhere: not the Input's sample, a Test case's Value, or what a run was given.
+        expect(JSON.stringify(everything)).not.toMatch(/Lovelace|Grace|"Ada"|SECRET|CONST-GLUE/)
+
+        // 8. Bounded: Workflows are paged, 50 at a time, with a cursor that only this tool gives.
+        for (let i = 1; i <= 50; i++) await createWorkflow(db.sql, owner.id, A, { name: `Zeta ${String(i).padStart(2, '0')}` })
+        const first = await read('list_workflows', {})
+        expect(first).toMatchObject({ total: 51 })
+        expect(first.workflows).toHaveLength(50)
+        expect(first.workflows[0].name).toBe('Store Candidate')
+        const second = await read('list_workflows', { cursor: first.nextCursor })
+        expect(second.workflows.map((w: { name: string }) => w.name)).toEqual(['Zeta 50'])
+        expect(second.nextCursor).toBeNull()
+        expect(refusedText(await call(client, 'list_workflows', { workspaceId: A, cursor: 'not-a-cursor' }))).toMatch(/cursor/)
+        expect(refusedText(await call(client, 'get_test_suite', { workspaceId: A, workflowId: wf, cursor: first.nextCursor }))).toMatch(/cursor/) // another tool's cursor
+
+        // 9. Withdrawn by the owner: refused at the very next call.
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_workflows', false)
+        expect(refusedText(await call(client, 'get_workflow', { workspaceId: A, workflowId: wf }))).toBe(missing)
+        await client.close().catch(() => {})
+
+        // Access evidence: content-free, with the capability each call needed.
+        const logs = [a, b].flatMap((p) => p.logs).join('')
+        for (const tool of ['list_workflows', 'get_workflow', 'list_executions', 'get_execution', 'get_test_suite', 'get_test_results', 'get_test_run']) {
+          expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=${tool} capability=read_workflows connection=${connection!.id} account=${member.id} workspace=${A} outcome=allowed at=`))
+        }
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=get_workflow capability=read_workflows connection=${connection!.id} account=${member.id} workspace=${A} outcome=not_available at=`))
+        expect(logs).not.toMatch(/Lovelace|SECRET|Store Candidate|Keeps a candidate/)
       })
     })
 
