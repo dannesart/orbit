@@ -51,12 +51,12 @@ defineExpose({ state })
   <div :aria-busy="state === 'loading'">
     <slot name="header" :state="state" :count="data?.executions.length ?? null" />
 
-    <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" :class="{ 'mt-8': !withinWorkflow }" role="status" data-executions-loading>
+    <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" :class="withinWorkflow ? 'mt-4' : 'mt-8'" role="status" data-executions-loading>
       <Spinner />
       Loading Executions…
     </div>
 
-    <div v-else-if="state === 'failed'" class="max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" :class="{ 'mt-8': !withinWorkflow }" role="alert" data-executions-failed>
+    <div v-else-if="state === 'failed'" class="max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" :class="withinWorkflow ? 'mt-4' : 'mt-8'" role="alert" data-executions-failed>
       <p class="font-medium text-slate-900">We couldn’t load {{ only ? 'its' : 'this workspace’s' }} Executions</p>
       <p class="mt-1 text-sm text-slate-500">Nothing was changed. This is a problem reaching them, not an empty list.</p>
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>

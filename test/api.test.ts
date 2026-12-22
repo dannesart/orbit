@@ -1061,7 +1061,7 @@ describe('workspace navigation', () => {
     // Its Executions: the toolbar, with how many runs (none yet) and Run, opening New execution with it chosen.
     const runs = await page(`${overview}/executions`, cookie)
     expect(runs.status).toBe(200)
-    expect(runs.text).toMatch(/data-executions-count[^>]*>No Executions yet</)
+    expect(runs.text).toMatch(/data-executions-count[^>]*>(<!--[^>]*-->)*No Executions yet/)
     expect(runs.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/executions/new\\?workflow=${made.workflow.id}"[^>]*data-workflow-run`))
     expect(res.text).toContain('data-overview-journey')
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/details"[^>]*data-workflow-edit`)) // its maker may edit its details, by themselves

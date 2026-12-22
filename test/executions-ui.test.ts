@@ -133,13 +133,14 @@ describe('The Executions pages', () => {
     expect(SERVER_SHOWN).toBe(EXECUTIONS_SHOWN) // the server reads exactly as many as the page counts against
   })
 
-  it('give a Workflow’s Executions the Test suite toolbar’s layout: its count to the left, Run neutral to the right, there with none yet', () => {
+  it('give a Workflow’s Executions the Test suite toolbar’s layout: its count to the left once known, Run neutral to the right, always', () => {
     const place = source('app/pages/w/[id]/workflows/[workflowId]/executions.vue')
     const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')
     const ROW = 'class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-3"'
     expect(suite).toContain(`${ROW} data-test-suite-toolbar`)
-    expect(place).toContain(`<div v-if="state === 'ready' || state === 'empty'" ${ROW} data-executions-toolbar>`)
-    expect(place).toContain('<p class="text-sm text-slate-500" data-executions-count>{{ executionCountWords(count ?? 0) }}</p>')
+    expect(place).toContain(`<div ${ROW} data-executions-toolbar>`) // Run as soon as the Workflow is: loading, failed, empty or listed
+    // The count only once the list has answered (never "No Executions yet" before then), its line holding its height meanwhile.
+    expect(place).toContain(`<p class="min-h-5 text-sm text-slate-500" data-executions-count><template v-if="(state === 'ready' || state === 'empty') && count !== null">{{ executionCountWords(count) }}</template></p>`)
     expect(place).toMatch(/<div class="flex flex-wrap gap-3 max-sm:w-full">\s*<NuxtLink :to="newExecutionPath\(ws\.id, workflow!\.id\)" class="btn-secondary max-sm:flex-1" data-workflow-run>\s*<WorkspaceNavIcon name="executions" class="size-4" \/>\s*Run/)
     const list = source('app/executions/ExecutionsList.vue')
     expect(list).toContain('<slot name="header" :state="state" :count="data?.executions.length ?? null" />') // the list's own answer: no other query
