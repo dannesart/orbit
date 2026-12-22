@@ -100,7 +100,7 @@ describe('how a connection is described', () => {
     expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
     expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
     expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
-    expect(connectionAccess(connected)).toMatch(/only take part in the workspaces you choose below, and only in what each of them allows assistants to read/)
+    expect(connectionAccess(connected)).toMatch(/only take part in the workspaces you choose below, and only in what each of them allows assistants\. With your permission, it can prepare private Test case suggestions; only you can add them to a Test suite\./)
     expect(connectionAccess(connected)).toMatch(/can’t change anything/)
     expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
     for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
@@ -131,8 +131,9 @@ describe('Workspace access, under a connected assistant', () => {
   it('says what letting it suggest means, separately from taking part, and when the workspace doesn’t allow it yet', () => {
     const [alpha] = workspaceAccessRows(access, 'c2')
     const [, beta] = workspaceAccessRows(access, 'c1')
-    expect(suggestionWords('Claude', alpha!)).toBe('Claude may prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.')
-    expect(suggestionWords('Claude', beta!)).toBe('Let Claude prepare Test cases for you to review. Only you see them, and none joins a suite until you add it. This workspace doesn’t allow it yet.')
+    // The consent page's own words, wherever the person gives that permission.
+    expect(suggestionWords('Claude', alpha!)).toBe('With your permission, Claude can prepare private Test case suggestions. Only you can add them to a Test suite.')
+    expect(suggestionWords('Claude', beta!)).toBe('With your permission, Claude can prepare private Test case suggestions. Only you can add them to a Test suite. This workspace doesn’t allow it yet.')
   })
 
   it('says what turning a workspace on means: current and future read-only capabilities, as each workspace permits, within the person’s own', () => {

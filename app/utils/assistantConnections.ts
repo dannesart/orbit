@@ -33,7 +33,7 @@ export function connectionHistory(c: AssistantConnection): string {
 /** What the assistant can do with the connection: only what each workspace you let it into allows, and suggestions only where you let it; change nothing. */
 export function connectionAccess(c: AssistantConnection): string {
   return c.status === 'connected'
-    ? `${c.name} can only take part in the workspaces you choose below, and only in what each of them allows assistants to read. Where you let it, it can also suggest Test cases for you to review. It can’t change anything in them.`
+    ? `${c.name} can only take part in the workspaces you choose below, and only in what each of them allows assistants. With your permission, it can prepare private Test case suggestions; only you can add them to a Test suite. It can’t change anything in your workspaces.`
     : `${c.name} no longer has any access to your account.`
 }
 
@@ -74,11 +74,9 @@ export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionI
   }))
 }
 
-/** What letting it suggest Test cases in a workspace means, and whether the workspace allows it yet. */
+/** What letting it suggest Test cases in a workspace means (in the consent page's own words), and whether the workspace allows it yet. */
 export function suggestionWords(name: string, row: WorkspaceAccessRow): string {
-  const what = row.suggests
-    ? `${name} may prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.`
-    : `Let ${name} prepare Test cases for you to review. Only you see them, and none joins a suite until you add it.`
+  const what = `With your permission, ${name} can prepare private Test case suggestions. Only you can add them to a Test suite.`
   return row.allowsSuggestions ? what : `${what} This workspace doesn’t allow it yet.`
 }
 

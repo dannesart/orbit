@@ -12,7 +12,7 @@ import { acceptValue as boundaryAccept } from '../server/execution/run'
 import type { TestCaseDetail } from '../server/utils/testCases'
 import { createTestCaseEditor, fieldsView, formatValue, guidanceFor, inContractOrder, valueSummary, withFields } from '../app/testCases/testCaseEditor'
 import { exampleFields } from '../app/workflows/exampleEditor'
-import { SUGGESTED_VALUES_NOTE, inputChangeWords, suggestedWords, suggestionCountWords } from '../app/testCases/suggestionWords'
+import { SUGGESTED_VALUES_NOTE, inputChangeWords, suggestedWords, suggestionChipWords } from '../app/testCases/suggestionWords'
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const WS = '00000000-0000-4000-8000-0000000000aa'
@@ -247,7 +247,7 @@ describe('Suggestions, in words', () => {
     expect(SUGGESTED_VALUES_NOTE).toMatch(/^Check these Values before you add it to the suite/)
     expect(SUGGESTED_VALUES_NOTE).toMatch(/kept in every revision and visible to everyone in this workspace/)
     expect(`${SUGGESTED_VALUES_NOTE} ${suggestedWords('Claude', '2026-12-22T10:15:00Z')}`).not.toMatch(/(is|are) illustrative/i)
-    expect([suggestionCountWords(1), suggestionCountWords(3)]).toEqual(['1 suggested Test case', '3 suggested Test cases'])
+    expect([suggestionChipWords(1), suggestionChipWords(3)]).toEqual(['1 suggestion', '3 suggestions'])
   })
   it('explains a change to the Workflow’s Input since it was suggested, then and now, and that the suggestion keeps what it was suggested with', () => {
     const v1 = { id: 'p', version: 1 }
@@ -369,11 +369,16 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
   const editor = source('app/testCases/TestCaseEditor.vue')
   const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')
   const review = source('app/pages/w/[id]/workflows/[workflowId]/tests/suggestions/[suggestionId].vue')
-  it('lists them below the suite, folded and quiet, and not at all when none wait: never counted, run or judged there', () => {
-    expect(suite).toMatch(/<details v-if="\(state === 'ready' \|\| state === 'empty'\) && suggestions\.length"[^>]*data-test-suggestions>/)
-    const section = suite.slice(suite.indexOf('data-test-suggestions>'), suite.indexOf('</details>'))
-    expect(section).not.toMatch(/VerdictBadge|runSuite|SuiteStatus|countWords\(/)
+  it('offers them as a chip in the toolbar beside the count and status, only when any wait, opening them above the saved Test cases and apart from them', () => {
+    const toolbar = suite.slice(suite.indexOf('data-test-suite-toolbar'), suite.indexOf('data-run-suite'))
+    expect(toolbar).toMatch(/<button\s+v-if="suggestions\.length"[\s\S]*:aria-expanded="showingSuggestions"[\s\S]*aria-controls="test-suggestions"[\s\S]*data-test-suggestions-chip/)
+    expect(toolbar).toMatch(/border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
+    expect(toolbar).toMatch(/v-else-if="suggestionsError"[\s\S]*Try again/) // a failure: quietly, with a way to try again
+    const panel = suite.slice(suite.indexOf('id="test-suggestions"'), suite.indexOf('</section>', suite.indexOf('id="test-suggestions"')))
+    expect(suite.indexOf('id="test-suggestions"')).toBeLessThan(suite.indexOf('data-test-case-list'))
+    expect(panel).not.toMatch(/VerdictBadge|runSuite|SuiteStatus|countWords\(/)
     expect(suite).toMatch(/countWords\(suite!\.testCases\.length\)/) // the count is the suite's alone
+    expect(suite).toMatch(/\(status\.value \|\| statusError\.value\) && suggestionsKnown\.value \? 'ready' : 'loading'/) // shown once known: nothing moves
   })
   it('reviews one in the Test case editor and its Value drawer: added with its id, in place of a Test case’s note the reminder to check its Values', () => {
     expect(review).toMatch(/<TestCaseEditor[\s\S]*:suggestion="suggestion"[\s\S]*@dismissed="onDismissed"/)
@@ -386,6 +391,7 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
   it('tells the person, when they connect an assistant, what it may do with suggestions: only with their permission, and only they add them', () => {
     const consent = source('app/pages/connect/[uid].vue')
     expect(consent).toContain('<span>It can’t change anything in your workspaces.</span>')
+    expect(consent).not.toMatch(/it can only read what each workspace allows/) // never contradicting it
     expect(consent).toContain('With your permission, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.')
   })
 })

@@ -95,7 +95,7 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only read what each workspace allows assistants to read.</span>
+          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only use what each workspace allows assistants.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>

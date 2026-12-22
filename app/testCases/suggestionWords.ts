@@ -20,5 +20,5 @@ export function inputChangeWords(change: SuggestionInputChange, given: Definitio
   return `When this was suggested, the Workflow ${then}. ${now} The suggestion still gives ${label(given)}, as it was suggested: change it in the Value drawer if it should give another.`
 }
 
-/** The suite's section of suggestions, folded: how many wait. */
-export const suggestionCountWords = (n: number) => (n === 1 ? '1 suggested Test case' : `${n} suggested Test cases`)
+/** The Test suite toolbar's chip: how many wait. */
+export const suggestionChipWords = (n: number) => (n === 1 ? '1 suggestion' : `${n} suggestions`)

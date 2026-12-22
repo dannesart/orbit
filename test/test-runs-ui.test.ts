@@ -206,7 +206,9 @@ describe('The places, as built', () => {
   })
 
   it('shows a suite, a Test case and the overview once how they fared is known too, so nothing moves as it arrives', () => {
-    expect(suite).toContain("(suite.value.testCases.length ? (status.value || statusError.value ? 'ready' : 'loading') : 'empty')")
+    // How they fared, and the person's own suggestions (M10.2), are known before the suite is shown.
+    expect(suite).toContain("((status.value || statusError.value) && suggestionsKnown.value ? 'ready' : 'loading')")
+    expect(suite).toContain("(suggestionsKnown.value ? 'empty' : 'loading')")
     const page = source('app/pages/w/[id]/workflows/[workflowId]/tests/[testCaseId].vue')
     expect(page).toContain('const opened = computed(() => !!testCase.value && (!!results.value || !!resultsError.value))')
     expect(page).toMatch(/v-else-if="!opened"[\s\S]*<TestCaseEditor[^>]*:history="history"/)
