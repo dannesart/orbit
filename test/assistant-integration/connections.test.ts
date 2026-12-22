@@ -1220,8 +1220,9 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const VALUE = 'Illustrative-Grace-VALUE'
         const owner = await person('s-owner')
         const maker = await person('s-maker')
+        const colleague = await person('s-colleague') // another member, who may see every Test case here
         const A = (await createWorkspace(db.sql, owner.id, 'Suggestions')).id
-        await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${maker.id}, ${A}, 'member')`
+        await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${maker.id}, ${A}, 'member'), (${colleague.id}, ${A}, 'member')`
         const def = async (name: string, fields: unknown, basedOn?: { id: string }) => {
           if (basedOn) {
             const r = await createDefinitionVersion(db.sql, owner.id, A, basedOn.id, 1, fields)
@@ -1291,6 +1292,9 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // Only where its person may write the Test cases.
         expect(refusedText(await call(client, 'suggest_test_case', args({ workflowId: othersWorkflow.workflow.id })))).toMatch(/can.t write this Workflow.s Test cases/)
         expect(refusedText(await call(client, 'suggest_test_case', args({ name: '' })))).toMatch(/That can.t be a Test case/)
+        // At most 64 KiB: a larger one is refused, and nothing is made.
+        const huge = args({ name: 'Too large', given: { definitionId: person1.id, version: 1, value: { firstName: 'x'.repeat(64 * 1024) } } })
+        expect(refusedText(await call(client, 'suggest_test_case', huge))).toMatch(/larger than 64 KiB/)
 
         // 4. Not a Test case: the suite, as Orbit and the assistant read it, is unchanged; only its person sees it.
         expect((await call(client, 'get_test_suite', { workspaceId: A, workflowId: wf })).structuredContent.testCaseCount).toBe(1)
@@ -1299,15 +1303,25 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const listed = (await (await api(maker, '/suggestions')).json()) as { suggestions: { id: string; suggestedBy: string; inputChanged: unknown }[] }
         expect(listed.suggestions).toEqual([expect.objectContaining({ id, suggestedBy: 'Claude', inputChanged: null })])
         expect(JSON.stringify(listed)).not.toContain(VALUE) // a listing never holds a Value
-        expect(((await (await api(owner, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([]) // private
-        expect((await api(owner, `/suggestions/${id}`)).status).toBe(404)
-        // The review page, from the address the assistant gave: the editor for its person, nothing for anyone else.
+        // The review page, from the address the assistant gave: the editor for its person.
         const page = async (who: typeof maker) => (await hop(who.jar(), `${issuer}/w/${A}/workflows/${wf}/tests/suggestions/${id}`)).text()
         const review = await page(maker)
         expect(review).toMatch(/data-suggestion-about/)
         expect(review).toMatch(/Add to suite/)
         expect(review).toMatch(/Check these Values before you add it/)
-        expect(await page(owner)).toMatch(/data-suggestion-gone/)
+        // Private: for anyone else here, the Owner included, every way to it finds nothing, discloses nothing and changes nothing.
+        for (const other of [owner, colleague]) {
+          expect(((await (await api(other, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([])
+          expect((await api(other, `/suggestions/${id}`)).status).toBe(404)
+          const theirs = await page(other)
+          expect(theirs).toMatch(/data-suggestion-gone/)
+          expect(theirs).not.toMatch(new RegExp(`${VALUE}|A newcomer without a first name|nickname`)) // nor in the page's data
+          expect((await api(other, `/suggestions/${id}`, { method: 'DELETE' })).status).toBe(404)
+          const taken = await api(other, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Taken', input: { definition: person1, value: {} }, expectation: { kind: 'succeeds' }, suggestion: id }) })
+          expect([403, 409]).toContain(taken.status) // the colleague may not write Test cases here; the Owner finds no suggestion of theirs
+        }
+        expect(((await (await api(maker, '')).json()) as { testCases: unknown[] }).testCases).toHaveLength(1) // nothing was added
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { id: string }[] }).suggestions.map((x) => x.id)).toEqual([id]) // still waiting for its person
 
         // 5. The Workflow's Input changes since: explained, never applied.
         await startWith(person2, 2)
@@ -1325,8 +1339,9 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(((await (await api(maker, '')).json()) as { testCases: { name: string }[] }).testCases.map((t) => t.name)).toEqual(['Grace is welcomed', 'Ada is welcomed'])
         expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([])
 
-        // 7. Another, dismissed for good.
-        const second = await call(client, 'suggest_test_case', args({ name: 'Somebody unexpected' }))
+        // 7. Another, just under 64 KiB (it reaches Orbit, and is made), then dismissed for good.
+        const second = await call(client, 'suggest_test_case', args({ name: 'Somebody unexpected', given: { definitionId: person1.id, version: 1, value: { firstName: 'x'.repeat(63 * 1024) } } }))
+        expect(second.isError, second.content[0]?.text).toBeFalsy()
         const secondId = second.structuredContent.suggestionId
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(204)
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(404)
@@ -1429,11 +1444,13 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       }
     })
 
-    it('caps request bodies before any library reads them', async () => {
+    it('caps request bodies before any library reads them: 64 KiB, and 128 KiB for an MCP message (room for a 64 KiB suggestion)', async () => {
       const big = 'x'.repeat(70 * 1024)
+      const huge = 'x'.repeat(130 * 1024)
       for (const p of [a, b]) {
         expect((await fetch(`${p.base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `grant_type=x&pad=${big}` })).status).toBe(413)
-        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: big } })).status).toBe(413)
+        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: big } })).status).toBe(401) // within the cap: on to authorization
+        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: huge } })).status).toBe(413)
       }
     })
 

@@ -19,6 +19,7 @@ import {
   SUGGESTIONS_WAITING_MAX, SUGGESTION_MAX_BYTES, dismissTestCaseSuggestion, getTestCaseSuggestion, listTestCaseSuggestions, suggestTestCase,
 } from '../server/utils/testCaseSuggestions'
 import { createTestCase, listTestCases } from '../server/utils/testCases'
+import { parseTestCaseContent } from '../shared/features/testCases'
 import { testStatus } from '../server/utils/testRuns'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -157,7 +158,8 @@ describe('A suggestion is not a Test case', () => {
       id: made.suggestion.id, name: 'A newcomer without a first name', definition: w.person1, expectation: MISSING_FIRST_NAME,
       suggestedAt: expect.any(String), suggestedBy: 'Claude', inputChanged: null,
     }])
-    expect(JSON.stringify(mine)).not.toContain('31') // a listing never holds a Value
+    expect(mine.suggestions[0]).not.toHaveProperty('value') // a listing never holds a Value
+    expect(JSON.stringify(mine)).not.toMatch(/"age"/)
     const one = (await getTestCaseSuggestion(w.db, w.maker.id, w.ws, w.workflow, made.suggestion.id))!
     expect(one).toMatchObject({ value: { age: 31 }, mayAdd: true, workflowId: w.workflow })
     // Private: the owner, who may see and write every Test case here, sees none of it.
@@ -216,6 +218,22 @@ describe('Safe to retry, and bounded', () => {
     if (!theirs.ok) throw new Error('no Definition')
     expect(await w.suggest(w.owner, { input: { definition: { id: theirs.definition.id, version: 1 }, value: {} } }))
       .toEqual({ ok: false, reason: 'invalid_test_case', problems: ['That Definition version isn’t one of this workspace’s.'] })
+  })
+})
+
+describe('The 64 KiB limit, exactly', () => {
+  it('takes a suggestion of exactly 64 KiB as compact JSON, and refuses one byte more', async () => {
+    const w = await world()
+    await w.enable(w.maker)
+    const sized = (n: number) => w.content({ name: 'At the limit', input: { definition: w.person1, value: { firstName: 'x'.repeat(n) } } })
+    const parsed = parseTestCaseContent(sized(0))
+    if (!parsed.ok) throw new Error('unparsable')
+    const room = SUGGESTION_MAX_BYTES - new TextEncoder().encode(JSON.stringify(parsed.value)).length
+    const exact = parseTestCaseContent(sized(room))
+    expect(exact.ok && new TextEncoder().encode(JSON.stringify(exact.value)).length).toBe(SUGGESTION_MAX_BYTES)
+    expect(await suggestTestCase(w.db, w.maker.who, w.ws, w.workflow, sized(room))).toMatchObject({ ok: true })
+    expect(await suggestTestCase(w.db, w.maker.who, w.ws, w.workflow, sized(room + 1))).toEqual({ ok: false, reason: 'too_large' })
+    expect(SUGGESTION_MAX_BYTES).toBe(64 * 1024)
   })
 })
 

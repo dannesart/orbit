@@ -18,7 +18,7 @@
 // X-Forwarded-* are overwritten from it before any library reads them (oidc-provider builds the URLs it
 // publishes from them).
 import type { H3Event } from 'h3'
-import { readCappedBody } from '../assistant/body'
+import { MAX_BODY_BYTES, MCP_BODY_BYTES, readCappedBody } from '../assistant/body'
 import { answerConsent, consentDetails } from '../assistant/consent'
 import { protectedResourceMetadata } from '../assistant/mcp'
 import { isAssistantPath } from '../assistant/paths'
@@ -61,7 +61,7 @@ const guard = defineEventHandler(async (event) => {
   delete headers.forwarded
   delete headers['x-forwarded-port']
 
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method) && await readCappedBody(event) === 'too-large') {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method) && await readCappedBody(event, path === '/mcp' ? MCP_BODY_BYTES : MAX_BODY_BYTES) === 'too-large') {
     setResponseStatus(event, 413)
     setResponseHeaders(event, { 'cache-control': 'no-store', connection: 'close' })
     return { error: 'invalid_request', error_description: 'The request body is too large.' }
