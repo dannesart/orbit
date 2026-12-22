@@ -1,7 +1,7 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_CATALOGUE, type AssistantConnection, catalogueRows, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, type GuidePart, catalogueRows, connectGuide, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, unavailableWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -40,6 +40,13 @@ describe('assistant settings', () => {
     }
   })
 
+  it('accepts the assistants it is configured with, by web address: Claude alone by default, ChatGPT only when listed', () => {
+    const configured = (hosts: string | undefined) => { const read = readAssistantSettings({ ...ON, assistantClientHosts: hosts }); return read.ok ? read.settings.clientHosts : read.reason }
+    expect(configured(undefined)).toEqual(['claude.ai'])
+    expect(configured('claude.ai')).toEqual(['claude.ai'])
+    expect(configured('claude.ai, ChatGPT.com')).toEqual(['claude.ai', 'chatgpt.com'])
+  })
+
   it('has no per-account restriction: every signed-in account may connect its own assistants', () => {
     const read = readAssistantSettings({ ...ON, assistantPilotAccounts: '0f8fad5b-d9cb-469f-a165-70867728950e' }) // an old setting is ignored
     expect(read.ok && Object.keys(read.settings).sort()).toEqual(['clientHosts', 'cookieKeys', 'issuer', 'jwks', 'mcpUrl'])
@@ -51,6 +58,14 @@ describe('assistant identity', () => {
   it('is Orbit\'s name for an allowed https host, never the name a client gives itself', () => {
     expect(assistantIdentity(settings, 'https://claude.ai/oauth/mcp-oauth-client-metadata')).toEqual({ name: 'Claude', host: 'claude.ai' })
     expect(assistantIdentity({ clientHosts: ['assistant.example'] }, 'https://assistant.example/client.json')).toEqual({ name: 'assistant.example', host: 'assistant.example' })
+  })
+  it('is ChatGPT for chatgpt.com, but only where the deployment accepts it: knowing its name lets nobody in', () => {
+    const both = { clientHosts: ['claude.ai', 'chatgpt.com'] }
+    expect(assistantIdentity(both, 'https://chatgpt.com/oauth/client.json')).toEqual({ name: 'ChatGPT', host: 'chatgpt.com' })
+    expect(assistantIdentity(both, 'https://chatgpt.com/oauth/a1b2c3/client.json')).toEqual({ name: 'ChatGPT', host: 'chatgpt.com' }) // ChatGPT's callback-specific document
+    expect(assistantIdentity(both, 'https://claude.ai/oauth/mcp-oauth-client-metadata')).toEqual({ name: 'Claude', host: 'claude.ai' })
+    expect(assistantIdentity(settings, 'https://chatgpt.com/oauth/client.json')).toBeUndefined() // Claude alone: ChatGPT isn't accepted
+    for (const id of ['http://chatgpt.com/oauth/client.json', 'https://chatgpt.com:8443/oauth/client.json', 'https://chat.openai.com/oauth/client.json', 'https://chatgpt.com.evil.example/oauth/client.json', 'https://evil.example/chatgpt.com']) expect(assistantIdentity(both, id), id).toBeUndefined()
   })
   it('refuses anything else', () => {
     for (const id of ['http://claude.ai/x', 'https://claude.ai:8443/x', 'https://user@claude.ai/x', 'https://claude.ai.evil.example/x', 'https://evil.example/claude.ai', 'Claude', '', null, 'client-123']) expect(assistantIdentity(settings, id), String(id)).toBeUndefined()
@@ -147,24 +162,48 @@ describe('Personal assistants catalogue', () => {
     id: 'c1', name: 'Claude', website: 'claude.ai', status: 'connected', connectedAt: '2026-12-10T12:00:00Z', endedAt: null, endedBy: null, ...over,
   })
 
-  it('always lists Claude (available) and ChatGPT (not yet), with nothing connected when there are no connections', () => {
-    expect(ASSISTANT_CATALOGUE.map((a) => [a.name, a.available])).toEqual([['Claude', true], ['ChatGPT', false]])
-    expect(catalogueRows([]).map((r) => [r.key, r.available, r.connection])).toEqual([['claude', true, null], ['chatgpt', false, null]])
+  it('always lists Claude and ChatGPT, available where the deployment accepts them, with nothing connected when there are no connections', () => {
+    expect(ASSISTANT_CATALOGUE.map((a) => [a.name, a.host])).toEqual([['Claude', 'claude.ai'], ['ChatGPT', 'chatgpt.com']])
+    expect(catalogueRows([], ['claude.ai']).map((r) => [r.key, r.available, r.connection])).toEqual([['claude', true, null], ['chatgpt', false, null]])
+    expect(catalogueRows([], ['claude.ai', 'chatgpt.com']).map((r) => [r.key, r.available])).toEqual([['claude', true], ['chatgpt', true]])
+    expect(catalogueRows([], []).map((r) => r.available)).toEqual([false, false])
+  })
+
+  it('says why an assistant can’t be connected here, and which can', () => {
+    expect(unavailableWords('ChatGPT', catalogueRows([], ['claude.ai']))).toBe('ChatGPT can’t be connected to Orbit yet. For now, Claude is the assistant you can connect.')
+    expect(unavailableWords('Claude', catalogueRows([], ['chatgpt.com']))).toBe('Claude can’t be connected to Orbit yet. For now, ChatGPT is the assistant you can connect.')
+    expect(unavailableWords('ChatGPT', catalogueRows([], []))).toBe('ChatGPT can’t be connected to Orbit yet.')
+  })
+
+  it('guides each assistant in its own words: Claude as before, ChatGPT through its custom MCP server', () => {
+    const words = (parts: GuidePart[]) => parts.map((p) => (typeof p === 'string' ? p : p.strong)).join('')
+    const claude = connectGuide('claude', 'Claude')
+    expect([claude.kind, words(claude.open), claude.addressField, words(claude.finish)]).toEqual([
+      'custom connector', 'In Claude, open Settings → Connectors and choose Add custom connector.', 'URL', 'Choose Connect next to Orbit. Claude brings you here to approve it, then takes you back.',
+    ])
+    const chatgpt = connectGuide('chatgpt', 'ChatGPT')
+    expect([chatgpt.kind, words(chatgpt.open), chatgpt.addressField]).toEqual(['custom MCP server', 'In ChatGPT, open Plugins, choose + and then Add custom MCP server.', 'Server URL'])
+    expect(words(chatgpt.finish)).toMatch(/^Keep OAuth as its authentication, with the settings ChatGPT finds for Orbit, and create it\. ChatGPT brings you here to approve it/)
+    for (const g of [claude, chatgpt]) expect(JSON.stringify(g)).not.toMatch(/client|token|scope|CIMD|issuer/i) // no protocol terms for the person
   })
 
   it('is Connected only for a live connection from that assistant\'s address: ended ones are history, never Connected', () => {
     const live = connection({ id: 'live' })
     const gone = connection({ id: 'gone', status: 'disconnected', endedAt: '2026-12-10T13:00:00Z', endedBy: 'you' })
     const old = connection({ id: 'old', status: 'expired', endedAt: '2026-09-10T13:00:00Z' })
-    const rows = catalogueRows([live, gone, old])
+    const chatgpt = connection({ id: 'gpt', name: 'ChatGPT', website: 'chatgpt.com' })
+    const rows = catalogueRows([live, gone, old], ['claude.ai'])
     expect(rows.map((r) => [r.key, r.connection?.id ?? null])).toEqual([['claude', 'live'], ['chatgpt', null]])
-    expect(catalogueRows([gone, old]).every((r) => r.connection === null)).toBe(true)
+    expect(catalogueRows([gone, old], ['claude.ai']).every((r) => r.connection === null)).toBe(true)
+    // Each assistant's own connection on its own row: connecting one says nothing about the other.
+    expect(catalogueRows([chatgpt, live], ['claude.ai', 'chatgpt.com']).map((r) => [r.key, r.connection?.id ?? null])).toEqual([['claude', 'live'], ['chatgpt', 'gpt']])
+    expect(catalogueRows([chatgpt], ['claude.ai', 'chatgpt.com']).map((r) => [r.key, r.connection?.id ?? null])).toEqual([['claude', null], ['chatgpt', 'gpt']])
     expect(endedConnections([live, gone, old]).map((c) => c.id)).toEqual(['gone', 'old'])
   })
 
   it('still gives a live connection from an assistant it doesn\'t list a row, so it can be seen and disconnected', () => {
     const other = connection({ id: 'x', name: 'example.ai', website: 'example.ai' })
-    const rows = catalogueRows([other])
+    const rows = catalogueRows([other], ['claude.ai'])
     expect(rows.map((r) => r.key)).toEqual(['claude', 'chatgpt', 'example.ai'])
     expect(rows[2]!.connection?.id).toBe('x')
   })

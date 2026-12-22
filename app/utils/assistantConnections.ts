@@ -41,10 +41,12 @@ export function connectionAccess(c: AssistantConnection): string {
 export const sortConnections = (list: AssistantConnection[]) =>
   [...list].sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'))
 
-/** What GET /api/assistant-connections answers: the person's connections, where an assistant connects, and where it may take part. */
+/** What GET /api/assistant-connections answers: the person's connections, where an assistant connects, which can, and where it may take part. */
 export interface AssistantConnections {
   /** This deployment's MCP endpoint: what the person gives their assistant. */
   mcpUrl: string
+  /** The web addresses of the assistants this deployment accepts (its configuration): the ones that can be connected here. */
+  connectable: string[]
   connections: AssistantConnection[]
   access: PersonalWorkspaceAccess
 }
@@ -90,33 +92,84 @@ export interface CatalogueAssistant {
   name: string
   /** The verified web address its connections come from (a connection's `website`). */
   host: string
-  /** Whether it can be connected to Orbit today. */
-  available: boolean
 }
 
-/** The catalogue, in order. Availability matches what the server accepts (NUXT_ASSISTANT_CLIENT_HOSTS). */
+/** The catalogue, in order. Which of them can be connected is the deployment's choice (`connectable`). */
 export const ASSISTANT_CATALOGUE: readonly CatalogueAssistant[] = [
-  { key: 'claude', name: 'Claude', host: 'claude.ai', available: true },
-  { key: 'chatgpt', name: 'ChatGPT', host: 'chatgpt.com', available: false },
+  { key: 'claude', name: 'Claude', host: 'claude.ai' },
+  { key: 'chatgpt', name: 'ChatGPT', host: 'chatgpt.com' },
 ]
 
 export interface CatalogueRow extends CatalogueAssistant {
+  /** Whether it can be connected to Orbit here: this deployment accepts it. */
+  available: boolean
   /** The person's live connection to it, if they have one: only ever a real, persisted connection. */
   connection: AssistantConnection | null
 }
 
 /**
- * The catalogue as this person sees it: each assistant with its live connection, if any. A live
- * connection from an assistant the catalogue doesn't list still gets a row, so it can be seen and
- * disconnected. Nothing here is invented: no connection, no Connected.
+ * The catalogue as this person sees it: each assistant, whether this deployment accepts it, and its live
+ * connection, if any. A live connection from an assistant the catalogue doesn't list still gets a row,
+ * so it can be seen and disconnected. Nothing here is invented: no connection, no Connected.
  */
-export function catalogueRows(connections: readonly AssistantConnection[]): CatalogueRow[] {
+export function catalogueRows(connections: readonly AssistantConnection[], connectable: readonly string[]): CatalogueRow[] {
   const live = connections.filter((c) => c.status === 'connected')
-  const rows: CatalogueRow[] = ASSISTANT_CATALOGUE.map((a) => ({ ...a, connection: live.find((c) => c.website === a.host) ?? null }))
+  const rows: CatalogueRow[] = ASSISTANT_CATALOGUE.map((a) => ({ ...a, available: connectable.includes(a.host), connection: live.find((c) => c.website === a.host) ?? null }))
   for (const c of live) {
     if (!rows.some((r) => r.connection?.id === c.id)) rows.push({ key: c.website, name: c.name, host: c.website, available: true, connection: c })
   }
   return rows
+}
+
+/** Why an assistant can't be connected here, and which can: "ChatGPT can’t be connected to Orbit yet. For now, Claude is the assistant you can connect." */
+export function unavailableWords(name: string, rows: readonly CatalogueRow[]): string {
+  const can = rows.filter((r) => r.available).map((r) => r.name)
+  const now = can.length === 1 ? ` For now, ${can[0]} is the assistant you can connect.` : can.length ? ` For now, you can connect ${can.slice(0, -1).join(', ')} and ${can.at(-1)}.` : ''
+  return `${name} can’t be connected to Orbit yet.${now}`
+}
+
+/** A piece of an instruction: plain words, or the name of something on the assistant's own screen. */
+export type GuidePart = string | { strong: string }
+
+/** How to add Orbit from inside an assistant, in its own words for its own screens. */
+export interface ConnectGuide {
+  /** What the assistant calls what Orbit becomes there. */
+  kind: string
+  /** Where to start adding Orbit. */
+  open: GuidePart[]
+  /** What the assistant calls the field for Orbit's address. */
+  addressField: string
+  /** How to finish: the assistant then brings the person to Orbit to approve. */
+  finish: GuidePart[]
+}
+
+/** The steps for each assistant Orbit knows; any other is guided in general words. */
+export function connectGuide(key: string, name: string): ConnectGuide {
+  if (key === 'chatgpt') {
+    return {
+      kind: 'custom MCP server',
+      open: ['In ChatGPT, open ', { strong: 'Plugins' }, ', choose ', { strong: '+' }, ' and then ', { strong: 'Add custom MCP server' }, '.'],
+      addressField: 'Server URL',
+      finish: [
+        'Keep ', { strong: 'OAuth' }, ' as its authentication, with the settings ChatGPT finds for Orbit, and create it. ',
+        'ChatGPT brings you here to approve it, then takes you back.',
+      ],
+    }
+  }
+  if (key === 'claude') {
+    return {
+      kind: 'custom connector',
+      open: ['In Claude, open ', { strong: 'Settings' }, ' → ', { strong: 'Connectors' }, ' and choose ', { strong: 'Add custom connector' }, '.'],
+      addressField: 'URL',
+      finish: ['Choose ', { strong: 'Connect' }, ' next to Orbit. Claude brings you here to approve it, then takes you back.'],
+    }
+  }
+  return {
+    kind: 'custom connector',
+    open: [`In ${name}, add Orbit as a custom connector.`],
+    addressField: 'URL',
+    finish: [`Connect it. ${name} brings you here to approve it, then takes you back.`],
+  }
 }
 
 /** Ended connections (disconnected or expired), newest first as the server sends them: the person's history. */

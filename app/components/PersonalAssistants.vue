@@ -9,7 +9,8 @@
                                assistants now as quiet secondary words (never a control); and,
                                where it takes part, a second switch: whether it may also
                                suggest Test cases there, for the person to review
-    not available yet          a disabled Connect and an information toggle saying so
+    not available yet          a disabled Connect and an information toggle saying so (which assistants
+                               can be connected is this deployment's configuration: `connectable`)
   A row is Connected only when the server holds a live connection for it: one the assistant completed
   (it redeemed its authorization code), never consent alone, never inferred. Ended connections
   (disconnected, expired) are history, listed apart below the catalogue.
@@ -32,13 +33,13 @@
 import { statusOf } from '~/definitions/library'
 import {
   type AssistantConnection, type AssistantConnections, type CatalogueRow, type WorkspaceAccessRow,
-  catalogueRows, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, workspaceAccessRows, workspaceConsentWords,
+  catalogueRows, connectGuide, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, unavailableWords, workspaceAccessRows, workspaceConsentWords,
 } from '~/utils/assistantConnections'
 
 const { data, error, pending, refresh } = await useAssistantConnections()
 const available = computed(() => statusOf(error.value) !== 404) // not available in this deployment: no section at all
 const loadError = computed(() => !!error.value && statusOf(error.value) !== 404)
-const rows = computed(() => catalogueRows(data.value?.connections ?? []))
+const rows = computed(() => catalogueRows(data.value?.connections ?? [], data.value?.connectable ?? []))
 const history = computed(() => endedConnections(data.value?.connections ?? []))
 
 const informing = ref<string | null>(null) // the row whose information is open
@@ -60,8 +61,8 @@ function stateOf(row: CatalogueRow) {
 }
 function information(row: CatalogueRow) {
   if (row.connection) return `${connectionHistory(row.connection)}. ${connectionAccess(row.connection)} You can disconnect it at any time.`
-  if (!row.available) return `${row.name} can’t be connected to Orbit yet. For now, Claude is the assistant you can connect.`
-  return `You connect ${row.name} from ${row.name} itself, as a custom connector; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants to read. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
+  if (!row.available) return unavailableWords(row.name, rows.value)
+  return `You connect ${row.name} from ${row.name} itself, as a ${connectGuide(row.key, row.name).kind}; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants to read. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
 }
 function subline(row: CatalogueRow) {
   if (row.connection) return `${row.connection.website} · ${connectionHistory(row.connection)}`
