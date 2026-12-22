@@ -3,7 +3,8 @@
   Executions place, and the workspace's Executions with ?workflow=). One implementation, wherever runs
   are listed. With none yet, one thing to do: New execution. An empty list is only ever the server's
   answer; loading and failure are said as what they are. No dashboard: the runs are the thing to see.
-  The place around it gives the header (scoped: how the list stands), so its own actions sit with it.
+  The place around it gives the header (scoped: how the list stands, and how many runs it holds), so its
+  own actions sit with it. Within a Workflow, that header is its toolbar (the Test suite's spacing).
 -->
 <script setup lang="ts">
 import type { ExecutionSummary } from '~~/server/utils/executions'
@@ -48,25 +49,25 @@ defineExpose({ state })
 
 <template>
   <div :aria-busy="state === 'loading'">
-    <slot name="header" :state="state" />
+    <slot name="header" :state="state" :count="data?.executions.length ?? null" />
 
-    <div v-if="state === 'loading'" class="mt-8 flex items-center gap-2 text-sm text-slate-500" role="status" data-executions-loading>
+    <div v-if="state === 'loading'" class="flex items-center gap-2 text-sm text-slate-500" :class="withinWorkflow ? 'mt-4' : 'mt-8'" role="status" data-executions-loading>
       <Spinner />
       Loading Executions…
     </div>
 
-    <div v-else-if="state === 'failed'" class="mt-8 max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" role="alert" data-executions-failed>
+    <div v-else-if="state === 'failed'" class="max-w-md rounded-2xl bg-white px-5 py-4 ring-1 ring-slate-200/70" :class="withinWorkflow ? 'mt-4' : 'mt-8'" role="alert" data-executions-failed>
       <p class="font-medium text-slate-900">We couldn’t load {{ only ? 'its' : 'this workspace’s' }} Executions</p>
       <p class="mt-1 text-sm text-slate-500">Nothing was changed. This is a problem reaching them, not an empty list.</p>
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
     </div>
 
     <!-- None yet: one obvious thing to do -->
-    <section v-else-if="state === 'empty'" class="mx-auto mt-16 flex max-w-md flex-col items-center text-center sm:mt-24" data-executions-empty>
+    <section v-else-if="state === 'empty'" class="mx-auto flex max-w-md flex-col items-center text-center" :class="withinWorkflow ? 'mt-6' : 'mt-16 sm:mt-24'" data-executions-empty>
       <span class="grid size-14 place-items-center rounded-2xl bg-accent-50 text-accent-600" aria-hidden="true"><WorkspaceNavIcon name="executions" class="size-7" /></span>
       <p class="mt-5 text-lg font-semibold tracking-tight text-slate-900">{{ only ? 'It hasn’t run yet' : 'Run a Workflow, and see what happens' }}</p>
       <p class="mt-1.5 text-sm text-pretty text-slate-500">It starts with what you give it, and every step runs for real. Each run is kept here.</p>
-      <!-- Within its Workflow, Run in the Workflow's header is the way: not repeated here -->
+      <!-- Within its Workflow, Run in its toolbar above is the way: not repeated here -->
       <NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(workspaceId, only ?? undefined)" class="btn-primary mt-6" data-first-execution>
         <DefinitionsIcon name="plus" class="size-4" />
         New execution
@@ -74,7 +75,7 @@ defineExpose({ state })
     </section>
 
     <!-- The runs, newest first -->
-    <ul v-else class="mt-6 flex flex-col divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card" data-executions-list>
+    <ul v-else class="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card" :class="withinWorkflow ? 'mt-4' : 'mt-6'" data-executions-list>
       <li v-for="e in data!.executions" :key="e.id">
         <NuxtLink
           :to="executionPath(workspaceId, e.id)"

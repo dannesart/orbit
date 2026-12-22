@@ -147,8 +147,11 @@ export interface TestCaseRequest {
 
 export function createTestCaseEditor(options: {
   saved: TestCaseDetail | null
-  /** A new Test case starts with: what the Workflow's Input expects (if it does), and an empty object. */
-  start: { definition: DefinitionRef | null; value: unknown }
+  /**
+   * A new Test case starts with: what the Workflow's Input expects (if it does), and an empty object; or,
+   * from a suggestion, everything it suggests (its name and expectation too), exactly as suggested.
+   */
+  start: { definition: DefinitionRef | null; value: unknown; name?: string; expectation?: Expectation }
   mayEdit: boolean
   /** The Value as JSON text for a person (in its Definition's order). */
   format: (value: unknown, definition: DefinitionRef | null) => string
@@ -158,7 +161,9 @@ export function createTestCaseEditor(options: {
   // Taken in as plain data (a page's fetched Test case is reactive; the boundary's own copy needs plain JSON).
   const saved = shallowRef<TestCaseDetail | null>(options.saved ? plain(options.saved) : null)
   const startOf = (): TestCaseContent | { name: string; input: { definition: DefinitionRef | null; value: unknown }; expectation: Expectation } =>
-    saved.value ? saved.value.current : { name: '', input: options.start, expectation: { kind: 'succeeds' } }
+    saved.value
+      ? saved.value.current
+      : { name: options.start.name ?? '', input: { definition: options.start.definition, value: options.start.value }, expectation: options.start.expectation ?? { kind: 'succeeds' } }
   const name = ref(startOf().name)
   const definition = shallowRef<DefinitionRef | null>(startOf().input.definition)
   /** The Value, as last read exactly (in JSON mode, the text below is what's being edited). */

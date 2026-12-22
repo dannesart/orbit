@@ -176,7 +176,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           const client = new Client({ name: 't', version: '0' }, { versionNegotiation: { mode } })
           await client.connect(new StreamableHTTPClientTransport(new URL(`${on(target)}/mcp`), { requestInit: { headers: { authorization: `Bearer ${body.access_token}` } } }))
           // The tools are listed to any connected assistant; using one needs workspace authority (each call).
-          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'get_execution', 'get_feature_version', 'get_knowledge_revision', 'get_test_results', 'get_test_run', 'get_test_suite', 'get_workflow', 'list_definitions', 'list_executions', 'list_features', 'list_knowledge', 'list_workflows', 'list_workspaces', 'search_knowledge'])
+          expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_definition_version', 'get_execution', 'get_feature_version', 'get_knowledge_revision', 'get_test_results', 'get_test_run', 'get_test_suite', 'get_workflow', 'list_definitions', 'list_executions', 'list_features', 'list_knowledge', 'list_workflows', 'list_workspaces', 'search_knowledge', 'suggest_test_case'])
           await client.close()
         }
       }
@@ -542,6 +542,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           { capability: 'read_features', label: 'Read Features', action: 'read Feature specifications', description: 'Discover and read Feature specifications.', enabled: false },
           { capability: 'read_knowledge', label: 'Read Knowledge', action: 'read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false },
           { capability: 'read_workflows', label: 'Read Workflows', action: 'read Workflows, their runs and Test results', description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.', enabled: false },
+          { capability: 'suggest_test_cases', label: 'Suggest Test cases', action: 'suggest Test cases', description: 'Prepare Test cases for a Workflow, which only the person who asked sees and reviews. Nothing joins a Test suite until they add it. Each person also decides whether their own assistant may suggest.', enabled: false },
         ],
       })
       expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
@@ -566,7 +567,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(await settings(owner, '?section=assistants')).toMatch(/data-policy-toggle/)
 
       // Personal settings → Assistants: the member's workspaces under their connected assistant, none taking part yet.
-      expect((await personal(member)).body.access).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [] }], participations: [] })
+      expect((await personal(member)).body.access).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [] })
       const where = `/${connection!.id}/workspaces/${ws}`
       // Only their own connection, where they belong.
       expect((await personal(outsider, where, { method: 'PUT' })).status).toBe(404)
@@ -575,7 +576,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       // Taking part while the workspace allows nothing yet: their choice, which gives no access yet.
       const allowed = await personal(member, where, { method: 'PUT' })
       expect(allowed.status).toBe(200)
-      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [] }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String) }] })
+      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String), suggests: false }] })
       let page = await personalPage(member)
       expect(page).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="true"`))
       expect(page).toContain('Allows nothing yet')
@@ -584,7 +585,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
 
       // The owner allows Read Definitions: shown to the member as what Shared allows, never as a control of theirs.
       expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
-      expect((await personal(member)).body.access.workspaces).toEqual([{ id: ws, name: 'Shared', allows: [{ capability: 'read_definitions', label: 'Read Definitions' }] }])
+      expect((await personal(member)).body.access.workspaces).toEqual([{ id: ws, name: 'Shared', allows: [{ capability: 'read_definitions', label: 'Read Definitions' }], allowsSuggestions: false }])
       page = await personalPage(member)
       expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions</)
       // Read Features too: Workspace Settings offers it to the owner; Personal settings just says so, with no control of its own.
@@ -1214,6 +1215,151 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=get_workflow capability=read_workflows connection=${connection!.id} account=${member.id} workspace=${A} outcome=not_available at=`))
         expect(logs).not.toMatch(/Lovelace|SECRET|Store Candidate|Keeps a candidate/)
       })
+
+      it('suggests Test cases only with the owner’s permission and the person’s own consent: private, safe to retry, never a Test case until they add it in Orbit', async () => {
+        const VALUE = 'Illustrative-Grace-VALUE'
+        const owner = await person('s-owner')
+        const maker = await person('s-maker')
+        const colleague = await person('s-colleague') // another member, who may see every Test case here
+        const A = (await createWorkspace(db.sql, owner.id, 'Suggestions')).id
+        await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${maker.id}, ${A}, 'member'), (${colleague.id}, ${A}, 'member')`
+        const def = async (name: string, fields: unknown, basedOn?: { id: string }) => {
+          if (basedOn) {
+            const r = await createDefinitionVersion(db.sql, owner.id, A, basedOn.id, 1, fields)
+            if (!r.ok) throw new Error(JSON.stringify(r))
+            return { id: basedOn.id, version: 2 }
+          }
+          const r = await createDefinition(db.sql, owner.id, A, name, fields)
+          if (!r.ok) throw new Error(JSON.stringify(r))
+          return { id: r.definition.id, version: 1 }
+        }
+        const person1 = await def('Person', [{ name: 'firstName', type: 'string' }])
+        const person2 = await def('Person', [{ name: 'firstName', type: 'string' }, { name: 'lastName', type: 'string' }], person1)
+        const made = await createWorkflow(db.sql, maker.id, A, { name: 'Welcome' })
+        if (!made.ok) throw new Error(JSON.stringify(made))
+        const wf = made.workflow.id
+        const start = randomUUID()
+        const startWith = async (definition: { id: string; version: number }, basedOn: number) => {
+          const saved = await saveWorkflowDraft(db.sql, maker.id, A, wf, { basedOn, name: 'Welcome', description: '', graph: { steps: [{ id: start, kind: 'input', position: { x: 0, y: 0 }, definition }], connections: [] } })
+          if (!saved.ok) throw new Error(JSON.stringify(saved))
+        }
+        await startWith(person1, 1)
+        const existing = await createTestCase(db.sql, maker.id, A, wf, { name: 'Grace is welcomed', input: { definition: person1, value: { firstName: 'Grace' } }, expectation: { kind: 'succeeds' } })
+        if (!existing.ok) throw new Error(JSON.stringify(existing))
+        const othersWorkflow = await createWorkflow(db.sql, owner.id, A, { name: 'The owner’s' })
+        if (!othersWorkflow.ok) throw new Error(JSON.stringify(othersWorkflow))
+
+        // The maker's assistant connects and takes part in A (Personal settings, through Orbit's own routes).
+        const done = await approveOnce(maker.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+        const tokens = (await exchange(done.code!, done.verifier)).body
+        const [connection] = await maker.connections()
+        const client = await mcpClient(tokens.access_token)
+        const instructions = client.getInstructions() ?? ''
+        expect(instructions).toMatch(/A suggestion is not a Test case/)
+        expect(instructions).toMatch(/Use illustrative Values only/)
+        const personal = (method: 'PUT' | 'DELETE', path = '') => hop(maker.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}${path}`, { method })
+        expect((await personal('PUT')).status).toBe(200)
+        await setAssistantPolicy(db.sql, owner.id, A, 'read_workflows', true)
+        const workspaces = async () => (await call(client, 'list_workspaces')).structuredContent.workspaces
+        const args = (over: Record<string, unknown> = {}) => ({
+          workspaceId: A, workflowId: wf, name: 'A newcomer without a first name',
+          given: { definitionId: person1.id, version: 1, value: { nickname: VALUE } },
+          expectation: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }] }, ...over,
+        })
+        const notAvailable = /not authorized to suggest Test cases there/
+
+        // 1. Nothing gained automatically: taking part, a read permitted, even the owner's permission: no suggestion without the person's own consent.
+        expect(refusedText(await call(client, 'suggest_test_case', args()))).toMatch(notAvailable)
+        await setAssistantPolicy(db.sql, owner.id, A, 'suggest_test_cases', true)
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Suggestions', capabilities: ['read_workflows'] }])
+        expect(refusedText(await call(client, 'suggest_test_case', args()))).toMatch(notAvailable)
+
+        // 2. The person lets it suggest there (Personal settings): now, and only now.
+        const consented = await personal('PUT', '/suggestions')
+        expect(consented.status, await consented.clone().text()).toBe(200)
+        expect(((await consented.json()) as { participations: { workspaceId: string; suggests: boolean }[] }).participations).toEqual([expect.objectContaining({ workspaceId: A, suggests: true })])
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Suggestions', capabilities: ['read_workflows', 'suggest_test_cases'] }])
+        const first = await call(client, 'suggest_test_case', args())
+        expect(first.isError, first.content[0]?.text).toBeFalsy()
+        const id = first.structuredContent.suggestionId
+        expect(first.structuredContent).toEqual({
+          suggestionId: id, name: 'A newcomer without a first name', alreadyWaiting: false, waitingInWorkflow: 1,
+          reviewAt: `${issuer}/w/${A}/workflows/${wf}/tests/suggestions/${id}`, status: expect.stringMatching(/not a Test case/),
+        })
+        // 3. Safe to retry: the same suggestion again is answered with the one waiting.
+        const retried = await call(client, 'suggest_test_case', args())
+        expect(retried.structuredContent).toMatchObject({ suggestionId: id, alreadyWaiting: true, waitingInWorkflow: 1 })
+        // Only where its person may write the Test cases.
+        expect(refusedText(await call(client, 'suggest_test_case', args({ workflowId: othersWorkflow.workflow.id })))).toMatch(/can.t write this Workflow.s Test cases/)
+        expect(refusedText(await call(client, 'suggest_test_case', args({ name: '' })))).toMatch(/That can.t be a Test case/)
+        // At most 64 KiB: a larger one is refused, and nothing is made.
+        const huge = args({ name: 'Too large', given: { definitionId: person1.id, version: 1, value: { firstName: 'x'.repeat(64 * 1024) } } })
+        expect(refusedText(await call(client, 'suggest_test_case', huge))).toMatch(/larger than 64 KiB/)
+
+        // 4. Not a Test case: the suite, as Orbit and the assistant read it, is unchanged; only its person sees it.
+        expect((await call(client, 'get_test_suite', { workspaceId: A, workflowId: wf })).structuredContent.testCaseCount).toBe(1)
+        const api = (who: typeof maker, path: string, init?: RequestInit) => hop(who.jar(), `${issuer}/api/workspaces/${A}/workflows/${wf}/tests${path}`, init)
+        expect(((await (await api(maker, '')).json()) as { testCases: unknown[] }).testCases).toHaveLength(1)
+        const listed = (await (await api(maker, '/suggestions')).json()) as { suggestions: { id: string; suggestedBy: string; inputChanged: unknown }[] }
+        expect(listed.suggestions).toEqual([expect.objectContaining({ id, suggestedBy: 'Claude', inputChanged: null })])
+        expect(JSON.stringify(listed)).not.toContain(VALUE) // a listing never holds a Value
+        // The review page, from the address the assistant gave: the editor for its person.
+        const page = async (who: typeof maker) => (await hop(who.jar(), `${issuer}/w/${A}/workflows/${wf}/tests/suggestions/${id}`)).text()
+        const review = await page(maker)
+        expect(review).toMatch(/data-suggestion-about/)
+        expect(review).toMatch(/Add to suite/)
+        expect(review).toMatch(/Check these Values before you add it/)
+        // Private: for anyone else here, the Owner included, every way to it finds nothing, discloses nothing and changes nothing.
+        for (const other of [owner, colleague]) {
+          expect(((await (await api(other, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([])
+          expect((await api(other, `/suggestions/${id}`)).status).toBe(404)
+          const theirs = await page(other)
+          expect(theirs).toMatch(/data-suggestion-gone/)
+          expect(theirs).not.toMatch(new RegExp(`${VALUE}|A newcomer without a first name|nickname`)) // nor in the page's data
+          expect((await api(other, `/suggestions/${id}`, { method: 'DELETE' })).status).toBe(404)
+          const taken = await api(other, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Taken', input: { definition: person1, value: {} }, expectation: { kind: 'succeeds' }, suggestion: id }) })
+          expect([403, 409]).toContain(taken.status) // the colleague may not write Test cases here; the Owner finds no suggestion of theirs
+        }
+        expect(((await (await api(maker, '')).json()) as { testCases: unknown[] }).testCases).toHaveLength(1) // nothing was added
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { id: string }[] }).suggestions.map((x) => x.id)).toEqual([id]) // still waiting for its person
+
+        // 5. The Workflow's Input changes since: explained, never applied.
+        await startWith(person2, 2)
+        const detail = (await (await api(maker, `/suggestions/${id}`)).json()) as { definition: unknown; inputChanged: unknown; value: unknown; mayAdd: boolean }
+        expect(detail).toMatchObject({ definition: person1, inputChanged: { then: person1, now: person2 }, value: { nickname: VALUE }, mayAdd: true })
+
+        // 6. Added to the suite in Orbit, as the person's, reviewed and changed: once only.
+        const add = (name: string) => api(maker, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, input: { definition: person2, value: { firstName: 'Ada' } }, expectation: { kind: 'succeeds' }, suggestion: id }) })
+        const added = await add('Ada is welcomed')
+        expect(added.status).toBe(201)
+        expect(await added.json()).toMatchObject({ createdBy: { you: true }, current: { revision: 1, name: 'Ada is welcomed' } })
+        const again = await add('Ada is welcomed twice')
+        expect(again.status).toBe(409)
+        expect(((await again.json()) as { data: { reason: string } }).data.reason).toBe('suggestion_gone')
+        expect(((await (await api(maker, '')).json()) as { testCases: { name: string }[] }).testCases.map((t) => t.name)).toEqual(['Grace is welcomed', 'Ada is welcomed'])
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([])
+
+        // 7. Another, just under 64 KiB (it reaches Orbit, and is made), then dismissed for good.
+        const second = await call(client, 'suggest_test_case', args({ name: 'Somebody unexpected', given: { definitionId: person1.id, version: 1, value: { firstName: 'x'.repeat(63 * 1024) } } }))
+        expect(second.isError, second.content[0]?.text).toBeFalsy()
+        const secondId = second.structuredContent.suggestionId
+        expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(204)
+        expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(404)
+
+        // 8. The person turns suggestions off: refused at the very next call; what already waits stays theirs.
+        const third = await call(client, 'suggest_test_case', args({ name: 'Still waiting' }))
+        expect(third.isError).toBeFalsy()
+        expect((await personal('DELETE', '/suggestions')).status).toBe(200)
+        expect(refusedText(await call(client, 'suggest_test_case', args({ name: 'After turning it off' })))).toMatch(notAvailable)
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { name: string }[] }).suggestions.map((x) => x.name)).toEqual(['Still waiting'])
+        await client.close().catch(() => {})
+
+        // Access evidence: content-free, with the capability each call needed.
+        const logs = [a, b].flatMap((p) => p.logs).join('')
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=suggest_test_case capability=suggest_test_cases connection=${connection!.id} account=${maker.id} workspace=${A} outcome=allowed at=`))
+        expect(logs).toMatch(new RegExp(`\\[assistant\\] access tool=suggest_test_case capability=suggest_test_cases connection=${connection!.id} account=${maker.id} workspace=${A} outcome=not_available at=`))
+        expect(logs).not.toMatch(new RegExp(`${VALUE}|A newcomer without a first name|Somebody unexpected`))
+      })
     })
 
     it('records nothing when the person declines', async () => {
@@ -1298,11 +1444,13 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       }
     })
 
-    it('caps request bodies before any library reads them', async () => {
+    it('caps request bodies before any library reads them: 64 KiB, and 128 KiB for an MCP message (room for a 64 KiB suggestion)', async () => {
       const big = 'x'.repeat(70 * 1024)
+      const huge = 'x'.repeat(130 * 1024)
       for (const p of [a, b]) {
         expect((await fetch(`${p.base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `grant_type=x&pad=${big}` })).status).toBe(413)
-        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: big } })).status).toBe(413)
+        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: big } })).status).toBe(401) // within the cap: on to authorization
+        expect((await mcpPost(p.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { pad: huge } })).status).toBe(413)
       }
     })
 

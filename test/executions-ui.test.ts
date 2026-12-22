@@ -7,7 +7,9 @@ import type { ExecutionStep } from '../server/utils/executions'
 import { isShownKey, runAuthority, shownFor, shownKey, stillCurrent, valuesFor } from '../app/executions/shown'
 import { orderedProperties } from '../app/executions/order'
 import type { Field } from '../shared/features/definitions'
-import { UNCONFIRMED_RUN, durationWords, handoff, outcomeWords, rejectionWords, runEnds, stepState, stepStory } from '../app/executions/words'
+import { UNCONFIRMED_RUN, durationWords, executionCountWords, handoff, outcomeWords, rejectionWords, runEnds, stepState, stepStory } from '../app/executions/words'
+import { EXECUTIONS_SHOWN } from '../shared/features/executions'
+import { EXECUTIONS_SHOWN as SERVER_SHOWN } from '../server/utils/executions'
 
 const PERSON = { id: 'p', version: 1 }
 const BADGE = { id: 'b', version: 1 }
@@ -125,6 +127,27 @@ describe('The Executions pages', () => {
     expect(run).toContain('body: { workflowId, input: { definition: { id: expects.value!.id, version: expects.value!.version }, value: readiness.value.data } }')
     expect(run).not.toMatch(/useState<[^>]*Authored|localStorage|sessionStorage|useCookie/)
   })
+  it('count a Workflow’s runs from its list, and never call a limited list a total', () => {
+    expect([0, 1, 5, 49].map(executionCountWords)).toEqual(['No Executions yet', '1 Execution', '5 Executions', '49 Executions'])
+    expect(executionCountWords(EXECUTIONS_SHOWN)).toBe('Latest 50 Executions') // as many as a list shows: maybe more exist
+    expect(SERVER_SHOWN).toBe(EXECUTIONS_SHOWN) // the server reads exactly as many as the page counts against
+  })
+
+  it('give a Workflow’s Executions the Test suite toolbar’s layout: its count to the left once known, Run neutral to the right, always', () => {
+    const place = source('app/pages/w/[id]/workflows/[workflowId]/executions.vue')
+    const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')
+    const ROW = 'class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-3"'
+    expect(suite).toContain(`${ROW} data-test-suite-toolbar`)
+    expect(place).toContain(`<div ${ROW} data-executions-toolbar>`) // Run as soon as the Workflow is: loading, failed, empty or listed
+    // The count only once the list has answered (never "No Executions yet" before then), its line holding its height meanwhile.
+    expect(place).toContain(`<p class="min-h-5 text-sm text-slate-500" data-executions-count><template v-if="(state === 'ready' || state === 'empty') && count !== null">{{ executionCountWords(count) }}</template></p>`)
+    expect(place).toMatch(/<div class="flex flex-wrap gap-3 max-sm:w-full">\s*<NuxtLink :to="newExecutionPath\(ws\.id, workflow!\.id\)" class="btn-secondary max-sm:flex-1" data-workflow-run>\s*<WorkspaceNavIcon name="executions" class="size-4" \/>\s*Run/)
+    const list = source('app/executions/ExecutionsList.vue')
+    expect(list).toContain('<slot name="header" :state="state" :count="data?.executions.length ?? null" />') // the list's own answer: no other query
+    expect(list).toContain('<NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(') // the workspace's empty list keeps New execution
+    expect(source('app/pages/w/[id]/executions/index.vue')).not.toMatch(/executionCountWords|data-workflow-run/) // the workspace's Executions are unchanged
+  })
+
   it('tell a pass-through step by its contract kind, never by which Feature it is', () => {
     for (const f of ['app/pages/w/[id]/executions/[executionId].vue', 'app/executions/words.ts']) expect(source(f)).not.toContain('\'orbit.console\'')
   })

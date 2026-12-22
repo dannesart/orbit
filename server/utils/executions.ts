@@ -25,6 +25,7 @@
 import type { Data, DefinitionRef, Resolve } from '#shared/features/definitions'
 import { refOf, sameDefinition } from '#shared/features/definitions'
 import { mappingImplementationFor } from '#shared/features/featureImplementations'
+import { EXECUTIONS_SHOWN } from '#shared/features/executions'
 import type { MappingProperty } from '#shared/features/mappings'
 import { type WorkflowGraph, pathFrom, stepTitle, workflowEntry } from '#shared/features/workflowGraph'
 import { type AppliedMapping, type FrozenStep, type InputSource, type Rejection, type RunResult, type StepEvidence, acceptValue, runComposition } from '../execution/run'
@@ -33,8 +34,8 @@ import type { Db, Queryable } from './db'
 import { workspaceVersions } from './definitions'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
-/** How many runs the list shows, newest first. */
-export const EXECUTIONS_SHOWN = 50
+/** How many runs the list shows, newest first (shared: its page says when it's the latest of more). */
+export { EXECUTIONS_SHOWN }
 
 export interface ExecutionPerson { you: boolean; name: string | null }
 

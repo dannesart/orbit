@@ -6,6 +6,12 @@ import type { H3Event } from 'h3'
 
 /** The largest body an assistant route accepts. Protocol requests and MCP messages are small. */
 export const MAX_BODY_BYTES = 64 * 1024
+/**
+ * The largest MCP message: one may carry a suggested Test case of up to 64 KiB (SUGGESTION_MAX_BYTES,
+ * server/utils/testCaseSuggestions.ts) inside its JSON-RPC envelope. Room for that, so a suggestion larger
+ * than its limit reaches the tool and is refused there, in words the assistant can act on.
+ */
+export const MCP_BODY_BYTES = 128 * 1024
 /** How much of a refused body is read and discarded (never kept), so the 413 reaches the client. */
 const DRAIN_LIMIT = 1024 * 1024
 

@@ -16,6 +16,8 @@ export const workflowsKey = (workspaceId: string) => `workflows:${workspaceId}`
 export const testSuitePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests`
 export const newTestCasePath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/new`
 export const testCasePath = (workspaceId: string, workflowId: string, testCaseId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/${testCaseId}`
+/** One of the person's own Test case suggestions, reviewed in the Test case editor (the address an assistant gives them). */
+export const testSuggestionPath = (workspaceId: string, workflowId: string, suggestionId: string) => `/w/${workspaceId}/workflows/${workflowId}/tests/suggestions/${suggestionId}`
 export const workflowRunsPath = (workspaceId: string, workflowId: string) => `/w/${workspaceId}/workflows/${workflowId}/executions`
 /** A Workflow's places, as its header names them. */
 export type WorkflowPlace = 'overview' | 'tests' | 'executions'
@@ -29,6 +31,8 @@ export const workflowDetailsPath = (workspaceId: string, workflowId: string, fro
   `/w/${workspaceId}/workflows/${workflowId}/details${from === 'overview' ? '' : `?from=${from}`}`
 /** A Workflow's Test suite, as asked for: fresh each time (a save elsewhere makes it stale). */
 export const testSuiteKey = (workspaceId: string, workflowId: string) => `test-suite:${workspaceId}:${workflowId}`
+/** The person's own suggestions waiting in a Workflow, as asked for: fresh each time. */
+export const testSuggestionsKey = (workspaceId: string, workflowId: string) => `test-suggestions:${workspaceId}:${workflowId}`
 
 /**
  * What the Library shows: still loading, the request failed, there are none, or the list. An empty

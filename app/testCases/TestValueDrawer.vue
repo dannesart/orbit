@@ -31,6 +31,8 @@ const props = defineProps<{
   input: { definition?: DefinitionRef | null; sample?: AuthoredObject } | null
   editable: boolean
   guidance: { accepted: true } | { accepted: false; rejection: Rejection } | null
+  /** In place of the note on test data: what to check first (a suggestion's Values, never claimed illustrative). */
+  note?: string
 }>()
 const emit = defineEmits<{ close: []; retryCatalogue: [] }>()
 const { definition, value, mode, jsonText, jsonRead, current, valueProblems } = props.editor
@@ -107,7 +109,7 @@ const tab = 'inline-flex h-8 items-center justify-center rounded-full px-3 text-
     <div class="flex items-start gap-3 border-b border-slate-100 px-5 pt-4 pb-3 sm:px-6">
       <div class="min-w-0 flex-1">
         <h2 id="test-value-title" class="text-base font-semibold text-slate-900">What are we giving it?</h2>
-        <p class="mt-0.5 text-xs text-slate-500" data-test-data-note>{{ TEST_DATA_NOTE }}</p>
+        <p class="mt-0.5 text-xs text-slate-500" data-test-data-note>{{ note ?? TEST_DATA_NOTE }}</p>
       </div>
       <button type="button" class="btn-icon btn-sm shrink-0" aria-label="Close" title="Close" data-test-value-close @click="emit('close')">
         <span aria-hidden="true" class="text-lg leading-none">×</span>

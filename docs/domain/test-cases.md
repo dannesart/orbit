@@ -78,7 +78,7 @@ A Workflow's Test cases, listed with what each expects ("Expects success", "Expe
 
 ## Writing one
 
-Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".
+Writing a Test case has the page's full attention (#97). The Workflow's header, places and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".
 - **One working surface:** the three authored answers share one white surface: what we're testing (its name), what we're giving it (its Input) and what should happen (its expectation). The expectation is authored, like the other two, not guidance.
 - **A side panel:** Orbit's judgement, what it says about the Value now, sits beside the surface and apart from it. Many reasons show the first eight, and all of them when asked.
 - **Saving:** through PageActions, as everywhere in Orbit.
@@ -94,6 +94,22 @@ The drawer edits the Value as **Fields** or as **JSON**, one Value either way.
 - **Fields:** Fields uses the Definition's own form (`ExampleValues`). A property is editable there only when its value goes through Fields and back unchanged. Anything else stays exactly as it is and is shown as "Only in JSON": text that reads as a number in a number's place, `null`, a list, or the wrong kind of value. Properties the Definition doesn't have are listed apart.
 - **JSON:** text that isn't JSON yet is kept as typed, can't be saved, and Fields open only once it's a Value. JSON Orbit would read differently is held back the same way, saying why.
 - **Saving:** saving uses PageActions. While Orbit answers, the fields hold still. Leaving with unsaved work asks first.
+
+## Suggested Test cases
+
+A connected assistant may prepare Test cases for a Workflow, for the person it acts for to review (Mission 10.2; who may: [assistant-authority.md](assistant-authority.md), Suggest Test cases).
+
+- **Not a Test case:** a suggestion lives apart from Test cases. It's never in the suite, its count, its status or a run, and nothing about it is judged.
+- **Private:** only the person it was made for sees it, adds it or dismisses it.
+- **On the Test suite:** below the suite, quietly, a folded section ("2 suggested Test cases, for you to review") that isn't there when none wait. Each opens in the Test case editor.
+- **Reviewing:** the Test case editor and its Value drawer, as for any new Test case, starting with exactly what was suggested. Orbit says which assistant suggested it and when, that it's not in the suite and nothing has run, and asks the person to check its Values before adding it (they become permanent and visible to the workspace). Orbit's judgement beside it works as ever.
+- **The Workflow's Input, then and now:** a suggestion records what the Workflow's Input started with when it was made. If that has changed since, the review says so, then and now. The suggestion is never retargeted: it gives what it was suggested with until the person changes it.
+- **Adding it:** Add to suite makes the Test case from what the person sends, changed or not, as theirs (revision 1, by them, with no mark of the assistant), and removes the suggestion in the same step. It happens once: a second click or another tab finds the suggestion gone and makes nothing.
+- **Dismissing it:** removes it for good, asked first. Nothing in the suite changes.
+- **Leaving:** keeps it waiting, exactly as it was. Suggestions are never changed: edits live in the editor until the person adds it.
+- **It goes** when it's added or dismissed, or when its person leaves the workspace. Turning suggestions off keeps what already waits.
+- **Bounded:** at most 20 wait for one person in one Workflow, each at most 64 KiB; the same suggestion made again is the one already waiting.
+- **Where it lives:** migration 026 (`test_case_suggestions`), `server/utils/testCaseSuggestions.ts`, and the API under `/api/workspaces/:id/workflows/:workflowId/tests/suggestions` (adding: `POST …/tests` with `suggestion`).
 
 ## Where it lives
 

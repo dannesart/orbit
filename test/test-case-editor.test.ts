@@ -12,6 +12,7 @@ import { acceptValue as boundaryAccept } from '../server/execution/run'
 import type { TestCaseDetail } from '../server/utils/testCases'
 import { createTestCaseEditor, fieldsView, formatValue, guidanceFor, inContractOrder, valueSummary, withFields } from '../app/testCases/testCaseEditor'
 import { exampleFields } from '../app/workflows/exampleEditor'
+import { SUGGESTED_VALUES_NOTE, inputChangeWords, suggestedWords, suggestionChipWords } from '../app/testCases/suggestionWords'
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const WS = '00000000-0000-4000-8000-0000000000aa'
@@ -216,11 +217,44 @@ describe('The editor’s draft', () => {
     expect([stale.stale.value, stale.name.value, stale.ready.value, stale.shown.value]).toEqual([5, 'Mine', false, ['Revision 5 was saved.']])
   })
 
+  it('starts from a suggestion exactly as suggested: nothing to lose yet, and ready to add as it is', async () => {
+    const MISSING = { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }] } as const
+    const sent: unknown[] = []
+    const e = createTestCaseEditor({
+      saved: null, start: { definition: PERSON, value: { age: 31 }, name: 'A newcomer without a first name', expectation: MISSING }, mayEdit: true,
+      format: (v) => JSON.stringify(v), create: async (r) => { sent.push(r); return detail() }, save: async () => { throw new Error('never') },
+    })
+    expect([e.name.value, e.definition.value, e.value.value, e.expectation.value]).toEqual(['A newcomer without a first name', PERSON, { age: 31 }, MISSING])
+    expect([e.dirty.value, e.ready.value]).toEqual([false, true]) // leaving loses nothing; adding it unchanged is fine
+    e.setName('Changed')
+    expect(e.dirty.value).toBe(true)
+    await e.submit()
+    expect(sent).toEqual([{ name: 'Changed', input: { definition: PERSON, value: { age: 31 } }, expectation: MISSING }]) // what the person sends, changed
+  })
+
   it('holds the Value as plain JSON (never a reactive proxy the boundary’s own copy couldn’t take)', () => {
     const e = editorFor(detail())
     e.setValue({ firstName: 'Ada', age: 3, contact: { email: 'e' } })
     expect(() => structuredClone(e.value.value)).not.toThrow()
     expect(guidanceFor(PERSON, e.current.value, resolve)).toEqual({ accepted: true })
+  })
+})
+
+describe('Suggestions, in words', () => {
+  const label = (r: { id: string; version: number }) => `Person · v${r.version}`
+  it('says who suggested it and that it isn’t a Test case yet, and asks for its Values to be checked: never claims they’re illustrative', () => {
+    expect(suggestedWords('Claude', '2026-12-22T10:15:00Z')).toBe('Claude suggested this on 22 Dec 2026, 10:15 UTC. It isn’t in the Test suite, and nothing has run, until you add it.')
+    expect(SUGGESTED_VALUES_NOTE).toMatch(/^Check these Values before you add it to the suite/)
+    expect(SUGGESTED_VALUES_NOTE).toMatch(/kept in every revision and visible to everyone in this workspace/)
+    expect(`${SUGGESTED_VALUES_NOTE} ${suggestedWords('Claude', '2026-12-22T10:15:00Z')}`).not.toMatch(/(is|are) illustrative/i)
+    expect([suggestionChipWords(1), suggestionChipWords(3)]).toEqual(['1 suggestion', '3 suggestions'])
+  })
+  it('explains a change to the Workflow’s Input since it was suggested, then and now, and that the suggestion keeps what it was suggested with', () => {
+    const v1 = { id: 'p', version: 1 }
+    const v2 = { id: 'p', version: 2 }
+    expect(inputChangeWords({ then: v1, now: v2 }, v1, label)).toBe('When this was suggested, the Workflow started with Person · v1. It now starts with Person · v2. The suggestion still gives Person · v1, as it was suggested: change it in the Value drawer if it should give another.')
+    expect(inputChangeWords({ then: null, now: v2 }, v1, label)).toMatch(/^When this was suggested, the Workflow had no Definition for its Input. It now starts with Person · v2./)
+    expect(inputChangeWords({ then: v1, now: null }, v1, label)).toMatch(/Its Input now has no Definition./)
   })
 })
 
@@ -313,12 +347,11 @@ describe('The places and pages, as built', () => {
     expect(header).toContain(':to="designerPath(workspaceId, workflow.id)"')
   })
 
-  it('keeps the Workflow’s actions the same in every place: the pencil, Run neutral, Open Designer primary; nothing of a place’s own', () => {
+  it('keeps the Workflow’s actions the same in every place: the pencil and Open Designer primary; nothing of a place’s own (Run is its Executions’)', () => {
     expect(header).not.toMatch(/PRIMARY|current ===\s*'(tests|executions|overview)'\s*\?\s*'btn-/)
-    expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
     expect(header).toContain('class="btn-primary flex-1 sm:flex-none" data-overview-designer')
-    expect(header.indexOf('data-overview-run')).toBeLessThan(header.indexOf('data-overview-designer'))
-    expect(header).not.toMatch(/newTestCasePath|data-new-test-case/)
+    expect(header.indexOf('data-workflow-edit')).toBeLessThan(header.indexOf('data-overview-designer'))
+    expect(header).not.toMatch(/newTestCasePath|data-new-test-case|newExecutionPath|data-overview-run|>\s*Run\s*</)
     expect(source('app/executions/ExecutionsList.vue')).toContain('<NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(')
   })
 
@@ -328,5 +361,36 @@ describe('The places and pages, as built', () => {
     expect(suite.match(/newTestCasePath\(/g)).toHaveLength(1)
     expect(suite.indexOf('data-test-suite-count')).toBeLessThan(suite.indexOf('data-new-test-case'))
     expect(source('app/assets/css/main.css')).toMatch(/\.btn-outline \{\s*@apply border-accent-300 bg-white text-accent-700/)
+  })
+})
+
+describe('Suggestions on the Test suite and in the editor, as built', () => {
+  const editor = source('app/testCases/TestCaseEditor.vue')
+  const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue')
+  const review = source('app/pages/w/[id]/workflows/[workflowId]/tests/suggestions/[suggestionId].vue')
+  it('offers them as a chip in the toolbar beside the count and status, only when any wait, opening them above the saved Test cases and apart from them', () => {
+    const toolbar = suite.slice(suite.indexOf('data-test-suite-toolbar'), suite.indexOf('data-run-suite'))
+    expect(toolbar).toMatch(/<button\s+v-if="suggestions\.length"[\s\S]*:aria-expanded="showingSuggestions"[\s\S]*aria-controls="test-suggestions"[\s\S]*data-test-suggestions-chip/)
+    expect(toolbar).toMatch(/border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
+    expect(toolbar).toMatch(/v-else-if="suggestionsError"[\s\S]*Try again/) // a failure: quietly, with a way to try again
+    const panel = suite.slice(suite.indexOf('id="test-suggestions"'), suite.indexOf('</section>', suite.indexOf('id="test-suggestions"')))
+    expect(suite.indexOf('id="test-suggestions"')).toBeLessThan(suite.indexOf('data-test-case-list'))
+    expect(panel).not.toMatch(/VerdictBadge|runSuite|SuiteStatus|countWords\(/)
+    expect(suite).toMatch(/countWords\(suite!\.testCases\.length\)/) // the count is the suite's alone
+    expect(suite).toMatch(/\(status\.value \|\| statusError\.value\) && suggestionsKnown\.value \? 'ready' : 'loading'/) // shown once known: nothing moves
+  })
+  it('reviews one in the Test case editor and its Value drawer: added with its id, in place of a Test case’s note the reminder to check its Values', () => {
+    expect(review).toMatch(/<TestCaseEditor[\s\S]*:suggestion="suggestion"[\s\S]*@dismissed="onDismissed"/)
+    expect(editor).toMatch(/body: suggested \? \{ \.\.\.request, suggestion: suggested\.id \} : request/)
+    expect(editor).toMatch(/<p v-if="suggestion"[^>]*data-suggested-values-note>\{\{ SUGGESTED_VALUES_NOTE \}\}<\/p>\s*<p v-else[^>]*data-test-data-note>\{\{ TEST_DATA_NOTE \}\}<\/p>/)
+    expect(editor).toContain('<TestValueDrawer')
+    expect(editor).toMatch(/:note="suggestion \? SUGGESTED_VALUES_NOTE : undefined"/) // the drawer says the same, never the general note
+    expect(editor).toMatch(/title="Dismiss this suggestion\?"/)
+  })
+  it('tells the person, when they connect an assistant, what it may do with suggestions: only with their permission, and only they add them', () => {
+    const consent = source('app/pages/connect/[uid].vue')
+    expect(consent).toContain('<span>It can’t change anything in your workspaces.</span>')
+    expect(consent).not.toMatch(/it can only read what each workspace allows/) // never contradicting it
+    expect(consent).toContain('With your permission, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.')
   })
 })

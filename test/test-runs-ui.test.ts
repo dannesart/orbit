@@ -184,11 +184,11 @@ describe('The places, as built', () => {
   const editor = source('app/testCases/TestCaseEditor.vue')
   const run = source('app/pages/w/[id]/workflows/[workflowId]/tests/runs/[runId].vue')
 
-  it('runs the suite from its own toolbar: neutral, beside New Test case, for every member; the Workflow’s header is unchanged (no split Run)', () => {
+  it('runs the suite from its own toolbar: neutral, beside New Test case, for every member; Run is its Executions’ (no split Run, nothing in the header)', () => {
     expect(suite).toMatch(/data-test-suite-toolbar[\s\S]*class="btn-secondary max-sm:flex-1"[\s\S]*data-run-suite[\s\S]*data-new-test-case/)
     expect(suite).not.toMatch(/v-if="suite!\.mayEdit"[^>]*data-run-suite/) // not only for those who may edit
-    expect(header).not.toMatch(/run-suite|tests\/runs|split|Test suite[^']*Run/i)
-    expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
+    expect(header).not.toMatch(/run-suite|tests\/runs|split|Test suite[^']*Run|data-overview-run|newExecutionPath/i)
+    expect(suite).not.toMatch(/data-workflow-run|newExecutionPath/)
   })
 
   it('shows each Test case’s latest verdict, an earlier one as earlier, and the whole suite as a compact status beside its count, opening its last run', () => {
@@ -206,7 +206,9 @@ describe('The places, as built', () => {
   })
 
   it('shows a suite, a Test case and the overview once how they fared is known too, so nothing moves as it arrives', () => {
-    expect(suite).toContain("(suite.value.testCases.length ? (status.value || statusError.value ? 'ready' : 'loading') : 'empty')")
+    // How they fared, and the person's own suggestions (M10.2), are known before the suite is shown.
+    expect(suite).toContain("((status.value || statusError.value) && suggestionsKnown.value ? 'ready' : 'loading')")
+    expect(suite).toContain("(suggestionsKnown.value ? 'empty' : 'loading')")
     const page = source('app/pages/w/[id]/workflows/[workflowId]/tests/[testCaseId].vue')
     expect(page).toContain('const opened = computed(() => !!testCase.value && (!!results.value || !!resultsError.value))')
     expect(page).toMatch(/v-else-if="!opened"[\s\S]*<TestCaseEditor[^>]*:history="history"/)

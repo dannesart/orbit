@@ -11,14 +11,14 @@
 //   /mcp                                            the MCP endpoint
 //   /connect/<uid>                                  Orbit's consent page (a Nuxt page; passes through)
 //   /connect/<uid>/{details,approve,deny}           its server side
-//   /api/assistant-connections[/<id>/disconnect | /<id>/workspaces/<workspace>]
+//   /api/assistant-connections[/<id>/disconnect | /<id>/workspaces/<workspace>[/suggestions]]
 //                                                   Personal settings (Nitro routes; pass through)
 //
 // The public origin is the configured issuer, never the request's word for it: Host and
 // X-Forwarded-* are overwritten from it before any library reads them (oidc-provider builds the URLs it
 // publishes from them).
 import type { H3Event } from 'h3'
-import { readCappedBody } from '../assistant/body'
+import { MAX_BODY_BYTES, MCP_BODY_BYTES, readCappedBody } from '../assistant/body'
 import { answerConsent, consentDetails } from '../assistant/consent'
 import { protectedResourceMetadata } from '../assistant/mcp'
 import { isAssistantPath } from '../assistant/paths'
@@ -30,7 +30,7 @@ import { useDb } from '../utils/db'
 const PROVIDER = /^\/(oauth\/(authorize(\/[\w-]+)?|token|revoke|jwks|end-session\/confirm)|\.well-known\/(openid-configuration|oauth-authorization-server))$/
 const CONSENT_PAGE = /^\/connect\/([\w-]+)$/
 const CONSENT_API = /^\/connect\/([\w-]+)\/(details|approve|deny)$/
-const SETTINGS_API = /^\/api\/assistant-connections(\/[\w-]+\/(disconnect|workspaces\/[\w-]+))?$/
+const SETTINGS_API = /^\/api\/assistant-connections(\/[\w-]+\/(disconnect|workspaces\/[\w-]+(\/suggestions)?))?$/
 
 function notFound(event: H3Event) {
   setResponseStatus(event, 404)
@@ -61,7 +61,7 @@ const guard = defineEventHandler(async (event) => {
   delete headers.forwarded
   delete headers['x-forwarded-port']
 
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method) && await readCappedBody(event) === 'too-large') {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method) && await readCappedBody(event, path === '/mcp' ? MCP_BODY_BYTES : MAX_BODY_BYTES) === 'too-large') {
     setResponseStatus(event, 413)
     setResponseHeaders(event, { 'cache-control': 'no-store', connection: 'close' })
     return { error: 'invalid_request', error_description: 'The request body is too large.' }

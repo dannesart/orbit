@@ -12,25 +12,29 @@ How a person's assistant (such as Claude) comes to be allowed to do anything in 
 
 **Assistant connection.** A link a person makes between their own Orbit account and an external assistant, through Orbit's sign-in and consent. It belongs to that person only and lasts at most 90 days from consent. A connection establishes **identity**: requests come from this assistant, acting for this person. It establishes nothing else.
 
-**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are four, each changing nothing:
+**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are five, none changing anything the workspace holds:
 - **Read Definitions:** find and read the workspace's Definitions;
 - **Read Features:** find and read the specifications of the Features available in the workspace;
 - **Read Knowledge:** find, search and read the workspace's Knowledge documents;
-- **Read Workflows:** find and read the workspace's Workflows with their applied Mappings, their Executions, and their Test suites, runs and results.
+- **Read Workflows:** find and read the workspace's Workflows with their applied Mappings, their Executions, and their Test suites, runs and results;
+- **Suggest Test cases:** prepare Test cases for a Workflow, privately, for the person to review in Orbit.
 
 Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another.
 
 **Capability class.** Every capability belongs to exactly one class:
 - **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge, Read Workflows);
 - **sensitive read**;
+- **suggestion**: preparing something for the person to review and decide in Orbit, changing nothing the workspace holds (Suggest Test cases);
 - **write**;
 - **execution**.
 
-Only ordinary reads exist today.
+Only ordinary reads and suggestions exist today.
 
 **Workspace policy.** For each capability, whether the workspace permits it to assistants. It belongs to the workspace and is governed by its Owner. This is the **what**.
 
 **Workspace participation.** A person's explicit decision that one of their own assistant connections may take part in one workspace. This is the **where**. It covers every ordinary read capability the workspace permits, now and later, within the person's own authority there. It covers nothing of any other class.
+
+**Suggestion consent.** A person's explicit decision that their assistant, taking part in one workspace, may also make suggestions there. It belongs to that participation and ends with it. Off for every participation until the person turns it on.
 
 **Workspace authority.** What an assistant may actually do in a workspace at a given moment: the result of all of the above together, never any one of them alone.
 
@@ -50,8 +54,9 @@ An assistant may use a capability in a workspace only while **all** of these hol
 3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, its Feature Library, its Knowledge and every Workflow's places (its overview, Test suite and Executions), so Read Definitions, Read Features, Read Knowledge and Read Workflows are open to every member's assistant.
 4. **The workspace's policy permits the capability**, now.
 5. **The person has let that connection take part in that workspace**, and hasn't ended it.
+6. **For a suggestion: the person has let it suggest there** (their suggestion consent on that participation), and hasn't ended it.
 
-The capability must also be an ordinary read. No participation authorizes a sensitive read, a write or execution, whatever the policy says.
+The capability must also be an ordinary read, or a suggestion with the person's suggestion consent. Nothing authorizes a sensitive read, a write or execution, whatever the policy says.
 
 *Why all five, every time.* Each condition belongs to a different decision-maker and can change independently:
 - the person: the connection, and participation;
@@ -84,7 +89,8 @@ Authority that was right yesterday may not be right now, so nothing is decided o
 
 | What happens | Effect | What restores access |
 |---|---|---|
-| The person **turns the workspace off** | That participation ends: all of that assistant's access in that workspace. The assistant stays connected; other workspaces are unaffected. | Turning it on again: a new participation |
+| The person **turns the workspace off** | That participation ends: all of that assistant's access in that workspace, its suggestion consent included. The assistant stays connected; other workspaces are unaffected. | Turning it on again: a new participation (and suggestions turned on again, separately) |
+| The person **turns suggestions off** | That suggestion consent ends. The assistant keeps taking part (reads); suggestions already waiting stay the person's to review. | Turning suggestions on again |
 | The Owner **disables** a capability | That capability is refused to every assistant there, from the next access. No participation ends. | The Owner enabling it again |
 | The person **loses membership** (removed or leaves) | Their participations in that workspace end. | Rejoining, then a new participation |
 | The connection **ends** (disconnected, replaced, revoked by the assistant, misuse detected) | Its participations in every workspace end. | Connecting again, then a new participation in each workspace |
@@ -211,12 +217,22 @@ An ordinary read (Mission 10.1), independent of the others, added by migration 0
 
 **Bounded in bytes and in counts, and said so.** Every answer is at most 64 KiB as compact JSON (`server/assistant/workflow-bounds.ts`), whatever the counts. Workflows and Test cases are paged (at most 50, fewer when bytes say so, with a cursor); Executions are the newest 50; a Test case's results (its newest 50) and a Test run's results are paged by bytes, with a cursor or a next position. A Workflow too large for one answer names the steps whose Mapping properties it left out, and each is read step by step; an Execution too large shows each step's first reasons with how many there are. Kept and expected reasons are bounded as they are for people.
 
+## Suggest Test cases
+
+A suggestion (Mission 10.2), independent of the reads, added by migration 026. Like every capability it starts disabled: the workspace's Owner permits it, and each person decides, separately from taking part, whether their own assistant may suggest there (their suggestion consent). No existing connection or participation gains it.
+
+- **What it does:** an assistant prepares one Test case for a Workflow, for the person it acts for (`suggest_test_case`, `server/assistant/suggestion-tools.ts`). It holds what a Test case holds: a name, an Input (an exact Definition version of the workspace's own, and a Value) and an expectation, checked as a Test case is.
+- **Never beyond its person:** only for a Workflow whose Test cases the person may write themselves.
+- **Not a Test case:** a suggestion isn't in any Test suite, can't run, isn't counted, and nothing about it is judged or tested. It waits, privately, for its person, who reviews it in Orbit's Test case editor and adds it to the suite (it becomes their Test case, with no mark of the assistant) or dismisses it ([test-cases.md](test-cases.md)).
+- **Illustrative Values:** assistants are told to use illustrative Values only, never real or personal information. Orbit can't know whether they did, so it never says they are: on review, it asks the person to check them before adding, because once added they're kept in every revision and visible to the whole workspace. An assistant can't copy a Value out of Orbit: no Value ever reaches one.
+- **Safe to retry, and bounded:** the same suggestion sent again is answered with the one already waiting. At most 20 wait for one person in one Workflow, each at most 64 KiB.
+
 ## Not covered here
 
 These don't exist yet:
 - writing Knowledge, or proposing changes to it;
 - Definition descriptions and examples;
 - sensitive reads, editing and execution;
-- assistant-generated proposals.
+- suggestions of anything but Test cases.
 
-Each would arrive as its own capability, in its class. A new ordinary read is the Owner's to permit, and reaches assistants already taking part in that workspace. Any other class would need its own consent model before it exists.
+Each would arrive as its own capability, in its class. A new ordinary read is the Owner's to permit, and reaches assistants already taking part in that workspace. A new suggestion is the Owner's to permit too, and reaches only assistants whose person has turned suggestions on there. Any other class would need its own consent model before it exists.

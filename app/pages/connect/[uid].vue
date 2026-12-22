@@ -95,11 +95,15 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only read what each workspace allows assistants to read.</span>
+          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only use what each workspace allows assistants.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>It can’t change anything in Orbit.</span>
+          <span>It can’t change anything in your workspaces.</span>
+        </li>
+        <li class="flex gap-3" data-connect-suggestions>
+          <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">+</span>
+          <span>With your permission, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">↺</span>
