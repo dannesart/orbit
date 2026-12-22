@@ -96,14 +96,15 @@ describe('the ways between places', () => {
     expect(page).toContain("if (typeof route.query.mapping === 'string') {\n  await navigateTo(designerPath(ws.value.id, id.value, route.query.mapping), { replace: true })")
   })
 
-  it('sends the Designer links in New execution to the Designer, and Run from the overview to New execution with it chosen', () => {
+  it('sends the Designer links in New execution to the Designer, and Run from its Executions to New execution with it chosen', () => {
     const run = source('app/pages/w/[id]/executions/new.vue')
     expect(run).toContain('designerPath(ws.id, choice.id)')
     expect(run).toContain('designerPath(ws.id, problem.workflowId)')
-    // In the header every one of a Workflow's places shares (WorkflowPlaceHeader).
+    // Run is its Executions' (their toolbar); the header every one of its places shares keeps Open Designer.
     const header = source('app/workflows/WorkflowPlaceHeader.vue')
-    expect(header).toContain('<NuxtLink :to="newExecutionPath(workspaceId, workflow.id)" class="btn-secondary flex-1 sm:flex-none" data-overview-run>')
+    expect(header).not.toContain('data-overview-run')
     expect(header).toContain('<NuxtLink :to="designerPath(workspaceId, workflow.id)" class="btn-primary flex-1 sm:flex-none" data-overview-designer>')
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/executions.vue')).toContain('<NuxtLink :to="newExecutionPath(ws.id, workflow!.id)" class="btn-secondary max-sm:flex-1" data-workflow-run>')
     expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('<WorkflowPlaceHeader :workflow="workflow!" :workspace-id="ws.id" current="overview" />')
   })
 })

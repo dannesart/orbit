@@ -2,6 +2,7 @@
 // Words only: every outcome is the execution boundary's (server/execution/run.ts), as recorded.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { describeDefinitionIssue } from '#shared/features/definitionWords'
+import { EXECUTIONS_SHOWN } from '#shared/features/executions'
 import { resolveFeature } from '#shared/features/featureCatalogue'
 import { describeMappingIssue } from '#shared/features/mappingWords'
 import type { ExecutionStep, ExecutionSummary, ExecutionView } from '~~/server/utils/executions'
@@ -12,6 +13,13 @@ export const executionsKey = (workspaceId: string) => `executions:${workspaceId}
 export const executionsPath = (workspaceId: string) => `/w/${workspaceId}/executions`
 export const newExecutionPath = (workspaceId: string, workflowId?: string) => `/w/${workspaceId}/executions/new${workflowId ? `?workflow=${workflowId}` : ''}`
 export const executionPath = (workspaceId: string, executionId: string) => `/w/${workspaceId}/executions/${executionId}`
+
+/**
+ * How many runs a list holds, from the list itself: "No Executions yet", "1 Execution", "5 Executions", or,
+ * at the most a list shows (EXECUTIONS_SHOWN), "Latest 50 Executions": a limited list is never a total.
+ */
+export const executionCountWords = (n: number) =>
+  n === 0 ? 'No Executions yet' : n >= EXECUTIONS_SHOWN ? `Latest ${EXECUTIONS_SHOWN} Executions` : n === 1 ? '1 Execution' : `${n} Executions`
 
 /** How a step ended, in a word or two, and its tone. */
 export type StepState = 'succeeded' | 'refused' | 'failed' | 'not_reached'

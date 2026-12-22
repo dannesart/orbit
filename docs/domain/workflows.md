@@ -17,12 +17,15 @@ Each place is its own address, so this is navigation, not tabs. The Workflow's n
 | Action | Style |
 |---|---|
 | Edit details (the pencil) | neutral icon button |
-| Run | neutral (`btn-secondary`) |
 | Open Designer | primary, solid accent (`btn-primary`) |
 
-An action of a place's own content sits with that content, not in the header. New Test case is the Test suite's: in its toolbar, its count to the left and New Test case to the right, outlined in the accent (`btn-outline`). So there are three levels of action: solid accent for the primary, an accent outline for an important action of the content, neutral for the rest. Each action appears once: an empty Test suite points to New Test case above rather than repeating it, and no Executions yet doesn't repeat Run.
+An action of a place's own content sits with that content, not in the header. Each place's toolbar has its count to the left and its actions to the right:
+- **Test suite:** Run the suite (neutral) and New Test case, outlined in the accent (`btn-outline`).
+- **Executions:** Run (neutral, `btn-secondary`): the manual start, opening New execution with the Workflow chosen. Run belongs to its Executions as Run the suite belongs to its Test suite, so the two are never confused, and there's no split Run. Its count comes from the list itself: "No Executions yet", "1 Execution", "5 Executions", or "Latest 50 Executions" when the list holds as many as it shows. A limited list is never presented as a total.
 
-When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places, Run and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio, above the page's own title ("Workflow details", the Test case's name, "New Test case").
+So there are three levels of action: solid accent for the primary, an accent outline for an important action of the content, neutral for the rest. Each action appears once: an empty Test suite points to New Test case above rather than repeating it, and no Executions yet keeps Run in the toolbar rather than repeating it.
+
+When someone is working on something, it has their full attention (#97). Editing the Workflow's details and writing a Test case each happen by themselves: the header, the places and Open Designer step aside. What stays is quiet context and the way back, as in Mapping Studio, above the page's own title ("Workflow details", the Test case's name, "New Test case").
 
 ## The Overview
 

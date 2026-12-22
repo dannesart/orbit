@@ -347,12 +347,11 @@ describe('The places and pages, as built', () => {
     expect(header).toContain(':to="designerPath(workspaceId, workflow.id)"')
   })
 
-  it('keeps the Workflow’s actions the same in every place: the pencil, Run neutral, Open Designer primary; nothing of a place’s own', () => {
+  it('keeps the Workflow’s actions the same in every place: the pencil and Open Designer primary; nothing of a place’s own (Run is its Executions’)', () => {
     expect(header).not.toMatch(/PRIMARY|current ===\s*'(tests|executions|overview)'\s*\?\s*'btn-/)
-    expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
     expect(header).toContain('class="btn-primary flex-1 sm:flex-none" data-overview-designer')
-    expect(header.indexOf('data-overview-run')).toBeLessThan(header.indexOf('data-overview-designer'))
-    expect(header).not.toMatch(/newTestCasePath|data-new-test-case/)
+    expect(header.indexOf('data-workflow-edit')).toBeLessThan(header.indexOf('data-overview-designer'))
+    expect(header).not.toMatch(/newTestCasePath|data-new-test-case|newExecutionPath|data-overview-run|>\s*Run\s*</)
     expect(source('app/executions/ExecutionsList.vue')).toContain('<NuxtLink v-if="!withinWorkflow" :to="newExecutionPath(')
   })
 

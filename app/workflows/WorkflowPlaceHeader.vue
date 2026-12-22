@@ -1,18 +1,18 @@
 <!--
   A Workflow's identity, above each of its own places, the same in each: it belongs to the Workflow,
   not to the place. What it is (name, description), its draft as saved (a draft revision, never a
-  published version), editing its details (for those who may: a pencil, beside Run, opening the
-  details by themselves and returning here), its ways onward (Run, the manual start with it chosen;
-  Open Designer, where it's built, primary), and the way between its places: Overview, Test suite,
-  Executions. Its actions stay put from place to place: the same ones, in the same order, styled alike;
-  only the current place changes. An action of a place's own content (New Test case) is that content's.
+  published version), editing its details (for those who may: a pencil, beside Open Designer, opening
+  the details by themselves and returning here), its way onward (Open Designer, where it's built,
+  primary), and the way between its places: Overview, Test suite, Executions. Its actions stay put from
+  place to place: the same ones, in the same order, styled alike; only the current place changes. An
+  action of a place's own content is that content's: New Test case and Run the suite the Test suite's,
+  Run (the manual start, with it chosen) its Executions'.
   Each place is its own address (navigation, not tabs): the current one says so, and that establishes
   what the page below is about, so the page doesn't repeat it. The Workflow's name is the page's heading.
   The Designer stays its own immersive place, entered from here.
 -->
 <script setup lang="ts">
 import type { WorkflowDetail } from '~~/server/utils/workflows'
-import { newExecutionPath } from '~/executions/words'
 import { designerPath, testSuitePath, workflowDetailsPath, workflowPath, workflowRunsPath } from './library'
 import { savedWords } from './overview'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
@@ -82,11 +82,7 @@ const tab = 'inline-flex h-9 shrink-0 items-center justify-center rounded-full p
       >
         <DefinitionsIcon name="pencil" class="size-4" />
       </NuxtLink>
-      <!-- The same in every place: Run neutral, Open Designer the Workflow's primary, at the right -->
-      <NuxtLink :to="newExecutionPath(workspaceId, workflow.id)" class="btn-secondary flex-1 sm:flex-none" data-overview-run>
-        <WorkspaceNavIcon name="executions" class="size-4" />
-        Run
-      </NuxtLink>
+      <!-- The same in every place: Open Designer the Workflow's primary, at the right -->
       <NuxtLink :to="designerPath(workspaceId, workflow.id)" class="btn-primary flex-1 sm:flex-none" data-overview-designer>
         <WorkspaceNavIcon name="workflows" class="size-4" />
         Open Designer

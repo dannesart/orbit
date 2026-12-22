@@ -184,11 +184,11 @@ describe('The places, as built', () => {
   const editor = source('app/testCases/TestCaseEditor.vue')
   const run = source('app/pages/w/[id]/workflows/[workflowId]/tests/runs/[runId].vue')
 
-  it('runs the suite from its own toolbar: neutral, beside New Test case, for every member; the Workflow’s header is unchanged (no split Run)', () => {
+  it('runs the suite from its own toolbar: neutral, beside New Test case, for every member; Run is its Executions’ (no split Run, nothing in the header)', () => {
     expect(suite).toMatch(/data-test-suite-toolbar[\s\S]*class="btn-secondary max-sm:flex-1"[\s\S]*data-run-suite[\s\S]*data-new-test-case/)
     expect(suite).not.toMatch(/v-if="suite!\.mayEdit"[^>]*data-run-suite/) // not only for those who may edit
-    expect(header).not.toMatch(/run-suite|tests\/runs|split|Test suite[^']*Run/i)
-    expect(header).toContain('class="btn-secondary flex-1 sm:flex-none" data-overview-run')
+    expect(header).not.toMatch(/run-suite|tests\/runs|split|Test suite[^']*Run|data-overview-run|newExecutionPath/i)
+    expect(suite).not.toMatch(/data-workflow-run|newExecutionPath/)
   })
 
   it('shows each Test case’s latest verdict, an earlier one as earlier, and the whole suite as a compact status beside its count, opening its last run', () => {

@@ -1057,7 +1057,12 @@ describe('workspace navigation', () => {
     expect(res.text).toMatch(/<h1[^>]*data-overview-name[^>]*>Greet a newcomer<\/h1>/)
     expect(res.text).toMatch(/data-overview-saved[^>]*>\s*Draft revision 1, saved /)
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/designer"[^>]*data-overview-designer`))
-    expect(res.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/executions/new\\?workflow=${made.workflow.id}"[^>]*data-overview-run`))
+    expect(res.text).not.toMatch(/data-overview-run(?![\w-])/) // Run is its Executions' (its latest run, data-overview-runs, stays)
+    // Its Executions: the toolbar, with how many runs (none yet) and Run, opening New execution with it chosen.
+    const runs = await page(`${overview}/executions`, cookie)
+    expect(runs.status).toBe(200)
+    expect(runs.text).toMatch(/data-executions-count[^>]*>No Executions yet</)
+    expect(runs.text).toMatch(new RegExp(`<a[^>]+href="/w/${ws.id}/executions/new\\?workflow=${made.workflow.id}"[^>]*data-workflow-run`))
     expect(res.text).toContain('data-overview-journey')
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/details"[^>]*data-workflow-edit`)) // its maker may edit its details, by themselves
     // An address from before the overview, with a step's Mapping open: still Mapping Studio, in the Designer.

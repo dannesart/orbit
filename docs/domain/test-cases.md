@@ -78,7 +78,7 @@ A Workflow's Test cases, listed with what each expects ("Expects success", "Expe
 
 ## Writing one
 
-Writing a Test case has the page's full attention (#97). The Workflow's header, places, Run and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".
+Writing a Test case has the page's full attention (#97). The Workflow's header, places and Open Designer step aside for quiet context ("Workflow › Test suite"), the way back to its Test suite, and the page's own title: its name, or "New Test case".
 - **One working surface:** the three authored answers share one white surface: what we're testing (its name), what we're giving it (its Input) and what should happen (its expectation). The expectation is authored, like the other two, not guidance.
 - **A side panel:** Orbit's judgement, what it says about the Value now, sits beside the surface and apart from it. Many reasons show the first eight, and all of them when asked.
 - **Saving:** through PageActions, as everywhere in Orbit.

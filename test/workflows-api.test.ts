@@ -546,7 +546,8 @@ describe('a Workflow’s Test cases (Mission 9.3.2)', () => {
     const suite = await page(`/w/${w.ws}/workflows/${workflow.id}/tests`)
     expect(suite).toContain('data-workflow-places')
     expect(suite).toMatch(/aria-current="page"[^>]*data-workflow-place="tests"/)
-    expect(suite).toContain('data-overview-run') // the same Workflow header in every place
+    expect(suite).toContain('data-overview-designer') // the same Workflow header in every place
+    expect(suite).not.toMatch(/data-overview-run(?![\w-])/) // Run is its Executions'
     const one = await page(`/w/${w.ws}/workflows/${workflow.id}/tests/${testCase.id}`)
     expect(one).toContain('What are we testing?')
     expect(one).toContain('data-focused-context')
