@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import welcomeArt from '~/assets/illustrations/orbit-welcome.webp'
+
 useHead({ title: 'Sign in · Orbit' })
 
 const route = useRoute()
@@ -96,6 +98,11 @@ function changeEmail() {
 
 <template>
   <OrbitStage>
+    <!-- Two colleagues welcoming you in; their feet are 13 of its 960 px above its bottom edge. -->
+    <template #art>
+      <OrbitStageArt :src="welcomeArt" :width="360" :ground="13 / 960" />
+    </template>
+
     <form v-if="step === 'email'" novalidate @submit.prevent="sendCode">
       <h1 class="text-center text-2xl font-semibold tracking-tight text-slate-900">Welcome to Orbit</h1>
       <p class="mx-auto mt-2 max-w-xs text-center text-balance text-slate-500">

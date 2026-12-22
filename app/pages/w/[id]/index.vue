@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import quietArt from '~/assets/illustrations/orbit-quiet.webp'
+
 const route = useRoute()
 const account = useAccount()
 const { workspace: ws, canManage, save } = useCurrentWorkspace()
@@ -16,33 +18,59 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="relative overflow-hidden">
-    <!-- A distant orbit behind everything; it never moves. -->
-    <div class="pointer-events-none absolute inset-x-0 top-0 grid place-items-center" aria-hidden="true">
-      <div class="-mt-56 size-176 rounded-full border border-accent-100/50" />
-    </div>
+  <!--
+    Arrival, while nothing here needs anyone: one quiet scene, sitting straight on the page. Its words
+    (left-aligned) and the sleeping dog side by side, centred in the room the navigation leaves; from lg
+    up, at least 64 px from the rail's edge (the stage keeps 42 px, this page adds 22 px) and more as the
+    screen widens. Where that room runs short, the dog gets a little smaller first, then moves below the
+    words, toward the right. The room is measured, not the screen (a container query), so the rail's
+    width is already accounted for.
+  -->
+  <main class="@container overflow-x-clip px-4 pt-12 pb-16 sm:px-6 sm:pt-16 lg:grid lg:min-h-[calc(100dvh-4.0625rem)] lg:place-items-center lg:py-16 lg:pr-0 lg:pl-[1.375rem]">
+    <div
+      class="mx-auto grid w-full max-w-80 grid-cols-1
+             @min-[35.625rem]:w-fit @min-[35.625rem]:max-w-none @min-[35.625rem]:grid-cols-[20rem_minmax(12.5rem,16.25rem)] @min-[35.625rem]:items-end @min-[35.625rem]:gap-x-[50px]
+             lg:-translate-y-[4vh]"
+    >
+      <div class="min-w-0">
+        <!-- The badge sits beside the name: centred against shorter words, at the top of longer ones. -->
+        <div class="flex animate-rise items-start gap-4">
+          <WorkspaceAvatar :name="ws.name" class="size-13 shrink-0 text-2xl" />
+          <div class="flex min-h-13 min-w-0 flex-col justify-center">
+            <h1 class="text-xl font-semibold tracking-tight wrap-break-word text-slate-900">{{ ws.name }}</h1>
+            <p v-if="justCreated" class="text-sm text-slate-500">Brand new. Nothing’s out of place yet.</p>
+            <WorkspacePurpose :description="ws.description" :editable="canManage" :save="save" />
+          </div>
+        </div>
 
-    <div class="relative mx-auto flex max-w-2xl flex-col items-center px-4 pt-16 pb-20 text-center sm:px-6 sm:pt-24">
-      <p class="min-h-6 text-slate-500">
-        <span v-if="hello" class="inline-block animate-rise">{{ hello }}</span>
-      </p>
+        <!-- The greeting's line is kept from the start, so the words below don't move when it arrives. -->
+        <p class="mt-9 min-h-9 text-3xl font-semibold tracking-tight text-slate-900">
+          <span v-if="hello" class="inline-block animate-rise">{{ hello }}</span>
+        </p>
+        <div class="mt-3.5 animate-rise text-slate-500 [animation-delay:250ms]">
+          <p>It’s calm in here — and that’s fine.</p>
+          <p>Nothing here is waiting on you.</p>
+        </div>
+      </div>
 
-      <OrbitHalo class="mt-6">
-        <WorkspaceAvatar :name="ws.name" class="size-20 text-3xl" />
-      </OrbitHalo>
-
-      <h1 class="mt-6 max-w-full animate-rise truncate text-3xl font-semibold tracking-tight text-slate-900 [animation-delay:150ms] sm:text-4xl">
-        {{ ws.name }}
-      </h1>
-      <p v-if="justCreated" class="mt-2 animate-rise text-slate-500 [animation-delay:250ms]">
-        Brand new. Nothing’s out of place yet.
-      </p>
-      <WorkspacePurpose :description="ws.description" :editable="canManage" :save="save" />
-
-      <section class="mt-14 animate-rise [animation-delay:400ms]">
-        <h2 class="text-lg font-semibold text-slate-900">It’s calm in here — and that’s fine.</h2>
-        <p class="mt-2 text-slate-500">Nothing here is waiting on you.</p>
-      </section>
+      <!-- She rests level with the last line: her lowest point is 12 of the image's 640 px above its bottom edge. -->
+      <div class="relative mt-10 w-[min(16.25rem,80%)] animate-rise justify-self-end [animation-delay:400ms] @min-[35.625rem]:mt-0 @min-[35.625rem]:w-auto" aria-hidden="true">
+        <!-- A faint warm glow and a quiet orbit, behind her. -->
+        <div class="absolute inset-x-[4%] top-[2%] bottom-[-6%] rounded-full bg-amber-100/70 blur-2xl" />
+        <div class="absolute inset-x-[-9%] top-[-16%] bottom-[-14%] animate-[halo-in_1.2s_ease-out_500ms_both] -rotate-[7deg]">
+          <div class="absolute inset-0 rounded-[50%] border border-accent-100" />
+          <span class="absolute top-[29%] left-[4.5%] size-2 -translate-1/2 rounded-full bg-accent-300 shadow-[0_0_10px] shadow-accent-200" />
+        </div>
+        <img
+          :src="quietArt"
+          alt=""
+          width="640"
+          height="320"
+          decoding="async"
+          draggable="false"
+          class="relative mb-[-1.875%] block aspect-2/1 h-auto w-full select-none"
+        >
+      </div>
     </div>
   </main>
 </template>

@@ -57,8 +57,8 @@ function onClick(event: MouseEvent) {
 </script>
 
 <template>
-  <div class="mt-3 flex w-full max-w-md flex-col items-center">
-    <p v-if="description" class="animate-rise text-balance text-slate-600 [animation-delay:250ms]">
+  <div class="flex flex-col items-start">
+    <p v-if="description" class="animate-rise text-pretty wrap-break-word text-slate-600 [animation-delay:250ms]">
       {{ description }}
       <button
         v-if="editable"
@@ -80,7 +80,7 @@ function onClick(event: MouseEvent) {
       ref="opener"
       type="button"
       aria-haspopup="dialog"
-      class="animate-rise rounded-full px-3 py-1 text-sm text-slate-500 transition [animation-delay:250ms] hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+      class="-mx-3 animate-rise rounded-full px-3 py-1 text-sm text-slate-500 transition [animation-delay:250ms] hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
       @click="editor.start()"
     >
       What’s this place for?
