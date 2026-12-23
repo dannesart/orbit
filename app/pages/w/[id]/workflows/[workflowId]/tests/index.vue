@@ -16,6 +16,7 @@
 // toolbar, above the saved Test cases and apart from them. They aren't Test cases: never counted, run or
 // judged here. Each opens in the Test case editor to review, add or dismiss. No chip when none wait; when they
 // couldn't be loaded, a quiet Try again in its place. The suite opens once they're known too: nothing moves.
+// Arriving from Attention (?suggestions=open: the bell's panel, or Home through it), they're opened already.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { TEST_DATA_NOTE, expectationWords } from '#shared/features/testCases'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
@@ -54,7 +55,7 @@ const { data: suggestionList, error: suggestionsError, refresh: refreshSuggestio
 })
 const suggestions = computed(() => suggestionList.value?.suggestions ?? [])
 const suggestionsKnown = computed(() => !!suggestionList.value || !!suggestionsError.value)
-const showingSuggestions = ref(false)
+const showingSuggestions = ref(route.query.suggestions === 'open')
 const retryingSuggestions = ref(false)
 async function retrySuggestions() {
   retryingSuggestions.value = true

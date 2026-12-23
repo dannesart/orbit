@@ -14,7 +14,11 @@ defineProps<{ workspace: Pick<WorkspaceView, 'id' | 'name' | 'description'> }>()
         <span class="text-slate-300" aria-hidden="true">/</span>
         <WorkspaceMenu :workspace="workspace" />
       </div>
-      <IdentityMenu class="shrink-0" />
+      <div class="flex shrink-0 items-center gap-1 sm:gap-2">
+        <!-- What's waiting for this person here (Attention): always present, quiet when nothing waits -->
+        <AttentionBell :workspace-id="workspace.id" />
+        <IdentityMenu class="shrink-0" />
+      </div>
     </div>
   </header>
 </template>

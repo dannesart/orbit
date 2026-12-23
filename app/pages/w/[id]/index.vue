@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import quietArt from '~/assets/illustrations/orbit-quiet.webp'
+import { homeSummary } from '~/attention/words'
 
 const route = useRoute()
 const account = useAccount()
@@ -15,6 +16,18 @@ onMounted(() => {
   // "Brand new" belongs to the first view only: drop the marker so reloads don't repeat it.
   if (justCreated) useRouter().replace({ query: {} })
 })
+
+// What's waiting for this person here (Attention, the same answers as the bell's): calm only when that's
+// known; otherwise a short summary with the way to it (the bell's panel), or that Orbit couldn't check.
+const attention = useAttention()
+const panel = useAttentionPanel()
+const waiting = computed(() => attention.entry(ws.value.id))
+const retrying = ref(false)
+async function checkAgain() {
+  retrying.value = true
+  await attention.refresh(ws.value.id, 'retry')
+  retrying.value = false
+}
 </script>
 
 <template>
@@ -47,9 +60,26 @@ onMounted(() => {
         <p class="mt-9 min-h-9 text-3xl font-semibold tracking-tight text-slate-900">
           <span v-if="hello" class="inline-block animate-rise">{{ hello }}</span>
         </p>
-        <div class="mt-3.5 animate-rise text-slate-500 [animation-delay:250ms]">
-          <p>It’s calm in here — and that’s fine.</p>
-          <p>Nothing here is waiting on you.</p>
+        <!-- Two lines, whatever they say, so nothing moves when they change (and the dog stays level with them). -->
+        <div class="mt-3.5 min-h-12 animate-rise text-slate-500 [animation-delay:250ms]" data-home-attention :data-attention-state="waiting.status">
+          <template v-if="waiting.status === 'ready' && waiting.view.total === 0">
+            <p>It’s calm in here — and that’s fine.</p>
+            <p>Nothing here is waiting on you.</p>
+          </template>
+          <template v-else-if="waiting.status === 'ready'">
+            <p class="text-slate-600" data-home-attention-summary>{{ homeSummary(waiting.view) }}</p>
+            <p>
+              <button type="button" class="link inline-flex items-center gap-1" aria-haspopup="true" :aria-expanded="panel.open.value" data-home-attention-open @click="panel.show($event.currentTarget as HTMLElement)">
+                See what’s waiting
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="size-3.5" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
+              </button>
+            </p>
+          </template>
+          <template v-else-if="waiting.status === 'failed'">
+            <p>We couldn’t check what’s waiting.</p>
+            <p><button type="button" class="link" :disabled="retrying" data-home-attention-retry @click="checkAgain">{{ retrying ? 'Trying again…' : 'Try again' }}</button></p>
+          </template>
+          <p v-else role="status" data-home-attention-checking>Checking what’s waiting for you…</p>
         </div>
       </div>
 

@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { SESSION_TTL_MS, createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkflow } from '../server/utils/workflows'
 import { createWorkspace as createWorkspaceFor } from '../server/utils/workspaces'
+import { attentionWorld } from './attention-world'
 import { startTestDatabase } from './db'
 import { EMAIL_CAP_REACHED, SEND_FAILS, startFakeSupabase } from './fake-supabase'
 import { ownOrigin } from './own-origin'
@@ -1127,5 +1128,51 @@ describe('workspace navigation', () => {
     expect(blocked.status).toBe(404)
     expect(navs(blocked.text)).toHaveLength(0)
     expect(await page(`/w/${ws.id}/settings`)).toMatchObject({ status: 302, location: `/sign-in?next=%2Fw%2F${ws.id}%2Fsettings` })
+  })
+})
+
+describe('Attention: its route, and the bell and Home as first shown', () => {
+  const cookieFor = async (userId: string) => `orbit_session=${await createSession(db, userId)}`
+  const get = async (path: string, cookie?: string, accept = 'application/json') => {
+    const res = await fetch(path, { headers: { accept, ...(cookie ? { cookie } : {}) } })
+    return { status: res.status, text: await res.text() }
+  }
+  const bell = (page: string) => page.match(/<button[^>]*data-attention-bell[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
+
+  it('answers each member with their own suggestions only; Home and the bell show what’s known from the first paint', async () => {
+    const w = await attentionWorld(db, 'Attentive')
+    const maker = await cookieFor(w.maker.id)
+    const route = `/api/workspaces/${w.ws}/attention`
+    expect((await get(route)).status).toBe(401)
+    expect((await get(route, await cookieFor(w.outsider.id))).status).toBe(404) // as for the workspace itself
+
+    // Nothing waits: Home is calm, and the bell says exactly that (no badge).
+    expect(JSON.parse((await get(route, maker)).text)).toEqual({ workspaceId: w.ws, items: [], total: 0 })
+    let home = (await get(`/w/${w.ws}`, maker, 'text/html')).text
+    expect(home).toContain('It’s calm in here — and that’s fine.')
+    expect(home).toMatch(/data-home-attention[^>]*data-attention-state="ready"/)
+    expect(bell(home)).toContain('aria-label="Waiting for you: nothing"')
+    expect(bell(home)).not.toContain('data-attention-badge')
+
+    // Eleven of theirs wait in Welcome, and one of someone else's: theirs only, capped at 9+ on the bell, exact in its name.
+    for (let i = 1; i <= 11; i++) await w.suggest(w.maker, w.welcome, `Suggestion ${i}`)
+    await w.suggest(w.steward, w.welcome, 'The steward’s')
+    expect(JSON.parse((await get(route, maker)).text)).toEqual({
+      workspaceId: w.ws, total: 11,
+      items: [{ kind: 'test_case_suggestions', workflow: { id: w.welcome, name: 'Welcome' }, count: 11, latestAt: expect.any(String), canAdd: true }],
+    })
+    home = (await get(`/w/${w.ws}`, maker, 'text/html')).text
+    expect(home).toContain('11 Test case suggestions to review.')
+    expect(home).toMatch(/data-home-attention-open[^>]*>\s*See what’s waiting/)
+    expect(home).not.toContain('Nothing here is waiting on you.')
+    expect(home).not.toContain('Suggestion 1') // where and how many, never what they say
+    expect(bell(home)).toContain('aria-label="Waiting for you: 11"')
+    expect(bell(home)).toMatch(/data-attention-badge[^>]*>9\+</)
+    expect(bell(await get(`/w/${w.ws}/people`, maker, 'text/html').then((r) => r.text))).toContain('Waiting for you: 11') // in every workspace place
+
+    // Arriving from Attention, the suite has its suggestions opened; otherwise as before (its chip, closed).
+    const chip = (page: string) => page.match(/<button[^>]*data-test-suggestions-chip[^>]*>/)?.[0] ?? ''
+    expect(chip((await get(`/w/${w.ws}/workflows/${w.welcome}/tests?suggestions=open`, maker, 'text/html')).text)).toContain('aria-expanded="true"')
+    expect(chip((await get(`/w/${w.ws}/workflows/${w.welcome}/tests`, maker, 'text/html')).text)).toContain('aria-expanded="false"')
   })
 })

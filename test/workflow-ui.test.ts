@@ -502,7 +502,8 @@ describe('What the Designer offers, and doesn’t', () => {
   it('is immersive, and the workspace still decides first who may see it', () => {
     expect(source('app/pages/w/[id]/workflows/[workflowId]/designer.vue')).toContain('definePageMeta({ immersive: true })')
     const layout = source('app/pages/w/[id].vue')
-    expect(layout).toContain('const context = await useWorkspace(String(route.params.id))')
+    expect(layout).toContain('const workspaceId = String(route.params.id)')
+    expect(layout).toContain('const context = await useWorkspace(workspaceId)')
     expect(layout).toMatch(/<NuxtPage v-if="immersive" \/>/)
   })
 
