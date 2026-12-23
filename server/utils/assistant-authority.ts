@@ -1,3 +1,4 @@
+import { WORKSPACE_ACCESS_TERMS } from '#shared/features/assistantAccess'
 import {
   type AssistantCapability, SQL_MAY, SQL_MAY_USE_ASSISTANT_CAPABILITY,
   mayChangeAssistantPolicy, mayUseAssistantCapability,
@@ -30,7 +31,11 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * permits them, always within the person's own permissions. Access given before that (a participation
  * with no consent in force) stays as it was given, for reading only, until its person updates it
  * explicitly (allowSuggestions: Update access); turning a workspace on again changes nothing that's
- * already on. Turning it off ends all of that assistant's access there, its consent with it (026's
+ * already on. Both grants happen only under the terms offered now, named by the request that asks
+ * (WORKSPACE_ACCESS_TERMS): a request naming none (a page loaded before these terms, which promised reading
+ * only) or other terms is refused ('terms_outdated'), granting nothing. Revocation is honoured from any page:
+ * a page loaded before still turns suggestions off for one workspace (endSuggestions), leaving that access
+ * for reading only, as access given then was. Turning it off ends all of that assistant's access there, its consent with it (026's
  * trigger), and only there. Leaving the workspace or the connection ending ends every participation that
  * depended on it (migration 015 records why and when); rejoining or connecting again starts something no
  * earlier participation refers to, so it needs a fresh decision. 014's per-capability authorizations are
@@ -155,7 +160,14 @@ export interface PersonalWorkspaceAccess {
    * when. `includesSuggestions`: whether that access includes Test case suggestions (its consent record).
    * Access given now always does; false is access given earlier for reading only, until its person updates it.
    */
-  participations: { connectionId: string; workspaceId: string; since: string; includesSuggestions: boolean }[]
+  participations: {
+    connectionId: string; workspaceId: string; since: string; includesSuggestions: boolean
+    /**
+     * @deprecated The same as `includesSuggestions`, under its earlier name, for Personal settings pages loaded
+     * before it was renamed: they show their suggestions switch from it, so it must stay true to what's in force.
+     */
+    suggests: boolean
+  }[]
 }
 
 export type AssistantAuthorityFailure =
@@ -164,6 +176,7 @@ export type AssistantAuthorityFailure =
   | { ok: false; reason: 'forbidden' } // policy: neither the owner nor a steward
   | { ok: false; reason: 'connection_not_found' } // not their connection in this deployment (a live one, to allow it)
   | { ok: false; reason: 'not_taking_part' } // Update access: the assistant has no access to that workspace
+  | { ok: false; reason: 'terms_outdated' } // a grant that doesn't name the terms offered now (a page loaded before them)
 
 const UNIQUE_VIOLATION = '23505'
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === UNIQUE_VIOLATION
@@ -220,7 +233,10 @@ export async function getPersonalWorkspaceAccess(db: Db, userId: string, issuer:
         allowsSuggestions: mayUseAssistantCapability({ userId, role: m.role, owner: m.owner }, 'suggest_test_cases')
           && enabled.some((e) => e.workspace_id === m.id && e.capability === 'suggest_test_cases'),
       })),
-      participations: participating.map((p) => ({ connectionId: p.connection_id, workspaceId: p.workspace_id, since: p.granted_at.toISOString(), includesSuggestions: p.includes_suggestions })),
+      participations: participating.map((p) => ({
+        connectionId: p.connection_id, workspaceId: p.workspace_id, since: p.granted_at.toISOString(),
+        includesSuggestions: p.includes_suggestions, suggests: p.includes_suggestions,
+      })),
     }
   })
 }
@@ -265,11 +281,14 @@ export async function setAssistantPolicy(
  * made together, in one transaction: both or neither. Locks the membership and the connection for the
  * write, so a concurrent removal or disconnect waits and then ends it. Giving access that's already in
  * force changes nothing and succeeds; in particular, access given earlier for reading only stays so
- * (updating it is its person's separate, explicit decision: allowSuggestions).
+ * (updating it is its person's separate, explicit decision: allowSuggestions). `terms` are the terms the
+ * request says the person accepted: anything but the terms offered now (WORKSPACE_ACCESS_TERMS) is refused
+ * first, with nothing looked up or made.
  */
 export async function allowWorkspace(
-  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string, terms: unknown,
 ): Promise<{ ok: true } | AssistantAuthorityFailure> {
+  if (terms !== WORKSPACE_ACCESS_TERMS) return { ok: false, reason: 'terms_outdated' }
   if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
   if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
   try {
@@ -327,11 +346,13 @@ export async function endWorkspace(
  * access given now includes them. Its consent record belongs to that access: it ends with it. Locks the
  * membership, the connection and the participation for the write, so a concurrent removal, disconnect or
  * turning off waits and then ends it. Updating what already includes them changes nothing and succeeds;
- * an assistant with no access there is refused.
+ * an assistant with no access there is refused. As for giving access, `terms` must be the terms offered now
+ * (WORKSPACE_ACCESS_TERMS), or nothing is looked up or made.
  */
 export async function allowSuggestions(
-  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string, terms: unknown,
 ): Promise<{ ok: true } | AssistantAuthorityFailure> {
+  if (terms !== WORKSPACE_ACCESS_TERMS) return { ok: false, reason: 'terms_outdated' }
   if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
   if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
   try {
@@ -357,6 +378,32 @@ export async function allowSuggestions(
     if (isUniqueViolation(e)) return { ok: true }
     throw e
   }
+}
+
+/**
+ * Revocation from a Personal settings page loaded before suggestions became part of workspace access (its
+ * "Suggest Test cases" switch, turned off): honoured, as revocation always is, whichever page sends it. That
+ * access's suggestion consent record ends ('revoked'); the access itself stays, for reading only, as access
+ * given then was, and suggestions already waiting stay the person's to review. Today's page doesn't offer it:
+ * it offers turning the workspace off, and Update access to include suggestions again. Ending what isn't in
+ * force changes nothing and succeeds, for a member and their own connection.
+ */
+export async function endSuggestions(
+  db: Db, userId: string, connectionId: string, workspaceId: string, issuer: string,
+): Promise<{ ok: true } | AssistantAuthorityFailure> {
+  if (!isOrbitId(workspaceId)) return { ok: false, reason: 'not_found' }
+  if (!isOrbitId(connectionId)) return { ok: false, reason: 'connection_not_found' }
+  return db.begin(async (tx) => {
+    if (!(await lockStanding(tx, userId, workspaceId))) return { ok: false, reason: 'not_found' } as const
+    const [c] = await tx`SELECT 1 FROM orbit.assistant_connections WHERE id = ${connectionId} AND user_id = ${userId} AND issuer = ${issuer}`
+    if (!c) return { ok: false, reason: 'connection_not_found' } as const
+    await tx`
+      UPDATE orbit.assistant_suggestion_consents s SET ended_at = now(), ended_reason = 'revoked'
+        FROM orbit.assistant_workspace_participations a
+       WHERE s.participation_id = a.id AND s.ended_at IS NULL
+         AND a.connection_id = ${connectionId} AND a.user_id = ${userId} AND a.workspace_id = ${workspaceId}`
+    return { ok: true } as const
+  })
 }
 
 /**

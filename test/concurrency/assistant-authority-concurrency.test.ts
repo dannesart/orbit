@@ -5,6 +5,7 @@
 // controlling session ("X") holds row locks to force each order; the domain functions run in their own
 // sessions.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { WORKSPACE_ACCESS_TERMS } from '../../shared/features/assistantAccess'
 import { createConnection, disconnect } from '../../server/assistant/connections'
 import {
   allowWorkspace, assistantWorkspaceAuthority, endWorkspace, setAssistantPolicy,
@@ -50,7 +51,7 @@ async function world() {
   return { ws: w!.id, owner: owner!.id, member: member!.id, membership: m!.id, connection, grantId }
 }
 type World = Awaited<ReturnType<typeof world>>
-const allow = (w: World, s: Pick<Session, 'sql'> = A) => allowWorkspace(s.sql, w.member, w.connection, w.ws, ISSUER)
+const allow = (w: World, s: Pick<Session, 'sql'> = A) => allowWorkspace(s.sql, w.member, w.connection, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)
 const access = (w: World) => assistantWorkspaceAuthority(pg.admin, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: READ })
 const reasons = async (w: World) => (await pg.admin<{ ended_reason: string | null }[]>`
   SELECT ended_reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${w.connection} AND workspace_id = ${w.ws} ORDER BY granted_at, id`).map((r) => r.ended_reason)

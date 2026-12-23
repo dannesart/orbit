@@ -13,7 +13,7 @@ import { setAssistantPolicy } from '../../server/utils/assistant-authority'
 import { createDefinition } from '../../server/utils/definitions'
 import { createWorkflow, saveWorkflowDraft } from '../../server/utils/workflows'
 import { createWorkspace } from '../../server/utils/workspaces'
-import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startDatabase, startOrbit } from './harness'
+import { CLAUDE, Jar, accessRequest, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startDatabase, startOrbit } from './harness'
 
 const CHATGPT = 'https://chatgpt.com/oauth/client.json'
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect'
@@ -267,7 +267,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const live = (await connections(p)).filter((c) => c.status === 'connected')
       expect(live.map((c) => c.name).sort(), 'connecting ChatGPT replaced nothing').toEqual(['ChatGPT', 'Claude'])
       const idOf = (name: string) => live.find((c) => c.name === name)!.id
-      const personal = (connection: string, method: 'PUT' | 'DELETE', path = '') => hop(p.jar(), `${issuer}/api/assistant-connections/${connection}/workspaces/${ws}${path}`, { method })
+      const personal = (connection: string, method: 'PUT' | 'DELETE', path = '') => hop(p.jar(), `${issuer}/api/assistant-connections/${connection}/workspaces/${ws}${path}`, method === 'PUT' ? accessRequest() : { method })
       const claudeMcp = await mcpClient(claudeTokens.access_token)
       const chatgptMcp = await mcpClient(chatgptTokens.access_token)
       const workspaces = async (c: Client) => (await call(c, 'list_workspaces')).structuredContent.workspaces

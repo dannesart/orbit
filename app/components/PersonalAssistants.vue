@@ -27,9 +27,12 @@
   now and later, and private Test case suggestions where it allows them, within their own access (the
   server makes the access and its suggestion consent together). Turning it off ends all of that
   assistant's access there. Access given earlier for reading only stays so until the person updates it
-  (Update access, with what that adds said first). The server decides every change.
+  (Update access, with what that adds said first). The server decides every change. Each grant names the
+  terms this page shows (WORKSPACE_ACCESS_TERMS): if the server offers other terms by then, it grants nothing
+  and says so, and the person refreshes to see them.
 -->
 <script setup lang="ts">
+import { WORKSPACE_ACCESS_TERMS } from '#shared/features/assistantAccess'
 import { statusOf } from '~/definitions/library'
 import {
   type AssistantConnection, type AssistantConnections, type CatalogueRow, type WorkspaceAccessRow,
@@ -55,6 +58,12 @@ async function load() {
   if (statusOf(error.value) === 401) return navigateTo('/sign-in')
 }
 if (statusOf(error.value) === 401) await navigateTo('/sign-in')
+
+/** The server's words when it offers other terms than this page shows (a newer Orbit): nothing was granted; refresh. */
+function outdatedTerms(e: unknown): string | null {
+  const body = (e as { data?: { statusMessage?: string; data?: { reason?: string } } })?.data
+  return body?.data?.reason === 'terms_outdated' ? body.statusMessage ?? 'Refresh this page to see what workspace access covers now.' : null
+}
 
 function stateOf(row: CatalogueRow) {
   return row.connection ? 'connected' : row.available ? 'not-connected' : 'unavailable'
@@ -101,12 +110,13 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
   notice.value = ''
   problem.value = ''
   try {
-    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}`, { method: w.on ? 'DELETE' : 'PUT' })
+    const url = `/api/assistant-connections/${connection.id}/workspaces/${w.id}`
+    const access = await $fetch<AssistantConnections['access']>(url, w.on ? { method: 'DELETE' } : { method: 'PUT', body: { terms: WORKSPACE_ACCESS_TERMS } })
     data.value = { ...data.value, access }
     notice.value = w.on ? `${connection.name} no longer has any access in ${w.name}.` : `${connection.name} now has access to ${w.name}.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
-    problem.value = `That didn’t work for ${w.name}. Please try again.`
+    problem.value = outdatedTerms(e) ?? `That didn’t work for ${w.name}. Please try again.`
     await load() // show how things are now
   } finally {
     changing.value = null
@@ -120,12 +130,12 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
   notice.value = ''
   problem.value = ''
   try {
-    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: 'PUT' })
+    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: 'PUT', body: { terms: WORKSPACE_ACCESS_TERMS } })
     data.value = { ...data.value, access }
     notice.value = `${connection.name}’s access to ${w.name} now includes Test case suggestions.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
-    problem.value = `That didn’t work for ${w.name}. Please try again.`
+    problem.value = outdatedTerms(e) ?? `That didn’t work for ${w.name}. Please try again.`
     await load() // show how things are now
   } finally {
     changing.value = null

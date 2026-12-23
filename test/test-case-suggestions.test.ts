@@ -12,8 +12,9 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../server/assistant/connections'
+import { WORKSPACE_ACCESS_TERMS } from '../shared/features/assistantAccess'
 import {
-  allowSuggestions, allowWorkspace, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endWorkspace, getPersonalWorkspaceAccess, setAssistantPolicy,
+  allowSuggestions, allowWorkspace, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endSuggestions, endWorkspace, getPersonalWorkspaceAccess, setAssistantPolicy,
 } from '../server/utils/assistant-authority'
 import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
 import {
@@ -74,7 +75,7 @@ async function world(db = app.sql) {
   /** Everything for `p`'s assistant to suggest here: the workspace's policy, and `p`'s workspace access (which includes suggestions). */
   const enable = async (p: { id: string; connectionId: string }) => {
     expect(await setAssistantPolicy(db, owner.id, ws, SUGGEST, true)).toMatchObject({ ok: true })
-    expect(await allowWorkspace(db, p.id, p.connectionId, ws, ISSUER)).toEqual({ ok: true })
+    expect(await allowWorkspace(db, p.id, p.connectionId, ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
   }
   /** Access as it was given before suggestions were part of it, for reading only: a participation without a consent record. */
   const olderAccess = async (p: { id: string; connectionId: string }) => (await db<{ id: string }[]>`
@@ -97,7 +98,7 @@ describe('Who may suggest: every condition, through one workspace access', () =>
     expect(await w.suggest(w.maker)).toEqual(NOT) // nothing at all
     await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
     expect(await w.suggest(w.maker)).toEqual(NOT) // permitted, but no access: the policy alone lets no assistant in
-    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
     // One decision: the access includes suggestions where the workspace permits them, with no second step.
     expect(await assistantWorkspaceCapabilities(w.db, { issuer: ISSUER, grantId: w.maker.grantId, userId: w.maker.id })).toEqual([{ id: w.ws, name: 'Place', capabilities: [SUGGEST] }])
     expect(await w.suggest(w.maker)).toMatchObject({ ok: true, alreadyWaiting: false, waiting: 1 })
@@ -111,7 +112,7 @@ describe('Who may suggest: every condition, through one workspace access', () =>
     expect(await w.suggest(w.maker, { name: 'A third' })).toEqual(NOT)
     expect(await w.consents(w.maker)).toEqual(['participation_ended'])
     // Turning it on again is new access, given now: it includes suggestions again.
-    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)
     expect(await w.suggest(w.maker, { name: 'A third' })).toMatchObject({ ok: true })
     expect(await w.consents(w.maker)).toEqual(['participation_ended', null])
   })
@@ -123,13 +124,13 @@ describe('Who may suggest: every condition, through one workspace access', () =>
     await root.sql`CREATE FUNCTION orbit.test_refuse_consent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'consent refused for this test'; END $$`
     await root.sql`CREATE TRIGGER test_refuse_consent BEFORE INSERT ON orbit.assistant_suggestion_consents FOR EACH ROW EXECUTE FUNCTION orbit.test_refuse_consent()`
     try {
-      await expect(allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).rejects.toThrow(/consent refused for this test/)
+      await expect(allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).rejects.toThrow(/consent refused for this test/)
       expect(await root.sql`SELECT 1 FROM orbit.assistant_workspace_participations WHERE connection_id = ${w.maker.connectionId}`).toHaveLength(0)
     } finally {
       await root.sql`DROP TRIGGER test_refuse_consent ON orbit.assistant_suggestion_consents`
       await root.sql`DROP FUNCTION orbit.test_refuse_consent()`
     }
-    expect(await allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
     expect(await w.consents(w.maker)).toEqual([null]) // both, now
     expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
   })
@@ -143,23 +144,63 @@ describe('Who may suggest: every condition, through one workspace access', () =>
     expect(await reads()).not.toBeNull() // it reads, as it was given to
     expect(await w.suggest(w.maker)).toEqual(NOT) // and nothing more, though the workspace permits suggestions
     // Turning the workspace on again while it's on changes nothing: no consent is made for anyone.
-    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
     expect(await w.suggest(w.maker)).toEqual(NOT)
     expect(await w.consents(w.maker)).toEqual([])
     let access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
     expect(access.workspaces).toEqual([{ id: w.ws, name: 'Place', allows: [{ capability: 'read_workflows', label: 'Read Workflows' }], allowsSuggestions: true }])
     expect(access.participations).toEqual([expect.objectContaining({ connectionId: w.maker.connectionId, workspaceId: w.ws, includesSuggestions: false })])
     // Update access: only the person, for their own assistant, where it has access.
-    expect(await allowSuggestions(w.db, w.owner.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' }) // not theirs
-    expect(await allowSuggestions(w.db, w.outsider.id, w.outsider.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_found' })
-    expect(await allowSuggestions(w.db, w.member.id, w.member.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_taking_part' })
-    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
-    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true }) // again: nothing changes
+    expect(await allowSuggestions(w.db, w.owner.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: false, reason: 'connection_not_found' }) // not theirs
+    expect(await allowSuggestions(w.db, w.outsider.id, w.outsider.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await allowSuggestions(w.db, w.member.id, w.member.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: false, reason: 'not_taking_part' })
+    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
+    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true }) // again: nothing changes
     expect(await w.consents(w.maker)).toEqual([null])
     expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
     access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
     expect(access.participations[0]!.includesSuggestions).toBe(true)
     expect(access.workspaces[0]!.allows).toEqual([{ capability: 'read_workflows', label: 'Read Workflows' }]) // suggestions are never listed as a read
+  })
+
+  it('grants nothing without the terms offered now: neither new access nor an update, whatever already exists, before anything is looked up', async () => {
+    const w = await world()
+    await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
+    const OUTDATED = { ok: false, reason: 'terms_outdated' }
+    for (const terms of [undefined, null, '', 'reads', `${WORKSPACE_ACCESS_TERMS} `, { terms: WORKSPACE_ACCESS_TERMS }]) {
+      expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, terms), JSON.stringify(terms)).toEqual(OUTDATED)
+    }
+    expect(await w.db`SELECT 1 FROM orbit.assistant_workspace_participations WHERE connection_id = ${w.maker.connectionId}`).toHaveLength(0)
+    await w.olderAccess(w.maker) // access given earlier, for reading only
+    for (const terms of [undefined, 'reads']) {
+      expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, terms)).toEqual(OUTDATED)
+      expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, terms)).toEqual(OUTDATED)
+    }
+    expect(await w.consents(w.maker)).toEqual([])
+    expect(await w.suggest(w.maker)).toEqual({ ok: false, reason: 'not_available' })
+    // The terms come first: whoever asks without them learns nothing else.
+    expect(await allowWorkspace(w.db, w.outsider.id, w.outsider.connectionId, w.ws, ISSUER, undefined)).toEqual(OUTDATED)
+  })
+
+  it('honours a revocation from a page opened before: suggestions end, the access stays for reading only, waiting suggestions stay', async () => {
+    const w = await world()
+    for (const c of [SUGGEST, 'read_workflows'] as const) await setAssistantPolicy(w.db, w.owner.id, w.ws, c, true)
+    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)
+    expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
+    expect(await endSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await endSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true }) // again: nothing changes
+    expect(await w.consents(w.maker)).toEqual(['revoked'])
+    expect(await w.suggest(w.maker, { name: 'After' })).toEqual({ ok: false, reason: 'not_available' })
+    expect(await assistantWorkspaceAuthority(w.db, { ...w.maker.who, workspaceId: w.ws, capability: 'read_workflows' })).not.toBeNull()
+    expect((await listTestCaseSuggestions(w.db, w.maker.id, w.ws, w.workflow))!.suggestions).toHaveLength(1)
+    expect((await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)).participations).toEqual([expect.objectContaining({ includesSuggestions: false, suggests: false })])
+    // Only their own connection, where they belong.
+    expect(await endSuggestions(w.db, w.owner.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' })
+    expect(await endSuggestions(w.db, w.outsider.id, w.outsider.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_found' })
+    // Update access includes them again, as for any access for reading only.
+    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: true })
+    expect(await w.suggest(w.maker, { name: 'After' })).toMatchObject({ ok: true })
+    expect(await w.consents(w.maker)).toEqual(['revoked', null])
   })
 
   it('keeps a consent given earlier as it was: access with one keeps suggesting, with nothing to update', async () => {

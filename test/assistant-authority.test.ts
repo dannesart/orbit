@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection, disconnect } from '../server/assistant/connections'
+import { WORKSPACE_ACCESS_TERMS } from '../shared/features/assistantAccess'
 import { type AssistantCapability, mayChangeAssistantPolicy, mayUseAssistantCapability } from '../server/utils/authority'
 import {
   ASSISTANT_CAPABILITIES, PARTICIPATION_COVERS, SUGGESTION_CONSENT_COVERS, allowWorkspace, assistantAuthorizedWorkspaces, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endWorkspace,
@@ -58,7 +59,7 @@ async function world() {
 }
 const access = (userId: string, grantId: string, workspaceId: string, issuer = ISSUER, capability: AssistantCapability = READ) =>
   assistantWorkspaceAuthority(sql(), { issuer, grantId, userId, workspaceId, capability })
-const allow = (userId: string, connectionId: string, workspaceId: string, issuer = ISSUER) => allowWorkspace(sql(), userId, connectionId, workspaceId, issuer)
+const allow = (userId: string, connectionId: string, workspaceId: string, issuer = ISSUER) => allowWorkspace(sql(), userId, connectionId, workspaceId, issuer, WORKSPACE_ACCESS_TERMS)
 /** Every participation of a connection in a workspace, oldest first: null while in force, else why it ended. */
 const participations = async (connectionId: string, workspaceId: string) =>
   (await sql()<{ ended_reason: string | null }[]>`
@@ -321,7 +322,7 @@ describe('what the person sees in Personal settings', () => {
     await allow(w.member, w.conn.member.id, w.ws)
     await allow(w.member, w.conn.member.id, zed) // zed allows nothing yet
     const elsewhere = await connect(w.member, OTHER_ISSUER)
-    await allowWorkspace(sql(), w.member, elsewhere.id, w.ws, OTHER_ISSUER) // another deployment's: not shown here
+    await allowWorkspace(sql(), w.member, elsewhere.id, w.ws, OTHER_ISSUER, WORKSPACE_ACCESS_TERMS) // another deployment's: not shown here
 
     const seen = await getPersonalWorkspaceAccess(sql(), w.member, ISSUER)
     expect(seen.workspaces).toEqual([
@@ -330,8 +331,8 @@ describe('what the person sees in Personal settings', () => {
       { id: zed, name: 'zed', allows: [], allowsSuggestions: false },
     ])
     expect(seen.participations).toEqual(expect.arrayContaining([ // access given now includes suggestions, wherever the workspace permits them
-      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String), includesSuggestions: true },
-      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String), includesSuggestions: true },
+      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String), includesSuggestions: true, suggests: true }, // its earlier name, still answered
+      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String), includesSuggestions: true, suggests: true },
     ]))
     expect(seen.participations).toHaveLength(2)
     expect(JSON.stringify(seen)).not.toMatch(/description|owner|member|email/) // nothing about the workspaces beyond this

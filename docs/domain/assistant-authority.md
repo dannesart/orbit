@@ -84,6 +84,7 @@ Authority that was right yesterday may not be right now, so nothing is decided o
 - **It is about where:** one connection, one workspace, one switch. Giving Claude access to one workspace says nothing about another workspace or another assistant.
 - **It covers what the workspace allows, now and later.** Every ordinary read capability the workspace permits, including ones it permits after the access was given, and private Test case suggestions wherever the workspace permits them, now or later. Always within the person's own authority. People are told this plainly before they turn a workspace on.
 - **It's one decision, made at once.** The access and its suggestion consent record are made together: both or neither.
+- **It names the terms the person accepted.** Every request that gives access, or updates it, says which terms the person was shown. Orbit grants only under the terms it offers now. A request naming none comes from a page opened before these terms, which promised reading only; a request naming others comes from a page opened before they changed. Either is refused: nothing is granted, and the person is asked to refresh and decide again. Nothing is ever read as consent to more than the person was shown.
 - **It never covers more.** Sensitive reads, writes and execution are outside it, and so is any suggestion type introduced later. If they come, each is evaluated on its own, with its own consent.
 - **It may be given while the workspace permits nothing yet.** The person decides where. It gives access only once the workspace allows something.
 - **Owners and Stewards must give their own assistants access too.** Governing the workspace doesn't let anyone's assistant in, not even their own.
@@ -95,6 +96,8 @@ Until suggestions became part of workspace access, a person turned a workspace o
 - without, it stays for **reading only**. Nothing widens it: not the workspace permitting suggestions, and not turning the workspace on again while it's already on.
 
 Personal settings says so beside that workspace and offers **Update access**, once: it says first what updating adds (private Test case suggestions, which only the person sees and only they can add to a Test suite), then adds the suggestion consent record to that access. Turning the workspace off and on again gives new access, which includes suggestions too.
+
+**Revocation is honoured from any page.** A Personal settings page opened before this change can still turn Test case suggestions off for one workspace with its old switch. That ends the suggestion consent record and leaves the access for reading only, like access given then; suggestions already waiting stay the person's to review. Today's page doesn't offer that switch: it offers turning the workspace off, and Update access to include suggestions again.
 
 ## Lifecycle
 

@@ -132,7 +132,7 @@ describe('Workspace access, under a connected assistant', () => {
       { id: 'w2', name: 'Beta', allows: [], allowsSuggestions: false },
     ],
     // c1's access to Beta was given earlier, for reading only; c2's access to Alpha includes suggestions.
-    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z', includesSuggestions: false }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z', includesSuggestions: true }],
+    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z', includesSuggestions: false, suggests: false }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z', includesSuggestions: true, suggests: true }],
   }
 
   it('lists every workspace, on only where this connection has access, with what each allows as words (suggestions too), never as controls', () => {

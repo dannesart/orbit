@@ -7,7 +7,8 @@ import { request as httpRequest } from 'node:http'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSession } from '../../server/utils/accounts'
-import { allowWorkspace, setAssistantPolicy } from '../../server/utils/assistant-authority'
+import { allowWorkspace, assistantWorkspaceAuthority, setAssistantPolicy } from '../../server/utils/assistant-authority'
+import { WORKSPACE_ACCESS_TERMS } from '../../shared/features/assistantAccess'
 import { FEATURES } from '../../shared/features/featureCatalogue'
 import { createDefinition, createDefinitionVersion } from '../../server/utils/definitions'
 import { createKnowledgeDocument, listKnowledge, saveKnowledgeRevision } from '../../server/utils/knowledge'
@@ -19,7 +20,7 @@ import { getTestRun, runTests, testStatus } from '../../server/utils/testRuns'
 import { createWorkflow, saveWorkflowDraft } from '../../server/utils/workflows'
 import type { MappingProperty } from '../../shared/features/mappings'
 import { RESPONSE_BYTES, jsonBytes, withoutConstants } from '../../server/assistant/workflow-bounds'
-import { CLAUDE, Jar, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
+import { CLAUDE, Jar, accessRequest, type OrbitProcess, REDIRECT, type Runtime, deploymentEnv, freePort, hop, mcpPost, startBalancer, startDatabase, startOrbit } from './harness'
 
 const secrets: string[] = [] // every token, code, verifier and session handled: none may reach a log
 
@@ -582,14 +583,14 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await personal(member)).body.access).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [] })
       const where = `/${connection!.id}/workspaces/${ws}`
       // Only their own connection, where they belong.
-      expect((await personal(outsider, where, { method: 'PUT' })).status).toBe(404)
-      expect((await personal(owner, where, { method: 'PUT' })).body.data.reason).toBe('connection_not_found')
-      expect((await personal(member, `/${connection!.id}/workspaces/${await createWorkspace(db.sql, owner.id, 'Not theirs').then((w) => w.id)}`, { method: 'PUT' })).body.data.reason).toBe('not_found')
+      expect((await personal(outsider, where, accessRequest())).status).toBe(404)
+      expect((await personal(owner, where, accessRequest())).body.data.reason).toBe('connection_not_found')
+      expect((await personal(member, `/${connection!.id}/workspaces/${await createWorkspace(db.sql, owner.id, 'Not theirs').then((w) => w.id)}`, accessRequest())).body.data.reason).toBe('not_found')
       // Taking part while the workspace allows nothing yet: their choice, which gives no access yet.
-      const allowed = await personal(member, where, { method: 'PUT' })
+      const allowed = await personal(member, where, accessRequest())
       expect(allowed.status).toBe(200)
       // Access given now includes Test case suggestions wherever the workspace permits them: one decision.
-      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String), includesSuggestions: true }] })
+      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String), includesSuggestions: true, suggests: true }] })
       const [made] = await db.sql<{ n: number }[]>`
         SELECT count(*)::int AS n FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
          WHERE a.connection_id = ${connection!.id} AND s.ended_at IS NULL`
@@ -626,11 +627,75 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(await personalPage(member)).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="false"`))
 
       // Disconnecting (in Personal settings) ends participation too.
-      await personal(member, where, { method: 'PUT' })
+      await personal(member, where, accessRequest())
       expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
       expect((await personal(member)).body.access.participations).toEqual([])
       const [last] = await db.sql<{ reason: string }[]>`SELECT ended_reason AS reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${connection!.id} ORDER BY granted_at DESC LIMIT 1`
       expect(last!.reason).toBe('connection_ended')
+    })
+
+    it('answers a Personal settings page opened before these terms (its bodyless requests): grants nothing, reads its state truthfully, honours its revocations', async () => {
+      const owner = await person('old-owner')
+      const member = await person('old-member')
+      const ws = (await createWorkspace(db.sql, owner.id, 'Earlier')).id
+      await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws}, 'member')`
+      for (const c of ['read_workflows', 'suggest_test_cases'] as const) await setAssistantPolicy(db.sql, owner.id, ws, c, true)
+      const done = await approveOnce(member.jar(), { scope: 'orbit:connect offline_access', prompt: 'consent' })
+      await exchange(done.code!, done.verifier)
+      const [connection] = await member.connections()
+      const where = `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${ws}`
+      const answer = async (res: Response) => ({ status: res.status, body: await res.json().catch(() => null) as any })
+      /** What the previous page sent: $fetch(url, { method }), with no body. */
+      const old = async (method: 'PUT' | 'DELETE', path = '') => answer(await hop(member.jar(), `${where}${path}`, { method }))
+      const send = async (init: RequestInit, path = '') => answer(await hop(member.jar(), `${where}${path}`, init))
+      const json = (body: unknown): RequestInit => ({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      const recorded = async () => ({
+        access: (await db.sql<{ ended_reason: string | null }[]>`
+          SELECT ended_reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${connection!.id} AND workspace_id = ${ws} ORDER BY granted_at, id`).map((r) => r.ended_reason),
+        consents: (await db.sql<{ ended_reason: string | null }[]>`
+          SELECT s.ended_reason FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
+           WHERE a.connection_id = ${connection!.id} AND a.workspace_id = ${ws} ORDER BY s.granted_at, s.id`).map((r) => r.ended_reason),
+      })
+      const listed = async () => ((await (await hop(member.jar(), `${issuer}/api/assistant-connections`)).json()) as any).access.participations
+      const outdated = { status: 409, body: expect.objectContaining({ statusMessage: expect.stringMatching(/has changed since this page was opened\. Nothing was changed\. Refresh the page/), data: { reason: 'terms_outdated' } }) }
+
+      // 1. Turning a workspace on as the previous page did (its terms covered reading only): refused, nothing made.
+      expect(await old('PUT')).toEqual(outdated)
+      // Nor any other way of not naming the terms offered now; and nothing unknown is read silently.
+      for (const body of [{}, { terms: null }, { terms: 'reads' }, { terms: ` ${WORKSPACE_ACCESS_TERMS}` }, { terms: [WORKSPACE_ACCESS_TERMS] }]) {
+        expect(await send(json(body)), JSON.stringify(body)).toEqual(outdated)
+      }
+      expect((await send(json({ terms: WORKSPACE_ACCESS_TERMS, suggestions: true }))).body.data.reason).toBe('unexpected_property')
+      expect(await recorded()).toEqual({ access: [], consents: [] })
+
+      // 2. Access given earlier, for reading only: the previous page's switches widen nothing.
+      await db.sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+                   SELECT ${connection!.id}, ${member.id}, ${ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${member.id} AND m.workspace_id = ${ws}`
+      expect(await old('PUT')).toEqual(outdated) // turning the workspace on again
+      expect(await old('PUT', '/suggestions')).toEqual(outdated) // its "Suggest Test cases" switch, turned on
+      expect(await recorded()).toEqual({ access: [null], consents: [] })
+      // It reads its state truthfully: the field its suggestions switch is drawn from is still answered, as what's in force.
+      expect(await listed()).toEqual([expect.objectContaining({ workspaceId: ws, includesSuggestions: false, suggests: false })])
+
+      // 3. Updated from today's page (naming the terms): the previous page now shows its suggestions switch on, truthfully.
+      expect((await send(accessRequest(), '/suggestions')).status).toBe(200)
+      expect(await listed()).toEqual([expect.objectContaining({ workspaceId: ws, includesSuggestions: true, suggests: true })])
+
+      // 4. Revocation from the previous page is honoured: its suggestions switch, turned off...
+      const grantId = (await db.sql<{ grant_id: string }[]>`SELECT grant_id FROM orbit.assistant_connections WHERE id = ${connection!.id}`)[0]!.grant_id
+      const may = (capability: 'read_workflows' | 'suggest_test_cases') => assistantWorkspaceAuthority(db.sql, { issuer, grantId, userId: member.id, workspaceId: ws, capability })
+      expect(await may('suggest_test_cases')).not.toBeNull()
+      const off = await old('DELETE', '/suggestions')
+      expect(off.status).toBe(200)
+      expect(off.body.participations).toEqual([expect.objectContaining({ workspaceId: ws, includesSuggestions: false, suggests: false })])
+      expect(await recorded()).toEqual({ access: [null], consents: ['revoked'] }) // the access stays, for reading only
+      expect(await may('suggest_test_cases')).toBeNull()
+      expect(await may('read_workflows')).not.toBeNull()
+      expect(await (await hop(member.jar(), `${issuer}/settings/assistants`)).text()).toMatch(new RegExp(`data-workspace-update="${ws}"`)) // today's page offers Update access
+      // ...and turning the workspace off: everything there ends.
+      expect((await old('DELETE')).status).toBe(200)
+      expect(await recorded()).toEqual({ access: ['revoked'], consents: ['revoked'] })
+      expect(await may('read_workflows')).toBeNull()
     })
 
     describe('Definition discovery through MCP (A1.3b)', () => {
@@ -694,7 +759,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 2. The workspace allows it (A and B), and the person lets it take part in A only.
         for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_definitions', true)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] }) // policy alone authorizes nobody
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [{ workspaceId: A, name: 'Alpha', capabilities: ['read_definitions'] }] })
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: B }))).toBe(missing)
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: C }))).toBe(missing)
@@ -757,7 +822,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}`, { method: 'DELETE' })).status).toBe(200)
         expect(await readable()).toBe(false)
         expect((await call(client, 'list_workspaces')).structuredContent).toEqual({ workspaces: [] })
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect(await readable()).toBe(true)
         // Policy disabled: refused at once. Re-enabled: permitted again, since the person's participation stands.
         await setAssistantPolicy(db.sql, owner.id, A, 'read_definitions', false)
@@ -770,7 +835,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(await readable()).toBe(false)
         await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${A}, 'member')`
         expect(await readable()).toBe(false)
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect(await readable()).toBe(true)
         // Disconnected: the assistant can't even reach the tools.
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
@@ -822,7 +887,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 2. Read Features permitted in A and B; the member lets their assistant take part in A only.
         for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_features', true)
         expect(await workspaces()).toEqual([]) // the policy alone lets no assistant in
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_features'] }]) // found with only Read Features
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: A }))).toMatch(/not authorized to read Definitions there/) // independent
         expect(refusedText(await call(client, 'list_features', { workspaceId: B }))).toBe(missingFeatures)
@@ -886,7 +951,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(refusedText(await call(client, 'list_features', { workspaceId: A }))).toBe(missingFeatures)
         expect(refusedText(await call(client, 'get_feature_version', { workspaceId: A, featureId: 'orbit.console', version: 1 }))).toBe(missingFeatures)
         expect(await workspaces()).toEqual([])
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect((await call(client, 'list_features', { workspaceId: A })).isError).toBeFalsy()
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
         await expect(call(client, 'list_features', { workspaceId: A })).rejects.toThrow()
@@ -956,7 +1021,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 2. Read Knowledge permitted in A and B; the member lets their assistant take part in A only.
         for (const ws of [A, B]) await setAssistantPolicy(db.sql, owner.id, ws, 'read_knowledge', true)
         expect(await workspaces()).toEqual([]) // the policy alone lets no assistant in
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Alpha', capabilities: ['read_knowledge'] }]) // found with only Read Knowledge
         expect(refusedText(await call(client, 'list_definitions', { workspaceId: A }))).toMatch(/not authorized to read Definitions there/) // independent
         expect(refusedText(await call(client, 'list_features', { workspaceId: A }))).toMatch(/not authorized to read Feature specifications there/)
@@ -1027,7 +1092,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}`, { method: 'DELETE' })).status).toBe(200)
         expect(refusedText(await call(client, 'list_knowledge', { workspaceId: A }))).toBe(missing)
         expect(await workspaces()).toEqual([])
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         expect((await call(client, 'get_knowledge_revision', { workspaceId: A, documentId: hiring, revision: 1 })).isError).toBeFalsy()
         expect((await hop(member.jar(), `${issuer}/api/assistant-connections/${connection!.id}/disconnect`, { method: 'POST' })).status).toBe(200)
         await expect(call(client, 'list_knowledge', { workspaceId: A })).rejects.toThrow()
@@ -1116,7 +1181,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(instructions).toMatch(/never re-judge them from the reasons or replace them with your own/)
         expect(instructions).toMatch(/Orbit has no measure of whether a Workflow is tested enough/)
         await setAssistantPolicy(db.sql, owner.id, A, 'read_knowledge', true)
-        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer)
+        await allowWorkspace(db.sql, member.id, connection!.id, A, issuer, WORKSPACE_ACCESS_TERMS)
         const workspaces = async () => (await call(client, 'list_workspaces')).structuredContent.workspaces
         const missing = refusedText(await call(client, 'list_workflows', { workspaceId: '00000000-0000-4000-8000-000000000000' }))
         expect(missing).toMatch(/not authorized to read Workflows, their runs and Test results there/)
@@ -1276,7 +1341,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const instructions = client.getInstructions() ?? ''
         expect(instructions).toMatch(/A suggestion is not a Test case/)
         expect(instructions).toMatch(/Use illustrative Values only/)
-        const personal = (method: 'PUT' | 'DELETE', path = '') => hop(maker.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}${path}`, { method })
+        const personal = (method: 'PUT' | 'DELETE', path = '') => hop(maker.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}${path}`, method === 'PUT' ? accessRequest() : { method })
         // Its access to A was given before suggestions were part of it: for reading only, as recorded then (no consent record).
         await db.sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
                      SELECT ${connection!.id}, ${maker.id}, ${A}, m.id FROM orbit.memberships m WHERE m.user_id = ${maker.id} AND m.workspace_id = ${A}`
@@ -1375,15 +1440,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(204)
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(404)
 
-        // 8. No separate switch to turn suggestions off any more: the person turns the workspace off. Refused at the very
-        // next call; what already waits stays theirs.
+        // 8. Revocation, refused at the very next call; what already waits stays theirs. A page opened before (its
+        // suggestions switch, turned off) is still honoured: the access stays, for reading only...
         const third = await call(client, 'suggest_test_case', args({ name: 'Still waiting' }))
         expect(third.isError).toBeFalsy()
-        expect((await personal('DELETE', '/suggestions')).status).not.toBe(200) // that route is gone
-        expect((await call(client, 'suggest_test_case', args({ name: 'Still allowed' }))).isError).toBeFalsy()
-        expect((await personal('DELETE')).status).toBe(200)
+        expect((await personal('DELETE', '/suggestions')).status).toBe(200)
         expect(refusedText(await call(client, 'suggest_test_case', args({ name: 'After turning it off' })))).toMatch(notAvailable)
-        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { name: string }[] }).suggestions.map((x) => x.name).sort()).toEqual(['Still allowed', 'Still waiting'])
+        expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Suggestions', capabilities: ['read_workflows'] }])
+        // ...and today's page turns the workspace off: nothing is left there.
+        expect((await personal('DELETE')).status).toBe(200)
+        expect(await workspaces()).toEqual([])
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { name: string }[] }).suggestions.map((x) => x.name)).toEqual(['Still waiting'])
         await client.close().catch(() => {})
 
         // Access evidence: content-free, with the capability each call needed.
