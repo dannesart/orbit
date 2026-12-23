@@ -21,6 +21,10 @@ const { data: suggestion, error, refresh } = useFetch<TestCaseSuggestionDetail>(
   getCachedData: () => undefined,
 })
 const gone = computed(() => statusOf(error.value) === 404)
+// Attention (the bell and Home) counts what's still waiting: asked again the moment this one is resolved here,
+// or found already resolved (elsewhere, another tab), so neither keeps counting it.
+const attention = useAttention()
+if (import.meta.client) watch(gone, (isGone) => { if (isGone) void attention.refresh(ws.value.id, 'resolved') }, { immediate: true })
 const retryingSuggestion = ref(false)
 async function retrySuggestion() {
   retryingSuggestion.value = true
@@ -29,11 +33,13 @@ async function retrySuggestion() {
 }
 
 function onSaved(testCase: TestCaseDetail) {
+  void attention.refresh(ws.value.id, 'resolved')
   clearNuxtData(testSuiteKey(ws.value.id, id.value))
   clearNuxtData(testSuggestionsKey(ws.value.id, id.value))
   navigateTo(testCasePath(ws.value.id, id.value, testCase.id), { replace: true })
 }
 function onDismissed() {
+  void attention.refresh(ws.value.id, 'resolved')
   clearNuxtData(testSuggestionsKey(ws.value.id, id.value))
   navigateTo(testSuitePath(ws.value.id, id.value), { replace: true })
 }

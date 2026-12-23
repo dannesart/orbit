@@ -109,6 +109,7 @@ A connected assistant may prepare Test cases for a Workflow, for the person it a
 - **Leaving:** keeps it waiting, exactly as it was. Suggestions are never changed: edits live in the editor until the person adds it.
 - **It goes** when it's added or dismissed, or when its person leaves the workspace. Turning suggestions off keeps what already waits.
 - **Bounded:** at most 20 wait for one person in one Workflow, each at most 64 KiB; the same suggestion made again is the one already waiting.
+- **In Attention:** while any wait, the person's bell and Home say so, by Workflow, and lead to the suite with its suggestions opened ([attention.md](attention.md)). Adding or dismissing one is what takes it out of Attention: viewing it isn't.
 - **Where it lives:** migration 026 (`test_case_suggestions`), `server/utils/testCaseSuggestions.ts`, and the API under `/api/workspaces/:id/workflows/:workflowId/tests/suggestions` (adding: `POST …/tests` with `suggestion`).
 
 ## Where it lives

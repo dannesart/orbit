@@ -1383,6 +1383,10 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         // 3. Safe to retry: the same suggestion again is answered with the one waiting.
         const retried = await call(client, 'suggest_test_case', args())
         expect(retried.structuredContent).toMatchObject({ suggestionId: id, alreadyWaiting: true, waitingInWorkflow: 1 })
+        // In the person's Attention (the bell, Home), as soon as it's asked: one, in its Workflow; nobody else's.
+        const attention = async (who: typeof maker) => (await hop(who.jar(), `${issuer}/api/workspaces/${A}/attention`)).json() as Promise<{ total: number; items: { workflow: { id: string }; count: number }[] }>
+        expect(await attention(maker)).toMatchObject({ total: 1, items: [{ workflow: { id: wf }, count: 1 }] })
+        expect(await attention(colleague)).toMatchObject({ total: 0, items: [] })
         // Only where its person may write the Test cases.
         expect(refusedText(await call(client, 'suggest_test_case', args({ workflowId: othersWorkflow.workflow.id })))).toMatch(/can.t write this Workflow.s Test cases/)
         expect(refusedText(await call(client, 'suggest_test_case', args({ name: '' })))).toMatch(/That can.t be a Test case/)
@@ -1432,12 +1436,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(((await again.json()) as { data: { reason: string } }).data.reason).toBe('suggestion_gone')
         expect(((await (await api(maker, '')).json()) as { testCases: { name: string }[] }).testCases.map((t) => t.name)).toEqual(['Grace is welcomed', 'Ada is welcomed'])
         expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: unknown[] }).suggestions).toEqual([])
+        expect(await attention(maker)).toMatchObject({ total: 0, items: [] }) // added: out of Attention
 
         // 7. Another, just under 64 KiB (it reaches Orbit, and is made), then dismissed for good.
         const second = await call(client, 'suggest_test_case', args({ name: 'Somebody unexpected', given: { definitionId: person1.id, version: 1, value: { firstName: 'x'.repeat(63 * 1024) } } }))
         expect(second.isError, second.content[0]?.text).toBeFalsy()
         const secondId = second.structuredContent.suggestionId
+        expect(await attention(maker)).toMatchObject({ total: 1 })
+        expect((await api(maker, `/suggestions/${secondId}`)).status).toBe(200) // looked at: still waiting
+        expect(await attention(maker)).toMatchObject({ total: 1 })
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(204)
+        expect(await attention(maker)).toMatchObject({ total: 0 }) // dismissed: out of Attention
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(404)
 
         // 8. Revocation, refused at the very next call; what already waits stays theirs. A page opened before (its
