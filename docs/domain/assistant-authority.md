@@ -1,6 +1,6 @@
 # Assistant authority
 
-How a person's assistant (such as Claude) comes to be allowed to do anything in an Orbit workspace, and how that permission ends. These are the domain's rules, independent of how Orbit implements them.
+How a person's assistant (such as Claude or ChatGPT) comes to be allowed to do anything in an Orbit workspace, and how that permission ends. These are the domain's rules, independent of how Orbit implements them.
 
 **Personal settings decides where. The workspace decides what. Orbit enforces authority.**
 
@@ -107,6 +107,14 @@ Authority that was right yesterday may not be right now, so nothing is decided o
 - An assistant's authority in one workspace is independent of every other workspace. Turning a workspace off, disabling a capability or leaving in one place never affects another.
 - One person's decisions never affect another person's assistant, apart from the Owner's policy, which applies to everyone in the workspace equally.
 - A connection made with one Orbit deployment (for example, a preview) means nothing to another.
+
+## Which assistants can connect
+
+Orbit knows an assistant by the web address it publishes its description from (claude.ai is Claude, chatgpt.com is ChatGPT), never by the name it gives itself. Each Orbit deployment decides which assistants it accepts: Claude by default, ChatGPT where a deployment is set up for it. Personal settings offers exactly those; any other can't start a connection there.
+
+Every assistant meets the same rules. Once connected, nothing sets one apart:
+- **Each connection is its own.** Connecting ChatGPT leaves a person's Claude connection as it was, and the reverse. Each has its own workspace participation and its own suggestion consent, decided separately.
+- **The same way in.** Orbit's own sign-in and consent, the same 90-day limit, the same capabilities, and the same checks on every request.
 
 ## History
 

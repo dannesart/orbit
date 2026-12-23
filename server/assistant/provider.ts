@@ -6,6 +6,10 @@
 //   registration.
 // - Public clients only, authorization code with PKCE (S256), one resource (this deployment's /mcp),
 //   one scope, opaque short-lived access tokens, rotating refresh tokens, RFC 7009 revocation.
+//   A document that prefers another method but also lists none (ChatGPT's: private_key_jwt by default,
+//   none supported) is taken as the public client it can be; one without none is refused. Parameters of
+//   methods not offered here (client_assertion, client_secret) are never read: nothing stands in for
+//   PKCE, and no key set is fetched (test/assistant-chatgpt-client.test.ts, assistant-integration/chatgpt.test.ts).
 // - Consent is absolute: a grant lasts 90 days from consent, and refresh tokens never outlive it.
 // - Sign-in and consent are Orbit's own (/connect/<uid>, a real Orbit session; no shortcut).
 // @ts-expect-error oidc-provider ships no type declarations

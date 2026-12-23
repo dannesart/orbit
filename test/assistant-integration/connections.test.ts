@@ -480,7 +480,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const settings = async () => (await hop(p.jar(), `${issuer}/settings/assistants`)).text()
       const row = (html: string, key: string) => html.match(new RegExp(`<li[^>]*data-assistant-row="${key}"[^>]*>[\\s\\S]*?</li>`))?.[0] ?? ''
       const answer0 = await (await hop(p.jar(), `${issuer}/api/assistant-connections`)).json() as { mcpUrl: string; connections: unknown[] }
-      expect(answer0).toEqual({ mcpUrl: mcp, connections: [], access: { workspaces: [], participations: [] } })
+      expect(answer0).toEqual({ mcpUrl: mcp, connectable: ['claude.ai'], connections: [], access: { workspaces: [], participations: [] } })
 
       let html = await settings()
       expect(row(html, 'claude')).toMatch(/data-assistant-state="not-connected"/)

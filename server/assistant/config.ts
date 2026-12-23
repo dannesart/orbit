@@ -7,8 +7,9 @@
 //                                  build time from Netlify's own deploy settings (nuxt.config.ts)
 //   NUXT_ASSISTANT_JWKS            the signing keys, a JWKS with private keys (per deploy context)
 //   NUXT_ASSISTANT_COOKIE_KEYS     comma-separated keys of 32+ characters (per deploy context)
-//   NUXT_ASSISTANT_CLIENT_HOSTS    which assistants may connect, by their verified web address
-//                                  (default claude.ai)
+//   NUXT_ASSISTANT_CLIENT_HOSTS    which assistants may connect, by their verified web address,
+//                                  comma-separated (default claude.ai; claude.ai,chatgpt.com adds
+//                                  ChatGPT). Personal settings offers exactly these.
 
 /** What a connection lets an assistant do. In this slice: be connected, nothing else. */
 export const ASSISTANT_SCOPE = 'orbit:connect'
@@ -23,8 +24,11 @@ export const LIFETIMES = {
   session: 10 * 60,
 } as const
 
-/** The names Orbit itself gives the assistants it knows, by verified web address. */
-const KNOWN_ASSISTANTS: Record<string, string> = { 'claude.ai': 'Claude' }
+/**
+ * The names Orbit itself gives the assistants it knows, by verified web address. Knowing a name lets
+ * nobody in: a deployment accepts only the hosts it's configured with (NUXT_ASSISTANT_CLIENT_HOSTS).
+ */
+const KNOWN_ASSISTANTS: Record<string, string> = { 'claude.ai': 'Claude', 'chatgpt.com': 'ChatGPT' }
 
 export interface AssistantSettings {
   issuer: string
