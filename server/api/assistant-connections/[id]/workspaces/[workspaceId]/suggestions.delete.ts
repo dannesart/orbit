@@ -1,7 +1,9 @@
 /**
- * Personal settings → Assistants: the signed-in person stops their assistant suggesting Test cases in one
- * of their workspaces. It keeps taking part there, and suggestions already waiting stay theirs to review.
- * Takes no body. Answers with their workspace access as it now stands.
+ * Revocation from a Personal settings page loaded before suggestions became part of workspace access (its
+ * "Suggest Test cases" switch, turned off): honoured, as revocation always is. The suggestion consent record
+ * of that access ends; the access stays, for reading only, and suggestions already waiting stay the person's
+ * to review (endSuggestions). Today's page doesn't send it: it offers turning the workspace off, and Update
+ * access to include suggestions again. Takes no body. Answers with their workspace access as it now stands.
  */
 export default defineEventHandler(async (event) => {
   const runtime = requireAssistantRuntime()

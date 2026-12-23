@@ -1,7 +1,7 @@
 // Assistant connections: settings, identity, lifetimes, the guard's reach, and how connections are
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_CATALOGUE, type AssistantConnection, type GuidePart, catalogueRows, connectGuide, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, unavailableWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
+import { ASSISTANT_CATALOGUE, type AssistantConnection, type GuidePart, catalogueRows, connectGuide, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, unavailableWords, updateAccessWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -115,7 +115,7 @@ describe('how a connection is described', () => {
     expect(connectionHistory(byAssistant)).toBe('Connected 10 Dec 2026 · Disconnected by Claude 12 Dec 2026')
     expect(connectionHistory(byOrbit)).toMatch(/Disconnected by Orbit 12 Dec 2026 to keep your account safe/)
     expect(connectionHistory(expired)).toBe('Connected 10 Dec 2026 · Ended 10 Mar 2027, after 90 days')
-    expect(connectionAccess(connected)).toMatch(/only take part in the workspaces you choose below, and only in what each of them allows assistants\. With your permission, it can prepare private Test case suggestions; only you can add them to a Test suite\./)
+    expect(connectionAccess(connected)).toMatch(/only take part in the workspaces you give it access to below, and only in what each of them allows assistants: reading, and private Test case suggestions that only you can add to a Test suite\./)
     expect(connectionAccess(connected)).toMatch(/can’t change anything/)
     expect(connectionAccess(byYou)).toMatch(/no longer has any access/)
     for (const c of [connected, byYou, byAssistant, byOrbit, expired]) {
@@ -131,29 +131,31 @@ describe('Workspace access, under a connected assistant', () => {
       { id: 'w1', name: 'Alpha', allows: [{ capability: 'read_definitions' as const, label: 'Read Definitions' }], allowsSuggestions: true },
       { id: 'w2', name: 'Beta', allows: [], allowsSuggestions: false },
     ],
-    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z', suggests: false }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z', suggests: true }],
+    // c1's access to Beta was given earlier, for reading only; c2's access to Alpha includes suggestions.
+    participations: [{ connectionId: 'c1', workspaceId: 'w2', since: '2026-12-10T12:00:00Z', includesSuggestions: false, suggests: false }, { connectionId: 'c2', workspaceId: 'w1', since: '2026-12-10T12:00:00Z', includesSuggestions: true, suggests: true }],
   }
 
-  it('lists every workspace, on only where this connection takes part, with what each allows as words, never as controls', () => {
+  it('lists every workspace, on only where this connection has access, with what each allows as words (suggestions too), never as controls', () => {
     expect(workspaceAccessRows(access, 'c1')).toEqual([
-      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions', suggests: false, allowsSuggestions: true },
-      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet', suggests: false, allowsSuggestions: false }, // taking part where nothing is allowed yet is fine
+      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions, Suggest Test cases', allowsSuggestions: true, readOnly: false },
+      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet', allowsSuggestions: false, readOnly: true }, // access where nothing is allowed yet is fine
     ])
-    expect(workspaceAccessRows(access, 'c2').map((r) => [r.on, r.suggests])).toEqual([[true, true], [false, false]]) // another connection's choices are its own
+    expect(workspaceAccessRows(access, 'c2').map((r) => [r.on, r.readOnly])).toEqual([[true, false], [false, false]]) // another connection's access is its own
     expect(workspaceAccessRows({ workspaces: [], participations: [] }, 'c1')).toEqual([])
   })
 
-  it('says what letting it suggest means, separately from taking part, and when the workspace doesn’t allow it yet', () => {
+  it('offers Update access only for access given for reading only, saying first what updating adds', () => {
     const [alpha] = workspaceAccessRows(access, 'c2')
     const [, beta] = workspaceAccessRows(access, 'c1')
-    // The consent page's own words, wherever the person gives that permission.
-    expect(suggestionWords('Claude', alpha!)).toBe('With your permission, Claude can prepare private Test case suggestions. Only you can add them to a Test suite.')
-    expect(suggestionWords('Claude', beta!)).toBe('With your permission, Claude can prepare private Test case suggestions. Only you can add them to a Test suite. This workspace doesn’t allow it yet.')
+    expect(alpha!.readOnly).toBe(false) // nothing to update
+    expect(updateAccessWords('Claude', beta!)).toBe('Claude’s access here covers reading only. Update it to also let Claude prepare private Test case suggestions here once Beta allows them: only you see them, and only you can add one to a Test suite.')
+    expect(updateAccessWords('ChatGPT', { ...beta!, allowsSuggestions: true })).toBe('ChatGPT’s access here covers reading only. Update it to also let ChatGPT prepare private Test case suggestions here: only you see them, and only you can add one to a Test suite.')
   })
 
-  it('says what turning a workspace on means: current and future read-only capabilities, as each workspace permits, within the person’s own', () => {
-    expect(workspaceConsentWords('Claude')).toBe('Allow Claude to use current and future read-only capabilities permitted by each workspace, within your own permissions.')
-    expect(workspaceConsentWords('ChatGPT')).toMatch(/^Allow ChatGPT to use/) // the assistant's own name
+  it('says what giving access to a workspace means: its reads now and later, private Test case suggestions where it allows them, within the person’s own, nothing else', () => {
+    expect(workspaceConsentWords('Claude')).toBe('Giving Claude access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private Test case suggestions where the workspace allows them: only you see those, and only you can add one to a Test suite. Always within your own permissions. It can’t change anything in the workspace.')
+    expect(workspaceConsentWords('ChatGPT')).toMatch(/^Giving ChatGPT access/) // the assistant's own name
+    expect(workspaceConsentWords('Claude')).not.toMatch(/read-only|future (kinds of )?suggestions|any suggestion/) // reads, and Test case suggestions: nothing broader
   })
 })
 

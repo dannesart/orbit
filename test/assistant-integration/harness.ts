@@ -2,6 +2,7 @@
 // Netlify function's handler) against a disposable PGlite database, on loopback only, with a minimal
 // environment and the CIMD fixture standing in for the internet. Requires both builds first.
 import { type ChildProcess, spawn } from 'node:child_process'
+import { WORKSPACE_ACCESS_TERMS } from '../../shared/features/assistantAccess'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -144,6 +145,9 @@ export class Jar {
 }
 
 /** A browser request that never follows redirects. */
+/** A grant of workspace access (or Update access) as Personal settings sends it: PUT, naming the terms it shows. */
+export const accessRequest = (terms: unknown = WORKSPACE_ACCESS_TERMS): RequestInit => ({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ terms }) })
+
 export async function hop(jar: Jar, url: string, init: RequestInit = {}) {
   // Orbit's own pages call Orbit's API: the browser says so (Sec-Fetch-Site) on everything that changes something.
   const method = (init.method ?? 'GET').toUpperCase()

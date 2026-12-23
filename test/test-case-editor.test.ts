@@ -387,10 +387,10 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
     expect(editor).toMatch(/:note="suggestion \? SUGGESTED_VALUES_NOTE : undefined"/) // the drawer says the same, never the general note
     expect(editor).toMatch(/title="Dismiss this suggestion\?"/)
   })
-  it('tells the person, when they connect an assistant, what it may do with suggestions: only with their permission, and only they add them', () => {
+  it('tells the person, when they connect an assistant, what it may do with suggestions: only in workspaces they give it access to that allow it, and only they add them', () => {
     const consent = source('app/pages/connect/[uid].vue')
     expect(consent).toContain('<span>It can’t change anything in your workspaces.</span>')
     expect(consent).not.toMatch(/it can only read what each workspace allows/) // never contradicting it
-    expect(consent).toContain('With your permission, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.')
+    expect(consent).toContain('In workspaces you give it access to, and that allow it, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.')
   })
 })

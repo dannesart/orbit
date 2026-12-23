@@ -2,8 +2,9 @@
 // Test case for a Workflow, for the person the assistant acts for to review in Orbit: a suggestion, never a
 // Test case. Nothing joins a Test suite, runs or is judged until that person adds it there themselves, in
 // Orbit's own Test case editor. Authority is decided at every call, in the transaction that makes it
-// (server/utils/testCaseSuggestions.ts): the person's participation with their own consent to suggestions,
-// the workspace's policy, and the person's own authority to write that Workflow's Test cases.
+// (server/utils/testCaseSuggestions.ts): the person's workspace access, including Test case suggestions (its
+// consent record), the workspace's policy, and the person's own authority to write that Workflow's Test
+// cases. Nothing relies on the assistant asking its person first: Orbit decides every call itself.
 //
 // Safe to retry: the same suggestion sent again answers with the one already waiting. Access evidence, as
 // for every tool: one content-free log line per call.

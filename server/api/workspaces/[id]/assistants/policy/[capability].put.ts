@@ -1,7 +1,8 @@
 /**
- * The owner permits ({ enabled: true }) or stops permitting ({ enabled: false }) a capability to
- * assistants here. Permitting it lets no assistant in by itself; stopping refuses it from the next
- * access. Neither ends anyone's participation. Answers with the workspace's policy as it now stands.
+ * The owner or a steward permits ({ enabled: true }) or stops permitting ({ enabled: false }) a
+ * capability to assistants here. Permitting it lets no assistant in by itself; stopping refuses it from
+ * the next access. Neither ends anyone's workspace access. Answers with the workspace's policy as it now
+ * stands.
  */
 export default defineEventHandler(async (event) => {
   requireAssistantRuntime()

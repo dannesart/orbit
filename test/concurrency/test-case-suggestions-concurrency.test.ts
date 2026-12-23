@@ -7,9 +7,10 @@
 //   * Adding one suggestion twice at once (two tabs, a double click): one Test case; the other makes nothing.
 //   * Adding and dismissing at once: exactly one of them happens.
 import { randomUUID } from 'node:crypto'
+import { WORKSPACE_ACCESS_TERMS } from '../../shared/features/assistantAccess'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../../server/assistant/connections'
-import { allowSuggestions, allowWorkspace, setAssistantPolicy } from '../../server/utils/assistant-authority'
+import { allowWorkspace, setAssistantPolicy } from '../../server/utils/assistant-authority'
 import { createDefinition } from '../../server/utils/definitions'
 import { SUGGESTIONS_LOCK, SUGGESTIONS_WAITING_MAX, SUGGESTION_LOCK, dismissTestCaseSuggestion, suggestTestCase } from '../../server/utils/testCaseSuggestions'
 import { createTestCase } from '../../server/utils/testCases'
@@ -50,8 +51,7 @@ async function world() {
   const grantId = `grant-${randomUUID()}`
   const connection = await db.begin((tx) => createConnection(tx, { userId: M.id, issuer: ISSUER, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', grantId, scope: 'orbit:connect' }))
   await setAssistantPolicy(db, O.id, ws, 'suggest_test_cases', true)
-  await allowWorkspace(db, M.id, connection, ws, ISSUER)
-  await allowSuggestions(db, M.id, connection, ws, ISSUER)
+  await allowWorkspace(db, M.id, connection, ws, ISSUER, WORKSPACE_ACCESS_TERMS) // access, including suggestions
   const who = { issuer: ISSUER, grantId, userId: M.id }
   const content = (name = 'No first name') => ({ name, input: { definition, value: {} }, expectation: { kind: 'refused', reason: 'invalid_value', issues: [{ problem: 'missing', path: ['firstName'] }] } })
   const suggest = (s: Session, name?: string) => suggestTestCase(s.sql, who, ws, workflow, content(name))
