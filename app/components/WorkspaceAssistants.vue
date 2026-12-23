@@ -1,9 +1,10 @@
 <!--
   Workspace Settings → Assistants: what assistants may do in this workspace, the workspace's own
-  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases). Only the owner changes it;
-  everyone else sees it. Allowing something lets no assistant in by itself: each person decides where their own
-  assistants may take part, and whether they may suggest there, in Personal settings → Assistants. Stopping refuses it to every assistant here from now on (asked first),
-  without ending anyone's choice to let theirs take part: allowing it again permits it to them again.
+  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases). The owner and
+  stewards change it, every capability; members see it. Allowing something lets no assistant in by itself: each
+  person decides where their own assistants have access, in Personal settings → Assistants. Stopping refuses it to
+  every assistant here from now on (asked first), without ending anyone's access: allowing it again permits it to
+  them again.
 
   Everything shown comes from the server (server/utils/assistant-authority.ts), which also decides
   every change: nothing here is trusted. Read during server rendering, so the section doesn't appear
@@ -37,7 +38,7 @@ async function setPolicy(capability: string, action: string, enabled: boolean) {
   try {
     data.value = await $fetch<WorkspaceAssistantsView>(`${url.value}/policy/${capability}`, { method: 'PUT', body: { enabled } })
     notice.value = enabled
-      ? `Assistants may now ${action} here, where their own person lets them.`
+      ? `Assistants may now ${action} here, wherever their person has given them access.`
       : `Assistants can no longer ${action} here.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
@@ -68,7 +69,7 @@ function confirmDisable() {
         <p class="mt-1 text-sm text-pretty text-slate-500">
           {{ data.canChangePolicy
             ? 'Choose what assistants may do in this workspace.'
-            : 'What assistants may do in this workspace. Only the workspace’s owner can change this.' }}
+            : 'What assistants may do in this workspace. Only the workspace’s owner and stewards can change this.' }}
           Manage your own assistants in <NuxtLink :to="personalAssistants" class="link" data-personal-assistants-link>Personal settings</NuxtLink>.
         </p>
         <ul class="mt-4 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70" data-assistant-policy>
@@ -102,7 +103,7 @@ function confirmDisable() {
       <div class="animate-rise p-6">
         <h2 id="policy-off-title" class="text-lg font-semibold tracking-tight text-balance text-slate-900">Stop allowing {{ confirming?.label }}?</h2>
         <p id="policy-off-what" class="mt-2 text-sm text-pretty text-slate-600">
-          No assistant will be able to {{ confirming?.action }} in this workspace any more, starting now. People’s choice to let their assistants take part here stays: if you allow it again later, their assistants can {{ confirming?.action }} again.
+          No assistant will be able to {{ confirming?.action }} in this workspace any more, starting now. People’s choice to give their assistants access here stays: if it’s allowed again later, their assistants can {{ confirming?.action }} again.
         </p>
         <div class="mt-6 flex items-center justify-end gap-5">
           <button type="button" class="link px-1 py-2" @click="confirming = null">Cancel</button>

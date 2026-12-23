@@ -5,10 +5,9 @@
     available, not connected   Connect (how to connect it from the assistant) and an information toggle
     connected                  Connected, Disconnect (one confirmation) and an information toggle, and
                                beneath it Workspace access: one switch per workspace the person belongs
-                               to, for whether it may take part there, with what that workspace allows
-                               assistants now as quiet secondary words (never a control); and,
-                               where it takes part, a second switch: whether it may also
-                               suggest Test cases there, for the person to review
+                               to, for whether it has access there, with what that workspace allows
+                               assistants now as quiet secondary words (never a control); and, under
+                               access given earlier for reading only, a one-time Update access
     not available yet          a disabled Connect and an information toggle saying so (which assistants
                                can be connected is this deployment's configuration: `connectable`)
   A row is Connected only when the server holds a live connection for it: one the assistant completed
@@ -23,17 +22,18 @@
   never shows "not connected" for something it couldn't read.
 
   Workspace access is where (Personal settings), never what: what assistants may do in a workspace is
-  its owner's choice (Workspace Settings → Assistants). Turning a workspace on is the person's consent
-  to every ordinary read that workspace allows assistants, now and later, within their own access;
-  turning it off ends all of that assistant's access there. Suggestions are a separate consent, never
-  part of taking part: off until the person turns it on for that workspace, and ended with it. The
-  server decides every change.
+  its owner's and stewards' choice (Workspace Settings → Assistants). Turning a workspace on is the
+  person's one decision for that assistant there: every ordinary read the workspace allows assistants,
+  now and later, and private Test case suggestions where it allows them, within their own access (the
+  server makes the access and its suggestion consent together). Turning it off ends all of that
+  assistant's access there. Access given earlier for reading only stays so until the person updates it
+  (Update access, with what that adds said first). The server decides every change.
 -->
 <script setup lang="ts">
 import { statusOf } from '~/definitions/library'
 import {
   type AssistantConnection, type AssistantConnections, type CatalogueRow, type WorkspaceAccessRow,
-  catalogueRows, connectGuide, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, suggestionWords, unavailableWords, workspaceAccessRows, workspaceConsentWords,
+  catalogueRows, connectGuide, connectionAccess, connectionHistory, connectionStatus, endedConnections, sortConnections, unavailableWords, updateAccessWords, workspaceAccessRows, workspaceConsentWords,
 } from '~/utils/assistantConnections'
 
 const { data, error, pending, refresh } = await useAssistantConnections()
@@ -62,7 +62,7 @@ function stateOf(row: CatalogueRow) {
 function information(row: CatalogueRow) {
   if (row.connection) return `${connectionHistory(row.connection)}. ${connectionAccess(row.connection)} You can disconnect it at any time.`
   if (!row.available) return unavailableWords(row.name, rows.value)
-  return `You connect ${row.name} from ${row.name} itself, as a ${connectGuide(row.key, row.name).kind}; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants to read. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
+  return `You connect ${row.name} from ${row.name} itself, as a ${connectGuide(row.key, row.name).kind}; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants: reading, and private Test case suggestions only you can add to a Test suite. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
 }
 function subline(row: CatalogueRow) {
   if (row.connection) return `${row.connection.website} · ${connectionHistory(row.connection)}`
@@ -94,7 +94,7 @@ async function disconnect() {
   }
 }
 
-/** Lets the assistant take part in a workspace, or ends that: the server's answer is how it now stands. */
+/** Gives the assistant access to a workspace, or ends it: the server's answer is how it now stands. */
 async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessRow) {
   if (changing.value || !data.value) return
   changing.value = `${connection.id}:${w.id}`
@@ -103,7 +103,7 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
   try {
     const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}`, { method: w.on ? 'DELETE' : 'PUT' })
     data.value = { ...data.value, access }
-    notice.value = w.on ? `${connection.name} no longer has any access in ${w.name}.` : `${connection.name} may now take part in ${w.name}.`
+    notice.value = w.on ? `${connection.name} no longer has any access in ${w.name}.` : `${connection.name} now has access to ${w.name}.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
     problem.value = `That didn’t work for ${w.name}. Please try again.`
@@ -113,18 +113,16 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
   }
 }
 
-/** Lets the assistant, taking part in a workspace, also suggest Test cases there, or stops that: the server's answer is how it now stands. */
-async function setSuggestions(connection: AssistantConnection, w: WorkspaceAccessRow) {
+/** Update access: access given earlier for reading only comes to include Test case suggestions, as access given now does. */
+async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessRow) {
   if (changing.value || !data.value) return
-  changing.value = `${connection.id}:${w.id}:suggestions`
+  changing.value = `${connection.id}:${w.id}:update`
   notice.value = ''
   problem.value = ''
   try {
-    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: w.suggests ? 'DELETE' : 'PUT' })
+    const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: 'PUT' })
     data.value = { ...data.value, access }
-    notice.value = w.suggests
-      ? `${connection.name} no longer suggests Test cases in ${w.name}. Suggestions already waiting stay yours to review.`
-      : `${connection.name} may now suggest Test cases for you in ${w.name}.`
+    notice.value = `${connection.name}’s access to ${w.name} now includes Test case suggestions.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
     problem.value = `That didn’t work for ${w.name}. Please try again.`
@@ -193,7 +191,7 @@ async function setSuggestions(connection: AssistantConnection, w: WorkspaceAcces
             class="mt-2 ml-13 rounded-xl bg-slate-50 px-3 py-2 text-xs text-pretty text-slate-600 ring-1 ring-slate-200/70"
             data-assistant-information
           >{{ information(row) }}</p>
-          <!-- Workspace access: where this assistant may take part, one switch per workspace -->
+          <!-- Workspace access: where this assistant may take part, one switch per workspace, covering what it allows -->
           <section v-if="row.connection" class="mt-3 ml-13" :aria-labelledby="`workspace-access-${row.key}`" data-workspace-access>
             <h3 :id="`workspace-access-${row.key}`" class="text-sm font-medium text-slate-900">Workspace access</h3>
             <p class="mt-0.5 text-xs text-pretty text-slate-500" data-workspace-consent>{{ workspaceConsentWords(row.name) }}</p>
@@ -210,31 +208,37 @@ async function setSuggestions(connection: AssistantConnection, w: WorkspaceAcces
                   <WorkspaceAvatar :name="w.name" class="size-7 shrink-0 rounded-full text-xs" />
                   <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
-                    <p class="truncate text-xs text-slate-500" data-workspace-allows>{{ w.allows }}</p>
+                    <!-- What access here covers: wraps rather than cut, as it's what the person decides on -->
+                    <p class="text-xs text-pretty text-slate-500" data-workspace-allows>{{ w.allows }}</p>
                   </div>
                   <ToggleSwitch
                     :checked="w.on"
-                    :label="`Let ${row.name} take part in ${w.name}`"
+                    :label="`Give ${row.name} access to ${w.name}`"
                     :disabled="!!changing"
                     :busy="changing === `${row.connection.id}:${w.id}`"
                     data-workspace-access-toggle
                     @toggle="setWorkspace(row.connection, w)"
                   />
                 </div>
-                <!-- Suggestions: the person's own, separate consent, only where it takes part -->
-                <div v-if="w.on" class="mt-2.5 ml-10 flex items-center gap-3 border-t border-slate-200/70 pt-2.5" :data-workspace-suggestions="w.id" :data-workspace-suggestions-on="w.suggests">
-                  <div class="min-w-0 flex-1">
-                    <p class="text-sm text-slate-800">Suggest Test cases</p>
-                    <p class="text-xs text-pretty text-slate-500" data-workspace-suggestions-words>{{ suggestionWords(row.name, w) }}</p>
-                  </div>
-                  <ToggleSwitch
-                    :checked="w.suggests"
-                    :label="`Let ${row.name} suggest Test cases in ${w.name}`"
+                <!-- Access given earlier for reading only: updated once, explicitly, with what that adds said first -->
+                <div
+                  v-if="w.readOnly"
+                  class="mt-2.5 ml-10 flex flex-col items-start gap-2 border-t border-slate-200/70 pt-2.5 sm:flex-row sm:items-center sm:gap-3"
+                  :data-workspace-update="w.id"
+                >
+                  <p class="min-w-0 flex-1 text-xs text-pretty text-slate-600" data-workspace-update-words>{{ updateAccessWords(row.name, w) }}</p>
+                  <button
+                    type="button"
+                    class="btn-secondary btn-sm shrink-0"
                     :disabled="!!changing"
-                    :busy="changing === `${row.connection.id}:${w.id}:suggestions`"
-                    data-workspace-suggestions-toggle
-                    @toggle="setSuggestions(row.connection, w)"
-                  />
+                    :aria-busy="changing === `${row.connection.id}:${w.id}:update`"
+                    :aria-label="`Update ${row.name}’s access to ${w.name}`"
+                    data-workspace-update-button
+                    @click="updateAccess(row.connection, w)"
+                  >
+                    <Spinner v-if="changing === `${row.connection.id}:${w.id}:update`" />
+                    Update access
+                  </button>
                 </div>
               </li>
             </ul>

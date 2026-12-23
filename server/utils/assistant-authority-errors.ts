@@ -14,7 +14,7 @@ export function assistantAuthorityFailure(failure: AssistantAuthorityFailure) {
     case 'invalid_capability':
       return createError({ statusCode: 422, statusMessage: 'That isn’t something an assistant can be allowed to do here.', data: { reason: failure.reason } })
     case 'forbidden':
-      return createError({ statusCode: 403, statusMessage: 'Only the workspace’s owner can change what assistants may do here.', data: { reason: failure.reason } })
+      return createError({ statusCode: 403, statusMessage: 'Only the workspace’s owner and stewards can change what assistants may do here.', data: { reason: failure.reason } })
     case 'connection_not_found':
       return createError({ statusCode: 404, statusMessage: 'That assistant isn’t connected to your account.', data: { reason: failure.reason } })
     case 'not_taking_part':

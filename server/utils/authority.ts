@@ -18,11 +18,12 @@ import type { Role } from './workspaces'
  * own authority, never beyond it. It may use a capability there only while, at the moment of access,
  * its connection is live, its person is a member (under the same membership it was allowed in under)
  * whose own permissions cover the capability (mayUseAssistantCapability), the workspace's policy
- * permits it now (mayChangeAssistantPolicy: the owner decides; disabled by default; permitting it
- * lets no assistant in), and the person has allowed that connection to take part there (owners too).
- * Participation covers ordinary read capabilities only, never other classes. The policy changes
- * effective authority at once, both ways, and never ends a participation; ending it, losing
- * membership or disconnecting ends it, and rejoining or connecting again restores nothing.
+ * permits it now (mayChangeAssistantPolicy: the owner and stewards decide; disabled by default;
+ * permitting it lets no assistant in), and the person has given that connection access there (owners
+ * too). Access covers ordinary reads and, through its consent record, Suggest Test cases: never other
+ * classes. The policy changes effective authority at once, both ways, and never ends anyone's access;
+ * turning it off, losing membership or disconnecting ends it, and rejoining or connecting again
+ * restores nothing.
  */
 
 /** Someone's standing in one workspace. */
@@ -117,17 +118,19 @@ export function mayEditKnowledge(actor: Standing): boolean {
 /**
  * What a workspace may permit assistants to do, each named explicitly, with its class
  * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in the
- * policy CHECK: migrations 014, 016, 018, 025, 026): no policy made before it covers it, so the owner decides whether
- * to permit it. There is no "all".
+ * policy CHECK: migrations 014, 016, 018, 025, 026): no policy made before it covers it, so the owner and stewards
+ * decide whether to permit it. There is no "all".
  */
 export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows' | 'suggest_test_cases'
 
 /**
- * Whether `actor` may change which capabilities the workspace permits to assistants: the owner only.
- * Permitting a capability lets no assistant in: each person decides where their own may take part.
+ * Whether `actor` may change which capabilities the workspace permits to assistants: the owner and
+ * stewards, for every capability, as they govern the workspace's other shared things (its Knowledge,
+ * its Definitions). Members see the policy but can't change it. Permitting a capability lets no
+ * assistant in: each person decides where their own may take part.
  */
 export function mayChangeAssistantPolicy(actor: Standing): boolean {
-  return actor.owner
+  return actor.owner || actor.role === 'admin'
 }
 
 /**
@@ -199,7 +202,7 @@ export const SQL_MAY = {
   /** Making a Knowledge document in `w`, or a new revision of one (mayEditKnowledge). */
   editKnowledge: `(${IS_OWNER} OR m.role = 'admin')`,
   /** Changing `w`'s assistant policy (mayChangeAssistantPolicy). */
-  changeAssistantPolicy: IS_OWNER,
+  changeAssistantPolicy: `(${IS_OWNER} OR m.role = 'admin')`,
 } as const
 
 /** mayUseAssistantCapability, for the member `m` of workspace `w`. */

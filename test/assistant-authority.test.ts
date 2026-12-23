@@ -1,8 +1,9 @@
 // Workspace assistant authority (migrations 014–016), on Orbit's real migrations (PGlite), as the
 // least-privileged orbit_app. A connection is identity, not authority. Personal settings decides WHERE
-// (the person lets their own connection take part in a workspace), the workspace decides WHAT (its
-// owner's policy), and Orbit enforces both, with the person's own permissions, at every access.
-// Participation covers ordinary reads only; the policy changes effective access without ending it;
+// (the person gives their own connection access to a workspace), the workspace decides WHAT (its owner's
+// and stewards' policy), and Orbit enforces both, with the person's own permissions, at every access.
+// Participation covers ordinary reads (and, through the consent record made with it, exactly Suggest Test
+// cases: test/test-case-suggestions.test.ts); the policy changes effective access without ending it;
 // ending it, losing membership or disconnecting ends it, and nothing brings it back by itself.
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -64,9 +65,9 @@ const participations = async (connectionId: string, workspaceId: string) =>
     SELECT ended_reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${connectionId} AND workspace_id = ${workspaceId} ORDER BY granted_at, id`).map((r) => r.ended_reason)
 
 describe('authority rules', () => {
-  it('lets only the owner change the policy; every member may use Read Definitions and Read Features themselves', () => {
+  it('lets the owner and stewards change the policy, members not; every member may use Read Definitions and Read Features themselves', () => {
     expect(mayChangeAssistantPolicy({ userId: 'o', role: 'admin', owner: true })).toBe(true)
-    expect(mayChangeAssistantPolicy({ userId: 's', role: 'admin', owner: false })).toBe(false)
+    expect(mayChangeAssistantPolicy({ userId: 's', role: 'admin', owner: false })).toBe(true)
     expect(mayChangeAssistantPolicy({ userId: 'm', role: 'member', owner: false })).toBe(false)
     for (const role of ['admin', 'member'] as const) {
       for (const capability of [READ, FEATURES, KNOWLEDGE, WORKFLOWS]) expect(mayUseAssistantCapability({ userId: 'x', role, owner: false }, capability)).toBe(true)
@@ -78,9 +79,15 @@ describe('authority rules', () => {
     // The ordinary reads, and Suggest Test cases: a class of its own, which participation alone never covers.
     expect(ASSISTANT_CAPABILITIES.map((c) => [c.capability, c.class])).toEqual([[READ, 'read'], [FEATURES, 'read'], [KNOWLEDGE, 'read'], [WORKFLOWS, 'read'], [SUGGEST, 'suggest']])
     expect(participationCovers(SUGGEST)).toBe(false)
-    expect(SUGGESTION_CONSENT_COVERS).toEqual(['suggest'])
+    // The suggestion consent record covers exactly Suggest Test cases: named, never the class. A suggestion
+    // type introduced later, as it would be described, isn't covered by any consent given before it.
+    expect(SUGGESTION_CONSENT_COVERS).toEqual([SUGGEST])
     expect(suggestionConsentCovers(SUGGEST)).toBe(true)
     for (const c of [READ, FEATURES, KNOWLEDGE, WORKFLOWS]) expect(suggestionConsentCovers(c)).toBe(false)
+    const later = { capability: 'suggest_knowledge_changes', class: 'suggest' as const }
+    expect(suggestionConsentCovers(later.capability, [...ASSISTANT_CAPABILITIES, later])).toBe(false)
+    expect(participationCovers(later.capability, [...ASSISTANT_CAPABILITIES, later])).toBe(false)
+    for (const unknown of ['suggest', 'all', '', null, undefined, 'toString']) expect(suggestionConsentCovers(unknown)).toBe(false)
     expect(participationCovers(KNOWLEDGE)).toBe(true)
     expect(participationCovers(WORKFLOWS)).toBe(true)
     expect(participationCovers(READ)).toBe(true)
@@ -97,7 +104,7 @@ describe('authority rules', () => {
 })
 
 describe('workspace policy', () => {
-  it('is disabled by default, changed only by the owner, and enabling it lets no assistant in by itself', async () => {
+  it('is disabled by default, changed by the owner and stewards (members not), and enabling it lets no assistant in by itself', async () => {
     const w = await world()
     expect(await getWorkspaceAssistants(sql(), w.member, w.ws)).toEqual({ canChangePolicy: false, policy: [
       expect.objectContaining({ capability: READ, label: 'Read Definitions', enabled: false }),
@@ -106,15 +113,25 @@ describe('workspace policy', () => {
       expect.objectContaining({ capability: WORKFLOWS, label: 'Read Workflows', enabled: false }), // a new capability: disabled until the owner permits it
       expect.objectContaining({ capability: SUGGEST, label: 'Suggest Test cases', enabled: false }),
     ] })
-    for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, FEATURES, true), who).toEqual({ ok: false, reason: 'forbidden' })
-    expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
-    expect(await setAssistantPolicy(sql(), w.member, w.ws, READ, true)).toEqual({ ok: false, reason: 'forbidden' })
+    for (const capability of [READ, FEATURES, KNOWLEDGE, WORKFLOWS, SUGGEST]) {
+      expect(await setAssistantPolicy(sql(), w.member, w.ws, capability, true), capability).toEqual({ ok: false, reason: 'forbidden' })
+    }
     expect(await setAssistantPolicy(sql(), w.member, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
+    expect((await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).length).toBe(0)
+    // A steward may permit and stop permitting every capability, each recorded as theirs.
+    for (const capability of [FEATURES, KNOWLEDGE, WORKFLOWS, SUGGEST]) {
+      expect(await setAssistantPolicy(sql(), w.steward, w.ws, capability, true), capability).toEqual({ ok: true, capability, enabled: true })
+      expect(await setAssistantPolicy(sql(), w.steward, w.ws, capability, false), capability).toEqual({ ok: true, capability, enabled: false })
+    }
+    expect(await sql()<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws} AND enabled_by = ${w.steward} AND disabled_by = ${w.steward}`).toEqual([{ n: 4 }])
+    expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!.canChangePolicy).toBe(true)
+    expect((await getWorkspaceAssistants(sql(), w.member, w.ws))!.canChangePolicy).toBe(false)
     expect(await setAssistantPolicy(sql(), await person('Outsider'), w.ws, READ, true)).toEqual({ ok: false, reason: 'not_found' })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, 'all', true)).toEqual({ ok: false, reason: 'invalid_capability' })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)).toEqual({ ok: true, capability: READ, enabled: true })
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)).toMatchObject({ ok: true }) // already: nothing changes
-    expect((await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws}`).length).toBe(1)
+    expect((await sql()`SELECT 1 FROM orbit.workspace_assistant_policies WHERE workspace_id = ${w.ws} AND disabled_at IS NULL`).length).toBe(1) // one in force (the steward's earlier ones ended)
     for (const who of ['owner', 'steward', 'member'] as const) expect(await access(w[who], w.conn[who].grantId, w.ws), who).toBeNull()
     expect((await getWorkspaceAssistants(sql(), w.owner, w.ws))!.canChangePolicy).toBe(true)
     expect(await getWorkspaceAssistants(sql(), await person('Outsider'), w.ws)).toBeNull()
@@ -312,9 +329,9 @@ describe('what the person sees in Personal settings', () => {
       { id: w.ws, name: 'W', allows: [{ capability: READ, label: 'Read Definitions' }], allowsSuggestions: false },
       { id: zed, name: 'zed', allows: [], allowsSuggestions: false },
     ])
-    expect(seen.participations).toEqual(expect.arrayContaining([
-      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String), suggests: false },
-      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String), suggests: false },
+    expect(seen.participations).toEqual(expect.arrayContaining([ // access given now includes suggestions, wherever the workspace permits them
+      { connectionId: w.conn.member.id, workspaceId: w.ws, since: expect.any(String), includesSuggestions: true },
+      { connectionId: w.conn.member.id, workspaceId: zed, since: expect.any(String), includesSuggestions: true },
     ]))
     expect(seen.participations).toHaveLength(2)
     expect(JSON.stringify(seen)).not.toMatch(/description|owner|member|email/) // nothing about the workspaces beyond this
@@ -323,7 +340,7 @@ describe('what the person sees in Personal settings', () => {
 })
 
 describe('ownership and deletion', () => {
-  it('a transfer of ownership keeps the policy and every participation: the policy belongs to the workspace, the owner only governs it', async () => {
+  it('a transfer of ownership keeps the policy and every participation: the policy belongs to the workspace, its owner and stewards govern it', async () => {
     const w = await world()
     await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)
     await allow(w.member, w.conn.member.id, w.ws)
@@ -334,8 +351,11 @@ describe('ownership and deletion', () => {
     expect(await access(w.member, w.conn.member.grantId, w.ws)).not.toBeNull()
     expect(await access(w.owner, w.conn.owner.grantId, w.ws)).not.toBeNull() // the former owner is still a member
     expect((await getWorkspaceAssistants(sql(), w.steward, w.ws))!).toMatchObject({ canChangePolicy: true, policy: [{ capability: READ, enabled: true }, { capability: FEATURES, enabled: false }, { capability: KNOWLEDGE, enabled: false }, { capability: WORKFLOWS, enabled: false }, { capability: SUGGEST, enabled: false }] })
+    expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true }) // the new owner
+    expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, true)).toMatchObject({ ok: true }) // the former owner, a steward now
+    const [m] = await sql()<{ id: string }[]>`SELECT id FROM orbit.memberships WHERE workspace_id = ${w.ws} AND user_id = ${w.owner}`
+    await sql()`UPDATE orbit.memberships SET role = 'member' WHERE id = ${m!.id}` // and once a member: no more
     expect(await setAssistantPolicy(sql(), w.owner, w.ws, READ, false)).toEqual({ ok: false, reason: 'forbidden' })
-    expect(await setAssistantPolicy(sql(), w.steward, w.ws, READ, false)).toMatchObject({ ok: true })
     expect(await participations(w.conn.member.id, w.ws)).toEqual([null])
   })
 
@@ -518,12 +538,12 @@ describe('Read Knowledge', () => {
     expect(await participations(w.conn.member.id, w.ws)).toEqual([null])
   })
 
-  it('is only the owner’s to permit, and is covered by a participation given before it was', async () => {
+  it('is the owner’s and stewards’ to permit (a member’s not), and is covered by a participation given before it was', async () => {
     const w = await world()
     await allow(w.member, w.conn.member.id, w.ws)
-    for (const who of ['steward', 'member'] as const) expect(await setAssistantPolicy(sql(), w[who], w.ws, KNOWLEDGE, true), who).toEqual({ ok: false, reason: 'forbidden' })
+    expect(await setAssistantPolicy(sql(), w.member, w.ws, KNOWLEDGE, true)).toEqual({ ok: false, reason: 'forbidden' })
     expect(await can(w, 'member', KNOWLEDGE)).toBeNull()
-    await setAssistantPolicy(sql(), w.owner, w.ws, KNOWLEDGE, true)
+    await setAssistantPolicy(sql(), w.steward, w.ws, KNOWLEDGE, true)
     expect(await can(w, 'member', KNOWLEDGE)).not.toBeNull()
     expect(await can(w, 'steward', KNOWLEDGE)).toBeNull() // not taking part: the policy alone lets no assistant in
   })

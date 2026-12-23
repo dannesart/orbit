@@ -1,7 +1,9 @@
 /**
- * Personal settings → Assistants: the signed-in person allows their own connected assistant to take
- * part in one of their workspaces: every ordinary read the workspace permits, now and later, within
- * their own permissions there. Takes no body. Answers with their workspace access as it now stands.
+ * Personal settings → Assistants: the signed-in person gives their own connected assistant access to one
+ * of their workspaces: every ordinary read the workspace permits, now and later, and private Test case
+ * suggestions wherever it permits them, within their own permissions there (the access and its suggestion
+ * consent record, made together). Access already in force stays as it was given. Takes no body. Answers
+ * with their workspace access as it now stands.
  */
 export default defineEventHandler(async (event) => {
   const runtime = requireAssistantRuntime()

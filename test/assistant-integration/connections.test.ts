@@ -510,12 +510,13 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(html).toMatch(/data-assistant-history-item="disconnected"/) // history, apart from the catalogue
     })
 
-    it('separates what from where: the owner’s policy in Workspace Settings, each person’s workspace access in Personal settings', async () => {
+    it('separates what from where: the owner’s and stewards’ policy in Workspace Settings, each person’s workspace access in Personal settings', async () => {
       const owner = await person('ws-owner')
+      const steward = await person('ws-steward')
       const member = await person('ws-member')
       const outsider = await person('ws-outsider')
       const ws = (await createWorkspace(db.sql, owner.id, 'Shared')).id
-      await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws}, 'member')`
+      await db.sql`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${member.id}, ${ws}, 'member'), (${steward.id}, ${ws}, 'admin')`
       const json = (body: unknown) => ({ headers: { 'content-type': 'application/json', origin: issuer }, body: JSON.stringify(body) })
       const api = async (who: { jar: () => Jar }, path = '', init: RequestInit = {}) => {
         const res = await hop(who.jar(), `${issuer}/api/workspaces/${ws}/assistants${path}`, init)
@@ -533,7 +534,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const tokens = (await exchange(done.code!, done.verifier)).body
       const [connection] = await member.connections()
 
-      // Workspace Settings → Assistants: the policy only. Only the owner changes it.
+      // Workspace Settings → Assistants: the policy only. The owner and stewards change it; members see it.
       expect((await api(outsider)).status).toBe(404)
       expect((await api(member)).body).toEqual({
         canChangePolicy: false,
@@ -542,10 +543,21 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           { capability: 'read_features', label: 'Read Features', action: 'read Feature specifications', description: 'Discover and read Feature specifications.', enabled: false },
           { capability: 'read_knowledge', label: 'Read Knowledge', action: 'read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false },
           { capability: 'read_workflows', label: 'Read Workflows', action: 'read Workflows, their runs and Test results', description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.', enabled: false },
-          { capability: 'suggest_test_cases', label: 'Suggest Test cases', action: 'suggest Test cases', description: 'Prepare Test cases for a Workflow, which only the person who asked sees and reviews. Nothing joins a Test suite until they add it. Each person also decides whether their own assistant may suggest.', enabled: false },
+          { capability: 'suggest_test_cases', label: 'Suggest Test cases', action: 'suggest Test cases', description: 'Prepare Test cases for a Workflow, which only the person who asked sees and reviews. Nothing joins a Test suite until they add it.', enabled: false },
         ],
       })
-      expect((await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).body.data.reason).toBe('forbidden')
+      const refused = await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })
+      expect(refused.status).toBe(403)
+      expect(refused.body).toMatchObject({ statusMessage: 'Only the workspace’s owner and stewards can change what assistants may do here.', data: { reason: 'forbidden' } })
+      expect(await settings(member, '?section=assistants')).not.toMatch(/data-policy-toggle/)
+      // A steward may change every capability, and is offered the switches to.
+      expect((await api(steward)).body.canChangePolicy).toBe(true)
+      expect((await settings(steward, '?section=assistants')).match(/data-policy-toggle/g)).toHaveLength(5)
+      for (const enabled of [true, false]) {
+        const changed = await api(steward, '/policy/suggest_test_cases', { method: 'PUT', ...json({ enabled }) })
+        expect(changed.status).toBe(200)
+        expect(changed.body.policy.find((p: any) => p.capability === 'suggest_test_cases').enabled).toBe(enabled)
+      }
       // The per-capability authorization routes are gone.
       expect((await api(member, `/${connection!.id}/authorizations/read_definitions`, { method: 'POST' })).status).toBe(404)
       const html = await settings(member)
@@ -576,12 +588,19 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       // Taking part while the workspace allows nothing yet: their choice, which gives no access yet.
       const allowed = await personal(member, where, { method: 'PUT' })
       expect(allowed.status).toBe(200)
-      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String), suggests: false }] })
+      // Access given now includes Test case suggestions wherever the workspace permits them: one decision.
+      expect(allowed.body).toEqual({ workspaces: [{ id: ws, name: 'Shared', allows: [], allowsSuggestions: false }], participations: [{ connectionId: connection!.id, workspaceId: ws, since: expect.any(String), includesSuggestions: true }] })
+      const [made] = await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
+         WHERE a.connection_id = ${connection!.id} AND s.ended_at IS NULL`
+      expect(made!.n).toBe(1) // made with the access
       let page = await personalPage(member)
       expect(page).toMatch(new RegExp(`data-workspace-access-row="${ws}"[^>]*data-workspace-access-on="true"`))
       expect(page).toContain('Allows nothing yet')
-      expect(page).toMatch(/data-workspace-consent[^>]*>Allow Claude to use current and future read-only capabilities permitted by each workspace, within your own permissions\./)
-      expect(page).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Let Claude take part in Shared"/)
+      expect(page).toMatch(/data-workspace-consent[^>]*>Giving Claude access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private Test case suggestions where the workspace allows them: only you see those, and only you can add one to a Test suite\. Always within your own permissions\. It can’t change anything in the workspace\./)
+      expect(page).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Give Claude access to Shared"/)
+      expect(page).not.toMatch(/data-workspace-suggestions|data-workspace-update/) // one switch, and nothing to update
+      expect(page.match(/role="switch"/g)).toHaveLength(1)
 
       // The owner allows Read Definitions: shown to the member as what Shared allows, never as a control of theirs.
       expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
@@ -1216,7 +1235,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(logs).not.toMatch(/Lovelace|SECRET|Store Candidate|Keeps a candidate/)
       })
 
-      it('suggests Test cases only with the owner’s permission and the person’s own consent: private, safe to retry, never a Test case until they add it in Orbit', async () => {
+      it('suggests Test cases only where the workspace permits it and the person’s access includes it: private, safe to retry, never a Test case until they add it in Orbit', async () => {
         const VALUE = 'Illustrative-Grace-VALUE'
         const owner = await person('s-owner')
         const maker = await person('s-maker')
@@ -1258,7 +1277,12 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(instructions).toMatch(/A suggestion is not a Test case/)
         expect(instructions).toMatch(/Use illustrative Values only/)
         const personal = (method: 'PUT' | 'DELETE', path = '') => hop(maker.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${A}${path}`, { method })
-        expect((await personal('PUT')).status).toBe(200)
+        // Its access to A was given before suggestions were part of it: for reading only, as recorded then (no consent record).
+        await db.sql`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+                     SELECT ${connection!.id}, ${maker.id}, ${A}, m.id FROM orbit.memberships m WHERE m.user_id = ${maker.id} AND m.workspace_id = ${A}`
+        const readOnly = await personal('PUT') // turning it on again while it's on: nothing changes
+        expect(readOnly.status).toBe(200)
+        expect(((await readOnly.json()) as { participations: { workspaceId: string; includesSuggestions: boolean }[] }).participations).toEqual([expect.objectContaining({ workspaceId: A, includesSuggestions: false })])
         await setAssistantPolicy(db.sql, owner.id, A, 'read_workflows', true)
         const workspaces = async () => (await call(client, 'list_workspaces')).structuredContent.workspaces
         const args = (over: Record<string, unknown> = {}) => ({
@@ -1268,16 +1292,21 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         })
         const notAvailable = /not authorized to suggest Test cases there/
 
-        // 1. Nothing gained automatically: taking part, a read permitted, even the owner's permission: no suggestion without the person's own consent.
+        // 1. Nothing gained automatically: access for reading, a read permitted, even the workspace's permission: no suggestion until the person updates their access.
         expect(refusedText(await call(client, 'suggest_test_case', args()))).toMatch(notAvailable)
         await setAssistantPolicy(db.sql, owner.id, A, 'suggest_test_cases', true)
         expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Suggestions', capabilities: ['read_workflows'] }])
         expect(refusedText(await call(client, 'suggest_test_case', args()))).toMatch(notAvailable)
 
-        // 2. The person lets it suggest there (Personal settings): now, and only now.
-        const consented = await personal('PUT', '/suggestions')
-        expect(consented.status, await consented.clone().text()).toBe(200)
-        expect(((await consented.json()) as { participations: { workspaceId: string; suggests: boolean }[] }).participations).toEqual([expect.objectContaining({ workspaceId: A, suggests: true })])
+        const accessPage = await (await hop(maker.jar(), `${issuer}/settings/assistants`)).text()
+        expect(accessPage).toMatch(new RegExp(`data-workspace-update="${A}"`))
+        expect(accessPage).toContain('Claude’s access here covers reading only. Update it to also let Claude prepare private Test case suggestions here: only you see them, and only you can add one to a Test suite.')
+        expect(accessPage).toMatch(/data-workspace-update-button[^>]*>[\s\S]*?Update access/)
+        // 2. The person updates their access (Personal settings, Update access): now, and only now.
+        const updated = await personal('PUT', '/suggestions')
+        expect(updated.status, await updated.clone().text()).toBe(200)
+        expect(((await updated.json()) as { participations: { workspaceId: string; includesSuggestions: boolean }[] }).participations).toEqual([expect.objectContaining({ workspaceId: A, includesSuggestions: true })])
+        expect(await (await hop(maker.jar(), `${issuer}/settings/assistants`)).text()).not.toMatch(/data-workspace-update=/)
         expect(await workspaces()).toEqual([{ workspaceId: A, name: 'Suggestions', capabilities: ['read_workflows', 'suggest_test_cases'] }])
         const first = await call(client, 'suggest_test_case', args())
         expect(first.isError, first.content[0]?.text).toBeFalsy()
@@ -1346,12 +1375,15 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(204)
         expect((await api(maker, `/suggestions/${secondId}`, { method: 'DELETE' })).status).toBe(404)
 
-        // 8. The person turns suggestions off: refused at the very next call; what already waits stays theirs.
+        // 8. No separate switch to turn suggestions off any more: the person turns the workspace off. Refused at the very
+        // next call; what already waits stays theirs.
         const third = await call(client, 'suggest_test_case', args({ name: 'Still waiting' }))
         expect(third.isError).toBeFalsy()
-        expect((await personal('DELETE', '/suggestions')).status).toBe(200)
+        expect((await personal('DELETE', '/suggestions')).status).not.toBe(200) // that route is gone
+        expect((await call(client, 'suggest_test_case', args({ name: 'Still allowed' }))).isError).toBeFalsy()
+        expect((await personal('DELETE')).status).toBe(200)
         expect(refusedText(await call(client, 'suggest_test_case', args({ name: 'After turning it off' })))).toMatch(notAvailable)
-        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { name: string }[] }).suggestions.map((x) => x.name)).toEqual(['Still waiting'])
+        expect(((await (await api(maker, '/suggestions')).json()) as { suggestions: { name: string }[] }).suggestions.map((x) => x.name).sort()).toEqual(['Still allowed', 'Still waiting'])
         await client.close().catch(() => {})
 
         // Access evidence: content-free, with the capability each call needed.

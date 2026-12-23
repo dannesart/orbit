@@ -54,6 +54,10 @@ const allow = (w: World, s: Pick<Session, 'sql'> = A) => allowWorkspace(s.sql, w
 const access = (w: World) => assistantWorkspaceAuthority(pg.admin, { issuer: ISSUER, grantId: w.grantId, userId: w.member, workspaceId: w.ws, capability: READ })
 const reasons = async (w: World) => (await pg.admin<{ ended_reason: string | null }[]>`
   SELECT ended_reason FROM orbit.assistant_workspace_participations WHERE connection_id = ${w.connection} AND workspace_id = ${w.ws} ORDER BY granted_at, id`).map((r) => r.ended_reason)
+/** The suggestion consent records made with that access (always together with it): null while in force, else why it ended. */
+const consents = async (w: World) => (await pg.admin<{ ended_reason: string | null }[]>`
+  SELECT s.ended_reason FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
+   WHERE a.connection_id = ${w.connection} AND a.workspace_id = ${w.ws} ORDER BY s.granted_at, s.id`).map((r) => r.ended_reason)
 
 /** X takes a row lock in its own open transaction, until released. */
 async function hold(table: string, id: string, mode = 'FOR UPDATE') {
@@ -80,6 +84,7 @@ describe('allowing while the person is removed', () => {
     expect(await allowing).toEqual({ ok: true })
     await removing
     expect(await reasons(w)).toEqual(['membership_ended'])
+    expect(await consents(w)).toEqual(['participation_ended']) // made with the access, ended with it
     expect(await access(w)).toBeNull()
     await pg.admin`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${w.member}, ${w.ws}, 'member')`
     expect(await access(w)).toBeNull()
@@ -96,6 +101,7 @@ describe('allowing while the person is removed', () => {
     await removing
     expect(await allowing).toEqual({ ok: false, reason: 'not_found' })
     expect(await reasons(w)).toEqual([])
+    expect(await consents(w)).toEqual([]) // neither
     expect(await access(w)).toBeNull()
   })
 })
@@ -112,6 +118,7 @@ describe('allowing while the assistant is disconnected', () => {
     expect(await allowing).toEqual({ ok: true })
     expect(await disconnecting).toMatchObject({ status: 'disconnected' })
     expect(await reasons(w)).toEqual(['connection_ended'])
+    expect(await consents(w)).toEqual(['participation_ended'])
     expect(await access(w)).toBeNull()
   })
 
@@ -126,6 +133,7 @@ describe('allowing while the assistant is disconnected', () => {
     expect(await disconnecting).toMatchObject({ status: 'disconnected' })
     expect(await allowing).toEqual({ ok: false, reason: 'connection_not_found' })
     expect(await reasons(w)).toEqual([])
+    expect(await consents(w)).toEqual([])
   })
 })
 
@@ -146,11 +154,12 @@ describe('allowing while the policy changes', () => {
 })
 
 describe('many changes at once', () => {
-  it('keeps one participation in force when the same one is given from many requests at once', async () => {
+  it('keeps one participation in force, with one consent record, when the same one is given from many requests at once', async () => {
     const w = await world()
     const outcomes = await Promise.all(racers.map((s) => allow(w, s)))
     expect(outcomes.every((o) => o.ok)).toBe(true)
     expect(await reasons(w)).toEqual([null])
+    expect(await consents(w)).toEqual([null])
     expect(await access(w)).not.toBeNull()
   })
 

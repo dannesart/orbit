@@ -18,7 +18,7 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  *
  * Making one (an assistant, Suggest Test cases): every authority condition at that moment, in one
  * transaction (assistantWorkspaceAuthority: a live connection, membership, the workspace's policy, the
- * person's participation with their suggestion consent), and the person may write this Workflow's Test
+ * person's workspace access including Test case suggestions: its consent record), and the person may write this Workflow's Test
  * cases themselves (mayEditWorkflowDraft): checked first, and again inside the statement that writes.
  * Checked as a Test case revision is (parseTestCaseContent, an exact Definition version of this
  * workspace's), at most SUGGESTION_MAX_BYTES as compact JSON, at most SUGGESTIONS_WAITING_MAX waiting per

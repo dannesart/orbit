@@ -4,7 +4,7 @@
   is named by Orbit, from the verified web address it connects from, never by a name it gives itself.
   What it may do is said plainly: connecting grants no workspace access; the person then chooses the
   workspaces it may take part in (Personal settings), and there it may use only what each allows
-  assistants to read; it changes nothing.
+  assistants (reading, and private Test case suggestions only the person can add); it changes nothing.
 
   States: loading; ready (Connect / Cancel); unavailable (not an assistant Orbit connects with); expired (start
   again from the assistant); answering (on to the assistant). Each request is answered once.
@@ -103,7 +103,7 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3" data-connect-suggestions>
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">+</span>
-          <span>With your permission, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.</span>
+          <span>In workspaces you give it access to, and that allow it, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">↺</span>

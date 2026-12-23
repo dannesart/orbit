@@ -273,22 +273,17 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       const workspaces = async (c: Client) => (await call(c, 'list_workspaces')).structuredContent.workspaces
       const there = (capabilities: string[]) => [{ workspaceId: ws, name: 'Together', capabilities }]
 
-      // Claude takes part: ChatGPT gains nothing from it.
-      expect((await personal(idOf('Claude'), 'PUT')).status).toBe(200)
-      expect(await workspaces(claudeMcp)).toEqual(there(['read_workflows']))
-      expect(await workspaces(chatgptMcp)).toEqual([])
-      // ChatGPT takes part by its own switch.
-      expect((await personal(idOf('ChatGPT'), 'PUT')).status).toBe(200)
-      expect(await workspaces(chatgptMcp)).toEqual(there(['read_workflows']))
-      // Claude may suggest; ChatGPT may not, until the person lets it too.
+      // Claude gets access, which includes suggestions here: ChatGPT gains nothing from it.
       const args = { workspaceId: ws, workflowId: wf, name: 'Ada is welcomed', given: { definitionId: defined.definition.id, version: 1, value: { firstName: 'Ada' } }, expectation: { kind: 'succeeds' } }
-      expect((await personal(idOf('Claude'), 'PUT', '/suggestions')).status).toBe(200)
+      expect((await personal(idOf('Claude'), 'PUT')).status).toBe(200)
       expect(await workspaces(claudeMcp)).toEqual(there(['read_workflows', 'suggest_test_cases']))
-      expect(await workspaces(chatgptMcp)).toEqual(there(['read_workflows']))
+      expect(await workspaces(chatgptMcp)).toEqual([])
       const refused = await call(chatgptMcp, 'suggest_test_case', args)
       expect(refused.isError).toBe(true)
       expect(text(refused)).toMatch(/not authorized to suggest Test cases there/)
-      expect((await personal(idOf('ChatGPT'), 'PUT', '/suggestions')).status).toBe(200)
+      // ChatGPT gets access by its own switch: reads and suggestions, as the workspace permits.
+      expect((await personal(idOf('ChatGPT'), 'PUT')).status).toBe(200)
+      expect(await workspaces(chatgptMcp)).toEqual(there(['read_workflows', 'suggest_test_cases']))
       const suggested = await call(chatgptMcp, 'suggest_test_case', args)
       expect(suggested.isError, text(suggested)).toBeFalsy()
       const id = suggested.structuredContent.suggestionId

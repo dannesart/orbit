@@ -1,9 +1,10 @@
 // Test case suggestions (Mission 10.2, migration 026), on Orbit's real migrations (PGlite). Orbit's domain
 // functions run as orbit_app, as the server runs them; the database's own guarantees are tried directly (as
 // orbit_app, and as the superuser where only a trigger stands in the way).
-//   * Nothing until everything holds: the owner's policy, the person's participation AND their own consent
-//     to suggestions, and their own authority over the Workflow's Test cases. No existing participation
-//     gains anything.
+//   * Nothing until everything holds: the workspace's policy, the person's workspace access including
+//     suggestions (access and its consent record, made together: both or neither), and their own authority
+//     over the Workflow's Test cases. Access given earlier for reading only gains nothing until its person
+//     updates it.
 //   * A suggestion is not a Test case: never in the suite, its status or a run. Private to its person.
 //   * Safe to retry; bounded (64 KiB, 20 waiting per person and Workflow).
 //   * The Workflow's Input as it was then is recorded; a change is explained, never applied.
@@ -12,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createConnection } from '../server/assistant/connections'
 import {
-  allowSuggestions, allowWorkspace, assistantWorkspaceCapabilities, endSuggestions, endWorkspace, getPersonalWorkspaceAccess, setAssistantPolicy,
+  allowSuggestions, allowWorkspace, assistantWorkspaceAuthority, assistantWorkspaceCapabilities, endWorkspace, getPersonalWorkspaceAccess, setAssistantPolicy,
 } from '../server/utils/assistant-authority'
 import { createDefinition, createDefinitionVersion } from '../server/utils/definitions'
 import {
@@ -70,67 +71,104 @@ async function world(db = app.sql) {
     revision = saved.workflow.draft.revision
   }
   await startWith(person1)
-  /** Everything for `p`'s assistant to suggest here: the owner's policy, `p`'s participation and their consent to suggestions. */
+  /** Everything for `p`'s assistant to suggest here: the workspace's policy, and `p`'s workspace access (which includes suggestions). */
   const enable = async (p: { id: string; connectionId: string }) => {
     expect(await setAssistantPolicy(db, owner.id, ws, SUGGEST, true)).toMatchObject({ ok: true })
     expect(await allowWorkspace(db, p.id, p.connectionId, ws, ISSUER)).toEqual({ ok: true })
-    expect(await allowSuggestions(db, p.id, p.connectionId, ws, ISSUER)).toEqual({ ok: true })
   }
+  /** Access as it was given before suggestions were part of it, for reading only: a participation without a consent record. */
+  const olderAccess = async (p: { id: string; connectionId: string }) => (await db<{ id: string }[]>`
+    INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+    SELECT ${p.connectionId}, ${p.id}, ${ws}, m.id FROM orbit.memberships m WHERE m.user_id = ${p.id} AND m.workspace_id = ${ws}
+    RETURNING id`)[0]!.id
   const content = (over: Record<string, unknown> = {}) => ({ name: 'A newcomer without a first name', input: { definition: person1, value: { age: 31 } }, expectation: MISSING_FIRST_NAME, ...over })
   const suggest = (p: { who: { issuer: string; grantId: string; userId: string } }, over: Record<string, unknown> = {}, where = workflow) => suggestTestCase(db, p.who, ws, where, content(over))
   const rows = () => db<{ id: string; user_id: string; name: string }[]>`SELECT id, user_id, name FROM orbit.test_case_suggestions WHERE workspace_id = ${ws} ORDER BY created_at, id`
-  return { db, ws, owner, steward, maker, member, outsider, person1, person2, workflow, startWith, enable, content, suggest, rows }
+  const consents = (p: { connectionId: string }) => db<{ ended_reason: string | null }[]>`
+    SELECT s.ended_reason FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
+     WHERE a.connection_id = ${p.connectionId} ORDER BY s.granted_at, s.id`.then((r) => r.map((c) => c.ended_reason))
+  return { db, ws, owner, steward, maker, member, outsider, person1, person2, workflow, startWith, enable, olderAccess, content, suggest, rows, consents }
 }
 
-describe('Who may suggest: every condition, the person’s own consent included', () => {
-  it('gains nothing until the owner permits it AND the person lets their own taking-part assistant suggest; each ends it again', async () => {
+describe('Who may suggest: every condition, through one workspace access', () => {
+  it('gains nothing until the workspace permits it and the person gives their assistant access; either ends it again', async () => {
     const w = await world()
     const NOT = { ok: false, reason: 'not_available' }
     expect(await w.suggest(w.maker)).toEqual(NOT) // nothing at all
     await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
-    expect(await w.suggest(w.maker)).toEqual(NOT) // permitted, but not taking part
-    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
-    expect(await w.suggest(w.maker)).toEqual(NOT) // taking part (reads) doesn't cover suggestions
-    expect(await assistantWorkspaceCapabilities(w.db, { issuer: ISSUER, grantId: w.maker.grantId, userId: w.maker.id })).toEqual([])
-    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await w.suggest(w.maker)).toEqual(NOT) // permitted, but no access: the policy alone lets no assistant in
+    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    // One decision: the access includes suggestions where the workspace permits them, with no second step.
     expect(await assistantWorkspaceCapabilities(w.db, { issuer: ISSUER, grantId: w.maker.grantId, userId: w.maker.id })).toEqual([{ id: w.ws, name: 'Place', capabilities: [SUGGEST] }])
     expect(await w.suggest(w.maker)).toMatchObject({ ok: true, alreadyWaiting: false, waiting: 1 })
-    // The owner stops permitting it: refused from the next call; the consent stays the person's.
-    await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, false)
+    // A steward stops permitting it: refused from the next call; the person's access stays as it was given.
+    await setAssistantPolicy(w.db, w.steward.id, w.ws, SUGGEST, false)
     expect(await w.suggest(w.maker, { name: 'Another' })).toEqual(NOT)
-    await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
+    await setAssistantPolicy(w.db, w.steward.id, w.ws, SUGGEST, true)
     expect(await w.suggest(w.maker, { name: 'Another' })).toMatchObject({ ok: true })
-    // The person turns it off: refused; reads would still be theirs to allow.
-    expect(await endSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
-    expect(await w.suggest(w.maker, { name: 'A third' })).toEqual(NOT)
-    // Taking part again doesn't bring it back: turning the workspace off ended the consent with it.
-    await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    // The person turns the workspace off: refused, with its consent record ended with it.
     await endWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
-    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
     expect(await w.suggest(w.maker, { name: 'A third' })).toEqual(NOT)
-    const consents = await w.db<{ ended_reason: string | null }[]>`
-      SELECT s.ended_reason FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id
-       WHERE a.connection_id = ${w.maker.connectionId} ORDER BY s.granted_at, s.id`
-    expect(consents.map((c) => c.ended_reason)).toEqual(['revoked', 'participation_ended'])
+    expect(await w.consents(w.maker)).toEqual(['participation_ended'])
+    // Turning it on again is new access, given now: it includes suggestions again.
+    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    expect(await w.suggest(w.maker, { name: 'A third' })).toMatchObject({ ok: true })
+    expect(await w.consents(w.maker)).toEqual(['participation_ended', null])
   })
 
-  it('is consent of the person’s own, given only where their assistant takes part, and shown to them as it stands', async () => {
+  it('makes the access and its consent record together: both or neither', async () => {
+    const w = await world(root.sql)
+    await setAssistantPolicy(root.sql, w.owner.id, w.ws, SUGGEST, true)
+    // The consent record can't be made (a trigger refuses it here): no access is left behind either.
+    await root.sql`CREATE FUNCTION orbit.test_refuse_consent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'consent refused for this test'; END $$`
+    await root.sql`CREATE TRIGGER test_refuse_consent BEFORE INSERT ON orbit.assistant_suggestion_consents FOR EACH ROW EXECUTE FUNCTION orbit.test_refuse_consent()`
+    try {
+      await expect(allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).rejects.toThrow(/consent refused for this test/)
+      expect(await root.sql`SELECT 1 FROM orbit.assistant_workspace_participations WHERE connection_id = ${w.maker.connectionId}`).toHaveLength(0)
+    } finally {
+      await root.sql`DROP TRIGGER test_refuse_consent ON orbit.assistant_suggestion_consents`
+      await root.sql`DROP FUNCTION orbit.test_refuse_consent()`
+    }
+    expect(await allowWorkspace(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await w.consents(w.maker)).toEqual([null]) // both, now
+    expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
+  })
+
+  it('leaves access given earlier for reading only as it was, until its person updates it explicitly', async () => {
     const w = await world()
-    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_taking_part' })
+    const NOT = { ok: false, reason: 'not_available' }
+    for (const c of [SUGGEST, 'read_workflows'] as const) await setAssistantPolicy(w.db, w.owner.id, w.ws, c, true)
+    await w.olderAccess(w.maker)
+    const reads = () => assistantWorkspaceAuthority(w.db, { ...w.maker.who, workspaceId: w.ws, capability: 'read_workflows' })
+    expect(await reads()).not.toBeNull() // it reads, as it was given to
+    expect(await w.suggest(w.maker)).toEqual(NOT) // and nothing more, though the workspace permits suggestions
+    // Turning the workspace on again while it's on changes nothing: no consent is made for anyone.
+    expect(await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
+    expect(await w.suggest(w.maker)).toEqual(NOT)
+    expect(await w.consents(w.maker)).toEqual([])
+    let access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
+    expect(access.workspaces).toEqual([{ id: w.ws, name: 'Place', allows: [{ capability: 'read_workflows', label: 'Read Workflows' }], allowsSuggestions: true }])
+    expect(access.participations).toEqual([expect.objectContaining({ connectionId: w.maker.connectionId, workspaceId: w.ws, includesSuggestions: false })])
+    // Update access: only the person, for their own assistant, where it has access.
     expect(await allowSuggestions(w.db, w.owner.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'connection_not_found' }) // not theirs
     expect(await allowSuggestions(w.db, w.outsider.id, w.outsider.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_found' })
-    await allowWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
-    let access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
-    expect(access.workspaces).toEqual([{ id: w.ws, name: 'Place', allows: [], allowsSuggestions: false }])
-    expect(access.participations).toEqual([expect.objectContaining({ connectionId: w.maker.connectionId, workspaceId: w.ws, suggests: false })])
-    await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
-    await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    expect(await allowSuggestions(w.db, w.member.id, w.member.connectionId, w.ws, ISSUER)).toEqual({ ok: false, reason: 'not_taking_part' })
+    expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true })
     expect(await allowSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)).toEqual({ ok: true }) // again: nothing changes
+    expect(await w.consents(w.maker)).toEqual([null])
+    expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
     access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
-    expect(access.workspaces[0]!.allowsSuggestions).toBe(true)
-    expect(access.workspaces[0]!.allows).toEqual([]) // never listed as a read
-    expect(access.participations[0]!.suggests).toBe(true)
-    expect((await w.db`SELECT 1 FROM orbit.assistant_suggestion_consents`).length).toBeGreaterThan(0)
+    expect(access.participations[0]!.includesSuggestions).toBe(true)
+    expect(access.workspaces[0]!.allows).toEqual([{ capability: 'read_workflows', label: 'Read Workflows' }]) // suggestions are never listed as a read
+  })
+
+  it('keeps a consent given earlier as it was: access with one keeps suggesting, with nothing to update', async () => {
+    const w = await world()
+    await setAssistantPolicy(w.db, w.owner.id, w.ws, SUGGEST, true)
+    const id = await w.olderAccess(w.maker)
+    await w.db`INSERT INTO orbit.assistant_suggestion_consents (participation_id) VALUES (${id})` // its person turned suggestions on, then
+    expect((await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)).participations[0]!.includesSuggestions).toBe(true)
+    expect(await w.suggest(w.maker)).toMatchObject({ ok: true })
   })
 
   it('never exceeds its person: only where they may write the Workflow’s Test cases themselves', async () => {
@@ -276,11 +314,11 @@ describe('Adding it to the suite, or dismissing it', () => {
     expect((await listTestCases(w.db, w.steward.id, w.ws, w.workflow))!.testCases).toEqual([])
   })
 
-  it('goes with its person’s membership; turning suggestions off keeps what already waits', async () => {
+  it('goes with its person’s membership; turning the workspace off keeps what already waits', async () => {
     const w = await world()
     await w.enable(w.maker)
     await w.suggest(w.maker)
-    await endSuggestions(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    await endWorkspace(w.db, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
     expect((await listTestCaseSuggestions(w.db, w.maker.id, w.ws, w.workflow))!.suggestions).toHaveLength(1)
     await w.db`DELETE FROM orbit.memberships WHERE user_id = ${w.maker.id} AND workspace_id = ${w.ws}`
     expect(await w.rows()).toEqual([])
@@ -302,8 +340,9 @@ describe('What the database holds, whatever code writes', () => {
     for (let i = 2; i <= SUGGESTIONS_WAITING_MAX; i++) await copy(null, `Copy ${i}`)
     await expect(copy(null, 'One too many')).rejects.toThrow(/At most 20/)
     await root.sql`DELETE FROM orbit.test_case_suggestions WHERE name = 'Copy 20'`
-    // Without the person's consent in force, the database refuses it too.
-    await endSuggestions(root.sql, w.maker.id, w.maker.connectionId, w.ws, ISSUER)
+    // Access in force without its consent record in force (as access given for reading only): the database refuses it too.
+    await root.sql`UPDATE orbit.assistant_suggestion_consents s SET ended_at = now(), ended_reason = 'revoked'
+      FROM orbit.assistant_workspace_participations a WHERE s.participation_id = a.id AND a.connection_id = ${w.maker.connectionId} AND s.ended_at IS NULL`
     await expect(copy(null, 'After consent ended')).rejects.toThrow(/consent to suggestions/)
     const [consent] = await root.sql<{ id: string }[]>`SELECT s.id FROM orbit.assistant_suggestion_consents s JOIN orbit.assistant_workspace_participations a ON a.id = s.participation_id WHERE a.connection_id = ${w.maker.connectionId}`
     await expect(root.sql`UPDATE orbit.assistant_suggestion_consents SET ended_reason = 'participation_ended' WHERE id = ${consent!.id}`).rejects.toThrow(/history can.t change/)

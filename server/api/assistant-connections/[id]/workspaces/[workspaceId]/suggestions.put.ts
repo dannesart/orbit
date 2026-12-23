@@ -1,8 +1,9 @@
 /**
- * Personal settings → Assistants: the signed-in person lets their own assistant, already taking part in
- * one of their workspaces, also suggest Test cases there for them to review, as far as the workspace
- * permits it and their own permissions reach. Takes no body. Answers with their workspace access as it
- * now stands; an assistant that doesn't take part there is refused (409).
+ * Personal settings → Assistants, Update access: the signed-in person explicitly extends their assistant's
+ * access to one of their workspaces, given earlier for reading only, to include private Test case
+ * suggestions there, as access given now includes them (wherever the workspace permits them, within their
+ * own permissions). Takes no body. Answers with their workspace access as it now stands; an assistant with
+ * no access there is refused (409).
  */
 export default defineEventHandler(async (event) => {
   const runtime = requireAssistantRuntime()
