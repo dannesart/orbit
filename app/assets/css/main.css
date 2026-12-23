@@ -92,6 +92,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* The navigation indicator (app.vue) grows by script, not by transition: here it shows whole and still. */
+  .nuxt-loading-indicator { transform: none !important; }
 }
 
 body {
