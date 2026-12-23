@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ name: string }>()
-const initial = computed(() => props.name.trim().charAt(0).toUpperCase())
+const initial = computed(() => workspaceInitial(props.name))
 </script>
 
 <template>

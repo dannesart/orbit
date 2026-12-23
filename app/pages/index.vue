@@ -23,6 +23,7 @@ if (workspaces.value?.length) {
 const confirmedEmpty = computed(() => !loadError.value && Array.isArray(workspaces.value) && workspaces.value.length === 0)
 const retrying = ref(false)
 const retryNote = ref('')
+const name = ref('') // the new workspace's name, shown on its badge as it's typed
 
 async function retry() {
   retrying.value = true
@@ -42,6 +43,10 @@ async function retry() {
 
 <template>
   <OrbitStage>
+    <template v-if="confirmedEmpty" #art>
+      <WorkspaceArt :name="name" />
+    </template>
+
     <section v-if="!confirmedEmpty" class="text-center" aria-labelledby="load-failed">
       <h1 id="load-failed" class="text-2xl font-semibold tracking-tight text-slate-900">
         We couldn’t reach your workspaces
@@ -56,7 +61,7 @@ async function retry() {
       <p class="mt-3 min-h-5 text-sm text-slate-500" aria-live="polite">{{ retryNote }}</p>
     </section>
 
-    <CreateWorkspaceForm v-else />
+    <CreateWorkspaceForm v-else v-model:name="name" />
 
     <template #footer>
       <p v-if="confirmedEmpty">A new place for you and your people. Nothing else to set up.</p>

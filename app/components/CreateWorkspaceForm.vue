@@ -1,13 +1,14 @@
 <!--
   Orbit's one way to create a workspace: the first one (from the home page, once Orbit has
-  confirmed there are none) and any after it (from the workspace menu, at /new).
+  confirmed there are none) and any after it (from the workspace menu, at /new). Its page shows the
+  name as it's typed on the workspace's badge, above the card (WorkspaceArt, bound to `v-model:name`).
 -->
 <script setup lang="ts">
 import type { WorkspaceView } from '~~/server/utils/workspaces'
 
 defineProps<{ another?: boolean }>()
 
-const name = ref('')
+const name = defineModel<string>('name', { default: '' })
 const error = ref('')
 const saving = ref(false)
 const input = useTemplateRef<HTMLInputElement>('input')
@@ -35,10 +36,6 @@ async function create() {
 
 <template>
   <form novalidate @submit.prevent="create">
-    <div class="mb-6 flex justify-center">
-      <WorkspaceAvatar :name="name" class="size-16 text-2xl" />
-    </div>
-
     <h1 class="text-center text-2xl font-semibold tracking-tight text-slate-900">
       {{ another ? 'Create another workspace' : 'Create your workspace' }}
     </h1>

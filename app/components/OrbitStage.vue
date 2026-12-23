@@ -1,7 +1,8 @@
 <!--
   Centered card on the ambient orbit backdrop, shared by sign-in and workspace creation. A page that
   was stepped into from somewhere (`back`) has its way back at the top left (BackLink): there's no
-  navigation rail here to carry it.
+  navigation rail here to carry it. A page can stand an illustration on the card (the `art` slot,
+  OrbitStageArt), between the wordmark and the card.
 -->
 <script setup lang="ts">
 defineProps<{ back?: { to: string; label: string } }>()
@@ -23,9 +24,10 @@ defineProps<{ back?: { to: string; label: string } }>()
     </div>
 
     <div class="relative w-full max-w-md animate-rise">
-      <div class="mb-10 flex justify-center">
+      <div class="flex justify-center" :class="$slots.art ? 'mb-5' : 'mb-10'">
         <OrbitMark class="text-lg" />
       </div>
+      <slot name="art" />
       <div class="rounded-3xl border border-white bg-white/80 p-8 shadow-xl shadow-accent-900/5 backdrop-blur">
         <slot />
       </div>
