@@ -28,19 +28,21 @@ A suggestion stops waiting when it's added to the suite or dismissed: either way
 - **The bell**, always in the workspace header.
   - A small badge counts what waits: 1 to 9, then "9+". The exact count is in the bell's name.
   - With nothing waiting, there's no badge. When Orbit couldn't check, a quiet grey mark, and the name says so.
-- **The panel**, under the bell, opened from the bell or from Home. It lists what waits by kind and place. Each row leads there: a Workflow's Test suite, with its suggestions opened. The suite's own suggestion chip and review stay as they are.
+- **The panel**, under the bell, opened from the bell or from Home. It lists what waits by kind and place, and never reaches past the screen: when more waits than fits, its list scrolls under its title.
+  - Each row leads there: a Workflow's Test suite, with its suggestions opened and read afresh. When that suite is already the page on screen, its suggestions open and are read again there.
+  - The suite's own suggestion chip and review stay as they are.
 - **Home** keeps its calm scene. Its two quiet lines say "It's calm in here", but only when nothing is known to be waiting. Otherwise they give a short summary and **See what's waiting**, which opens the same panel.
 
 ## Honest about what isn't known
 
 What Orbit hasn't been able to check is never shown as nothing waiting.
-- **Before the first answer:** the panel says it's checking, and Home's lines say so.
+- **Before the first answer:** the panel says it's checking, and so do the bell's name and Home's lines.
 - **If the answer fails:** the panel and Home say Orbit couldn't check, with Try again. The bell shows no count.
 
 ## When it's asked again
 
 No polling and no live updates. It's asked:
-- as a workspace is entered, alongside its own load, so Home and the bell usually know it when the page first shows. It never holds the page: a slow answer gets a moment's grace, then Home says it's checking, in the room its answer will take;
+- as a workspace is entered, alongside its own load. Only Home waits for it, so its lines usually know it when the page first shows: a slow answer gets a moment's grace, then Home says it's checking, in the room its answer will take. Every other page shows at once, its bell checking until the answer comes;
 - when the panel opens;
 - when the person comes back to the tab, for example from their assistant;
 - right after a suggestion is added or dismissed, or found already gone;

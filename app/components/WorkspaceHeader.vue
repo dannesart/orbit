@@ -10,7 +10,7 @@ defineProps<{ workspace: Pick<WorkspaceView, 'id' | 'name' | 'description'> }>()
     <!-- orbit-frame: the frame the workspace navigation rail is anchored to (main.css). -->
     <div class="orbit-frame flex h-16 items-center justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3">
-        <OrbitMark />
+        <OrbitMark compact />
         <span class="text-slate-300" aria-hidden="true">/</span>
         <WorkspaceMenu :workspace="workspace" />
       </div>

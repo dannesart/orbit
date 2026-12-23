@@ -16,19 +16,22 @@ const route = useRoute()
 const workspaceId = String(route.params.id)
 
 // Attention (what's waiting for this person here: useAttention), asked as the workspace is entered and
-// alongside its own load, so Home and the bell usually know it when the page first shows: nothing to move
-// into place afterwards. It never holds the page: once the workspace is here, its answer gets a short grace
-// and no more; Home then says it's checking, in the room the answer takes. A workspace visited before shows
-// what it last knew while it's asked again. While the page is hydrating, it shows what the server showed
-// (its answer, or "checking" while it's asked again here).
+// alongside its own load. Only Home waits for it (definePageMeta({ waitsForAttention: true })), so its quiet
+// lines usually know it when the page first shows: once the workspace is here, the answer gets a short grace
+// and no more; Home then says it's checking, in the room the answer takes. Every other page shows at once,
+// its bell checking until answered (and the server doesn't ask for those: the page asks once it's here).
+// A workspace visited before shows what it last knew while it's asked again. While the page is hydrating,
+// it shows what the server showed (its answer, or "checking" while it's asked again here).
 const ATTENTION_GRACE_MS = 400
 const attention = useAttention()
 const hydrating = import.meta.client && useNuxtApp().isHydrating
+const waits = route.meta.waitsForAttention === true
 let arriving: Promise<void> | null = null
-if (attention.entry(workspaceId).status === 'loading') arriving = attention.refresh(workspaceId, 'arrive') // nothing known yet: alongside
-else if (!hydrating) void attention.refresh(workspaceId, 'arrive') // known from before: shown while asked again
+if (attention.entry(workspaceId).status === 'loading') {
+  if (waits || import.meta.client) arriving = attention.refresh(workspaceId, 'arrive') // nothing known yet: alongside
+} else if (!hydrating) void attention.refresh(workspaceId, 'arrive') // known from before: shown while asked again
 const context = await useWorkspace(workspaceId)
-if (arriving && !hydrating) {
+if (arriving && waits && !hydrating) {
   let grace: ReturnType<typeof setTimeout> | undefined
   const answered = await Promise.race([arriving.then(() => true), new Promise<boolean>((resolve) => { grace = setTimeout(resolve, ATTENTION_GRACE_MS, false) })]) // never throws
   clearTimeout(grace)

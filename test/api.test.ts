@@ -1139,7 +1139,7 @@ describe('Attention: its route, and the bell and Home as first shown', () => {
   }
   const bell = (page: string) => page.match(/<button[^>]*data-attention-bell[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
 
-  it('answers each member with their own suggestions only; Home and the bell show what’s known from the first paint', async () => {
+  it('answers each member with their own suggestions only; Home and its bell show what’s known from the first paint, other places never wait', async () => {
     const w = await attentionWorld(db, 'Attentive')
     const maker = await cookieFor(w.maker.id)
     const route = `/api/workspaces/${w.ws}/attention`
@@ -1168,7 +1168,14 @@ describe('Attention: its route, and the bell and Home as first shown', () => {
     expect(home).not.toContain('Suggestion 1') // where and how many, never what they say
     expect(bell(home)).toContain('aria-label="Waiting for you: 11"')
     expect(bell(home)).toMatch(/data-attention-badge[^>]*>9\+</)
-    expect(bell(await get(`/w/${w.ws}/people`, maker, 'text/html').then((r) => r.text))).toContain('Waiting for you: 11') // in every workspace place
+    // Every other workspace place has the bell too, but never waits for it: it shows at once, the bell checking
+    // (never "nothing"), and the page asks once it's in the browser.
+    const people = (await get(`/w/${w.ws}/people`, maker, 'text/html')).text
+    expect(bell(people)).toContain('aria-label="Waiting for you: checking"')
+    expect(bell(people)).toContain('aria-busy="true"')
+    expect(bell(people)).not.toContain('data-attention-badge')
+    // On the smallest phones the header keeps only Orbit's symbol, for the workspace's name (the word stays for screen readers).
+    expect(people).toContain('<span class="max-[24rem]:sr-only">Orbit</span>')
 
     // Arriving from Attention, the suite has its suggestions opened; otherwise as before (its chip, closed).
     const chip = (page: string) => page.match(/<button[^>]*data-test-suggestions-chip[^>]*>/)?.[0] ?? ''

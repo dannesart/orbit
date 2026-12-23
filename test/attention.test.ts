@@ -1,10 +1,14 @@
 // Attention (Mission 11.1, docs/domain/attention.md): what's waiting for a person in the workspace they're in,
 // derived afresh from Orbit's data (on its real migrations, PGlite, as orbit_app), and how the page keeps it:
 // the newest question decides, answers never cross workspaces, and what isn't known is never "nothing".
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { nextTick, ref } from 'vue'
+import { answerSuggestionCalls, callSuggestions, isThisPage, type SuggestionsCall } from '../app/attention/follow'
 import { createAttention, RETURN_MERGE_MS, type AttentionEntry } from '../app/attention/store'
 import { badgeText, bellLabel, homeSummary, itemWords, panelSections } from '../app/attention/words'
-import { readAttention, type AttentionView } from '../server/utils/attention'
+import { readAttention, type AttentionItem, type AttentionView } from '../server/utils/attention'
 import { dismissTestCaseSuggestion, getTestCaseSuggestion, listTestCaseSuggestions } from '../server/utils/testCaseSuggestions'
 import { createTestCase } from '../server/utils/testCases'
 import { saveWorkflowDraft } from '../server/utils/workflows'
@@ -217,5 +221,53 @@ describe('Attention’s words: the bell, the panel and Home', () => {
     expect(itemWords('A', v.items[0]!)).toEqual({ place: 'Welcome', count: '2', detail: null, to: '/w/A/workflows/w1/tests?suggestions=open', label: 'Welcome: 2 Test case suggestions' })
     expect(itemWords('A', v.items[1]!)).toMatchObject({ detail: 'You can no longer add it here: open it to dismiss it.', label: 'Badges: 1 Test case suggestion' })
     expect(itemWords('A', { ...v.items[1]!, count: 2 }).detail).toBe('You can no longer add these here: open them to dismiss them.')
+  })
+})
+
+// --- Following a row: app/attention/follow.ts ---
+
+describe('Following a row: to its suite, or, already there, its suggestions opened and read again', () => {
+  const welcome: AttentionItem = { kind: 'test_case_suggestions', workflow: { id: 'w1', name: 'Welcome' }, count: 2, latestAt: '2026-12-23T10:00:00.000Z', canAdd: true }
+  const badges: AttentionItem = { ...welcome, workflow: { id: 'w2', name: 'Badges' } }
+  const to = (item: AttentionItem) => itemWords('A', item).to
+  const source = (f: string) => readFileSync(join(__dirname, '..', f), 'utf8')
+
+  it('knows when a row leads to the page already on screen, whatever its query says', () => {
+    const suite = '/w/A/workflows/w1/tests'
+    expect(isThisPage(suite, to(welcome))).toBe(true) // its suggestions closed: the link would only add ?suggestions=open
+    expect(isThisPage(`${suite}?suggestions=open`, to(welcome))).toBe(true) // already open: the link goes nowhere at all
+    expect(isThisPage(`${suite}/`, to(welcome))).toBe(true)
+    expect(isThisPage(suite, to(badges))).toBe(false) // another Workflow's suite: the link moves
+    expect(isThisPage(`${suite}/suggestions/s1`, to(welcome))).toBe(false) // one of its suggestions: the link leads back
+    expect(isThisPage('/w/A', to(welcome))).toBe(false)
+    expect(isThisPage('/w/B/workflows/w1/tests', to(welcome))).toBe(false)
+  })
+
+  it('opens and reads the suite on screen again at every call, the same call twice too, and never another Workflow’s', async () => {
+    const call = ref<SuggestionsCall | null>(null)
+    const answered: string[] = []
+    const welcomeSuite = answerSuggestionCalls(call, () => 'w1', () => answered.push('Welcome'))
+    const badgesSuite = answerSuggestionCalls(call, () => 'w2', () => answered.push('Badges'))
+    callSuggestions(call, 'w1')
+    await nextTick()
+    callSuggestions(call, 'w1') // followed again from the same suite (?suggestions=open already in its address)
+    await nextTick()
+    expect(answered).toEqual(['Welcome', 'Welcome'])
+    callSuggestions(call, 'w2')
+    await nextTick()
+    expect(answered).toEqual(['Welcome', 'Welcome', 'Badges'])
+    welcomeSuite() // left: a suite no longer on screen answers nothing
+    badgesSuite()
+    callSuggestions(call, 'w1')
+    await nextTick()
+    expect(answered).toHaveLength(3)
+  })
+
+  it('is wired: a plain click on a row calls the suite on screen, which opens its suggestions and reads them again', () => {
+    const bell = source('app/components/AttentionBell.vue')
+    expect(bell).toContain('@click="follow($event, item)"')
+    expect(bell).toContain('if (here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)')
+    const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue').replace(/\r\n/g, '\n')
+    expect(suite).toContain('answerSuggestionCalls(useSuggestionsCall(), () => id.value, () => {\n  showingSuggestions.value = true\n  void refreshSuggestions()\n})')
   })
 })

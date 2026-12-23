@@ -6,15 +6,20 @@
 
   It holds the one Attention panel, opened from here or from Home ("See what's waiting"): asked again as it
   opens, it lists what waits by kind and place, each leading there (a Workflow's Test suite, its suggestions
-  opened). Below sm it spans the width under the header; from sm, it hangs under the bell. Escape or a click
-  outside closes it, and focus returns to whatever opened it.
+  opened and read afresh, even when that suite is already the page on screen). Below sm it spans the width
+  under the header; from sm, it hangs under the bell. It never reaches past the screen: its title stays and
+  its list scrolls. Escape or a click outside closes it, and focus returns to whatever opened it.
 -->
 <script setup lang="ts">
+import { callSuggestions, isThisPage } from '~/attention/follow'
 import { badgeText, bellLabel, itemWords, panelSections } from '~/attention/words'
+import type { AttentionItem } from '~~/server/utils/attention'
 
 const props = defineProps<{ workspaceId: string }>()
 const attention = useAttention()
 const panel = useAttentionPanel()
+const route = useRoute()
+const suggestionsCall = useSuggestionsCall()
 const entry = computed(() => attention.entry(props.workspaceId))
 const total = computed(() => (entry.value.status === 'ready' ? entry.value.view.total : 0))
 const sections = computed(() => (entry.value.status === 'ready' ? panelSections(entry.value.view) : []))
@@ -40,6 +45,13 @@ async function retry() {
   retrying.value = true
   await attention.refresh(props.workspaceId, 'retry')
   retrying.value = false
+}
+// A row's link leads to its suite. When that suite is already this page, the link can't move the person, so
+// the suite is called to open its suggestions and read them again. (A new tab or window opens them itself.)
+function follow(event: MouseEvent, item: AttentionItem) {
+  panel.close(false)
+  const here = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+  if (here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)
 }
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !panel.open.value) return
@@ -95,10 +107,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
       tabindex="-1"
       role="region"
       :aria-labelledby="`${ids}-title`"
-      class="absolute inset-x-4 top-full z-10 mt-2 surface-menu p-3 focus:outline-none sm:inset-x-auto sm:right-0 sm:w-80"
+      class="absolute inset-x-4 top-full z-10 mt-2 flex max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))] flex-col surface-menu p-3 focus:outline-none sm:inset-x-auto sm:right-0 sm:w-80"
       data-attention-panel
     >
-      <h2 :id="`${ids}-title`" class="px-1.5 text-sm font-semibold text-slate-900">Waiting for you</h2>
+      <h2 :id="`${ids}-title`" class="shrink-0 px-1.5 text-sm font-semibold text-slate-900">Waiting for you</h2>
 
       <p v-if="entry.status === 'loading'" class="mt-2 flex items-center gap-2 px-1.5 pb-1 text-sm text-slate-500" role="status" data-attention-checking>
         <Spinner /> Checking…
@@ -108,8 +120,9 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
         <p class="mt-1"><button type="button" class="link" :disabled="retrying" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button></p>
       </div>
       <p v-else-if="!sections.length" class="mt-1.5 px-1.5 pb-1 text-sm text-slate-500" data-attention-empty>Nothing is waiting for you here.</p>
-      <template v-else>
-        <section v-for="s in sections" :key="s.kind" class="mt-2" :aria-labelledby="`${ids}-${s.kind}`" :data-attention-section="s.kind">
+      <!-- More than fits: the list scrolls under the title (room kept for the rows' focus rings) -->
+      <div v-else class="-mx-1 mt-2 min-h-0 overflow-y-auto overscroll-contain px-1 pb-0.5" data-attention-list>
+        <section v-for="s in sections" :key="s.kind" class="mt-2 first:mt-0" :aria-labelledby="`${ids}-${s.kind}`" :data-attention-section="s.kind">
           <h3 :id="`${ids}-${s.kind}`" class="px-1.5 text-xs font-medium text-slate-500">{{ s.title }}</h3>
           <ul class="mt-1">
             <li v-for="item in s.items" :key="`${item.kind}:${item.workflow.id}`">
@@ -118,7 +131,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
                 class="flex items-center gap-3 rounded-xl px-1.5 py-2 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
                 :aria-label="itemWords(workspaceId, item).label"
                 data-attention-item
-                @click="panel.close(false)"
+                @click="follow($event, item)"
               >
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-sm font-medium text-slate-900">{{ itemWords(workspaceId, item).place }}</span>
@@ -130,7 +143,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
             </li>
           </ul>
         </section>
-      </template>
+      </div>
     </div>
   </div>
 </template>

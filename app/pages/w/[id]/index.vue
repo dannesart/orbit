@@ -2,6 +2,10 @@
 import quietArt from '~/assets/illustrations/orbit-quiet.webp'
 import { homeSummary } from '~/attention/words'
 
+// Its quiet lines say what's waiting: entering the workspace here, the layout gives Attention's answer a
+// short grace, so they usually show it at once (pages/w/[id].vue). No other page waits for it.
+definePageMeta({ waitsForAttention: true })
+
 const route = useRoute()
 const account = useAccount()
 const { workspace: ws, canManage, save } = useCurrentWorkspace()

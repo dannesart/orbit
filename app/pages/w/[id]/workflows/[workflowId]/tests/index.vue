@@ -16,9 +16,11 @@
 // toolbar, above the saved Test cases and apart from them. They aren't Test cases: never counted, run or
 // judged here. Each opens in the Test case editor to review, add or dismiss. No chip when none wait; when they
 // couldn't be loaded, a quiet Try again in its place. The suite opens once they're known too: nothing moves.
-// Arriving from Attention (?suggestions=open: the bell's panel, or Home through it), they're opened already.
+// Arriving from Attention (?suggestions=open: the bell's panel, or Home through it), they're opened already;
+// called from it while already here, they open and are read again.
 import type { DefinitionRef } from '#shared/features/definitions'
 import { TEST_DATA_NOTE, expectationWords } from '#shared/features/testCases'
+import { answerSuggestionCalls } from '~/attention/follow'
 import type { DefinitionCatalogue } from '~~/server/utils/definitions'
 import type { TestSuite } from '~~/server/utils/testCases'
 import type { TestCaseSuggestionList } from '~~/server/utils/testCaseSuggestions'
@@ -56,6 +58,12 @@ const { data: suggestionList, error: suggestionsError, refresh: refreshSuggestio
 const suggestions = computed(() => suggestionList.value?.suggestions ?? [])
 const suggestionsKnown = computed(() => !!suggestionList.value || !!suggestionsError.value)
 const showingSuggestions = ref(route.query.suggestions === 'open')
+// Called from Attention while this suite is already on screen (its row's link can't bring the person here
+// again): the suggestions open and are read afresh.
+answerSuggestionCalls(useSuggestionsCall(), () => id.value, () => {
+  showingSuggestions.value = true
+  void refreshSuggestions()
+})
 const retryingSuggestions = ref(false)
 async function retrySuggestions() {
   retryingSuggestions.value = true
