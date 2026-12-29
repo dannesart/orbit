@@ -16,14 +16,16 @@ const mayInvite = computed(() => ws.value.invitationRoles.length > 0)
 
 // Pending invitations, only for those who look after this workspace (the API refuses anyone else).
 // No default: what couldn't be loaded, first or later, must never read as an empty list.
-const { data: invitations, refresh, error: invitationsError, pending: invitationsPending } = useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
+const { data: invitations, refresh, error: invitationsError, status: invitationsStatus } = useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
   key: `invitations:${ws.value.id}`,
   immediate: ws.value.canManage,
   lazy: true, // the people don't wait for it
 })
-const { state: invitedState, open: openInvitations, retrying, retry } = createInvitedList({
-  data: invitations, error: invitationsError, pending: invitationsPending, refresh,
+const { state: invitedState, open: openInvitations, asking, retrying, retry, ask } = createInvitedList({
+  data: invitations, error: invitationsError, status: invitationsStatus, refresh,
 })
+// Someone who comes to look after this workspace while here: nobody has asked for them yet.
+watch(() => ws.value.canManage, (may) => { if (may) void ask() })
 
 const notice = ref<{ id: string; text: string; failed?: boolean } | null>(null)
 async function copyLink(invitation: ListedInvitation) {
@@ -57,7 +59,7 @@ const members = createMemberActions({
   refresh: async () => {
     const [people, invited] = await Promise.all([
       refreshWorkspace(),
-      ws.value.canManage ? refresh().then(() => !invitationsError.value) : true,
+      ws.value.canManage ? refresh().then(() => invitationsStatus.value === 'success') : true,
     ])
     return people && invited
   },
@@ -114,6 +116,7 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
       v-if="ws.canManage"
       class="animate-rise mt-6 card p-8 [animation-delay:120ms]"
       aria-labelledby="pending"
+      :aria-busy="asking"
     >
       <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
       <p v-if="invitedState === 'loading'" class="mt-2 flex items-center gap-2 text-sm text-slate-500" role="status" data-invitations-loading>
@@ -125,6 +128,9 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
         <p class="text-pretty text-slate-500">The invitations couldn’t be loaded, so there may be some waiting.</p>
         <button type="button" :disabled="retrying" class="link mt-2" data-invitations-retry @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
       </div>
+      <p v-else-if="invitedState === 'idle'" class="mt-2 text-sm text-slate-500" data-invitations-idle>
+        The invitations haven’t been loaded yet. <button type="button" class="link" @click="ask">Load them</button>
+      </p>
       <p v-else-if="invitedState === 'empty'" class="mt-2 text-sm text-slate-500" data-invitations-empty>No open invitations.</p>
       <ul v-else class="mt-4 flex flex-col divide-y divide-slate-100">
         <li v-for="invitation in openInvitations" :key="invitation.id" class="py-3.5">

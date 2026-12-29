@@ -1,6 +1,6 @@
 // The invitation experience's behaviour, apart from its components (no DOM in this repo's
 // tests): the invite dialog's request and link, copying, and what an invitation's page shows.
-import { computed, ref, shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { describe, expect, it } from 'vitest'
 import type { ListedInvitation } from '../server/utils/invitations'
 import { arrivalOf, arrivalTitle, copyText, createInvitationEditor, createInvitedList, invitationLink, isInvitationPath, roleMeaning, roleName } from '../app/utils/invitations'
@@ -189,7 +189,7 @@ describe('the invitations People shows (#120)', () => {
   function loading(...answers: (ListedInvitation[] | 'fails')[]) {
     const data = shallowRef<ListedInvitation[] | undefined>()
     const error = shallowRef<unknown>()
-    const status = ref('idle')
+    const status = ref<'idle' | 'pending' | 'success' | 'error'>('idle')
     let asked = 0
     const refresh = async () => {
       asked++
@@ -200,7 +200,7 @@ describe('the invitations People shows (#120)', () => {
       error.value = answer === 'fails' ? new Error('500') : undefined
       status.value = answer === 'fails' ? 'error' : 'success'
     }
-    const list = createInvitedList({ data, error, pending: computed(() => status.value === 'pending'), refresh })
+    const list = createInvitedList({ data, error, status, refresh })
     return { list, refresh, asked: () => asked }
   }
 
@@ -240,7 +240,55 @@ describe('the invitations People shows (#120)', () => {
     expect(list.state.value).toBe('empty')
   })
 
-  it('never says "none" without an answer, even when nothing was asked', () => {
-    expect(loading().list.state.value).toBe('failed')
+  it('says neither failed nor "none" when nobody has asked yet, and asks once when it should', async () => {
+    const { list, asked } = loading([])
+    expect(list.state.value).toBe('idle')
+    const first = list.ask()
+    expect(list.state.value).toBe('loading')
+    await list.ask() // already on its way
+    await first
+    expect(list.state.value).toBe('empty')
+    await list.ask() // already answered
+    expect(asked()).toBe(1)
+  })
+
+  it('never lets an earlier "none" stand while asking again: right after inviting someone, it says loading', async () => {
+    const { list, refresh } = loading([], [listed('ines')], [listed('ines', 'revoked')], [])
+    await refresh()
+    expect(list.state.value).toBe('empty')
+
+    const afterInviting = refresh()
+    expect([list.state.value, list.asking.value]).toEqual(['loading', true])
+    await afterInviting
+    expect(list.state.value).toBe('listed')
+
+    // None waiting, though the answer held one that was withdrawn: the same while it's asked again
+    await refresh()
+    expect(list.state.value).toBe('empty')
+    const again = refresh()
+    expect(list.state.value).toBe('loading')
+    await again
+    expect(list.state.value).toBe('empty')
+  })
+
+  it('keeps the invitations it knows of while asking again, saying it is asking', async () => {
+    const { list, refresh } = loading([listed('ines')], [listed('ines'), listed('rae')])
+    await refresh()
+    const again = refresh()
+    expect([list.state.value, list.asking.value, list.retrying.value]).toEqual(['listed', true, false])
+    expect(list.open.value.map((i) => i.id)).toEqual(['ines'])
+    await again
+    expect(list.open.value.map((i) => i.id)).toEqual(['ines', 'rae'])
+  })
+
+  it('stays failed while anything asks again after a failure, and Try again doesn’t ask twice', async () => {
+    const { list, refresh, asked } = loading('fails', [listed('ines')])
+    await refresh()
+    const afterInviting = refresh() // not Try again: the reload after inviting someone
+    expect([list.state.value, list.retrying.value]).toEqual(['failed', true])
+    await list.retry()
+    await afterInviting
+    expect(asked()).toBe(2)
+    expect(list.state.value).toBe('listed')
   })
 })
