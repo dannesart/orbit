@@ -21,7 +21,7 @@ const { data: invitations, refresh, error: invitationsError, status: invitations
   immediate: ws.value.canManage,
   lazy: true, // the people don't wait for it
 })
-const { state: invitedState, open: openInvitations, asking, retrying, retry, ask } = createInvitedList({
+const { state: invitedState, open: openInvitations, asking, retrying, updating, retry, ask } = createInvitedList({
   data: invitations, error: invitationsError, status: invitationsStatus, refresh,
 })
 // Someone who comes to look after this workspace while here: nobody has asked for them yet.
@@ -118,7 +118,11 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
       aria-labelledby="pending"
       :aria-busy="asking"
     >
-      <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
+        <!-- What's listed is from before the latest change, and says so until the answer is here. -->
+        <p v-if="updating" class="text-sm text-slate-500" role="status" data-invitations-updating>Updating…</p>
+      </div>
       <p v-if="invitedState === 'loading'" class="mt-2 flex items-center gap-2 text-sm text-slate-500" role="status" data-invitations-loading>
         <Spinner />
         Loading invitations…

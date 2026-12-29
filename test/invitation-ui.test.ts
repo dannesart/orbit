@@ -271,14 +271,15 @@ describe('the invitations People shows (#120)', () => {
     expect(list.state.value).toBe('empty')
   })
 
-  it('keeps the invitations it knows of while asking again, saying it is asking', async () => {
+  it('keeps the invitations it knows of while asking again, saying they are being updated', async () => {
     const { list, refresh } = loading([listed('ines')], [listed('ines'), listed('rae')])
     await refresh()
     const again = refresh()
-    expect([list.state.value, list.asking.value, list.retrying.value]).toEqual(['listed', true, false])
+    expect([list.state.value, list.updating.value, list.retrying.value]).toEqual(['listed', true, false])
     expect(list.open.value.map((i) => i.id)).toEqual(['ines'])
     await again
     expect(list.open.value.map((i) => i.id)).toEqual(['ines', 'rae'])
+    expect(list.updating.value).toBe(false)
   })
 
   it('stays failed while anything asks again after a failure, and Try again doesn’t ask twice', async () => {

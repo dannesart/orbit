@@ -35,7 +35,7 @@ export async function copyText(text: string, clipboard: Pick<Clipboard, 'writeTe
  *   loading  asked, and there's nothing to show meanwhile
  *   failed   the last answer was a failure (and stays so while it's asked again)
  *   empty    the latest answer, with nothing asked since, has none waiting
- *   listed   some are waiting; they stay while they're asked for again
+ *   listed   some are waiting; they stay while they're asked for again, said to be updating
  * "None" is a claim about now, so an earlier empty answer never stands in for one still on its way
  * (right after inviting someone, say).
  */
@@ -61,6 +61,8 @@ export function createInvitedList(source: {
 
   /** Being asked again after a failure, by Try again or by anything else that asks. */
   const retrying = computed(() => state.value === 'failed' && asking.value)
+  /** What's listed is from before: it's being asked for again. */
+  const updating = computed(() => state.value === 'listed' && asking.value)
   async function retry() {
     if (!asking.value) await source.refresh()
   }
@@ -69,7 +71,7 @@ export function createInvitedList(source: {
     if (state.value === 'idle') await source.refresh()
   }
 
-  return { state, open, asking, retrying, retry, ask }
+  return { state, open, asking, retrying, updating, retry, ask }
 }
 
 export interface InvitationRequest { email: string; role: Role }
