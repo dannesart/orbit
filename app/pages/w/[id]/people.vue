@@ -15,12 +15,17 @@ const together = computed(() =>
 const mayInvite = computed(() => ws.value.invitationRoles.length > 0)
 
 // Pending invitations, only for those who look after this workspace (the API refuses anyone else).
-const { data: invitations, refresh, error: invitationsError } = await useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
+// No default: what couldn't be loaded, first or later, must never read as an empty list.
+const { data: invitations, refresh, error: invitationsError, status: invitationsStatus } = useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
   key: `invitations:${ws.value.id}`,
   immediate: ws.value.canManage,
-  default: () => [],
+  lazy: true, // the people don't wait for it
 })
-const pending = computed(() => (invitations.value ?? []).filter((i) => i.status === 'pending'))
+const { state: invitedState, open: openInvitations, asking, retrying, updating, retry, ask } = createInvitedList({
+  data: invitations, error: invitationsError, status: invitationsStatus, refresh,
+})
+// Someone who comes to look after this workspace while here: nobody has asked for them yet.
+watch(() => ws.value.canManage, (may) => { if (may) void ask() })
 
 const notice = ref<{ id: string; text: string; failed?: boolean } | null>(null)
 async function copyLink(invitation: ListedInvitation) {
@@ -54,7 +59,7 @@ const members = createMemberActions({
   refresh: async () => {
     const [people, invited] = await Promise.all([
       refreshWorkspace(),
-      ws.value.canManage ? refresh().then(() => !invitationsError.value) : true,
+      ws.value.canManage ? refresh().then(() => invitationsStatus.value === 'success') : true,
     ])
     return people && invited
   },
@@ -111,11 +116,28 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
       v-if="ws.canManage"
       class="animate-rise mt-6 card p-8 [animation-delay:120ms]"
       aria-labelledby="pending"
+      :aria-busy="asking"
     >
-      <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
-      <p v-if="pending.length === 0" class="mt-2 text-sm text-slate-500">No open invitations.</p>
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
+        <!-- What's listed is from before the latest change, and says so until the answer is here. -->
+        <p v-if="updating" class="text-sm text-slate-500" role="status" data-invitations-updating>Updating…</p>
+      </div>
+      <p v-if="invitedState === 'loading'" class="mt-2 flex items-center gap-2 text-sm text-slate-500" role="status" data-invitations-loading>
+        <Spinner />
+        Loading invitations…
+      </p>
+      <!-- The request failed: never "No open invitations." -->
+      <div v-else-if="invitedState === 'failed'" class="mt-2 text-sm" role="alert" data-invitations-failed>
+        <p class="text-pretty text-slate-500">The invitations couldn’t be loaded, so there may be some waiting.</p>
+        <button type="button" :disabled="retrying" class="link mt-2" data-invitations-retry @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
+      </div>
+      <p v-else-if="invitedState === 'idle'" class="mt-2 text-sm text-slate-500" data-invitations-idle>
+        The invitations haven’t been loaded yet. <button type="button" class="link" @click="ask">Load them</button>
+      </p>
+      <p v-else-if="invitedState === 'empty'" class="mt-2 text-sm text-slate-500" data-invitations-empty>No open invitations.</p>
       <ul v-else class="mt-4 flex flex-col divide-y divide-slate-100">
-        <li v-for="invitation in pending" :key="invitation.id" class="py-3.5">
+        <li v-for="invitation in openInvitations" :key="invitation.id" class="py-3.5">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <!-- The whole address stays readable on a phone: its own line, actions below it. -->
             <p class="w-full min-w-0 [overflow-wrap:anywhere] sm:w-auto sm:flex-1">

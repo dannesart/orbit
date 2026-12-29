@@ -140,6 +140,52 @@ describe('the People page', () => {
   })
 })
 
+describe('when the invitations can’t be loaded (#120)', () => {
+  // Everything the workspace itself needs stays readable; only the invitations list also reads when each was made.
+  const NEEDED = 'workspace_id, email, role, invited_by, accepted_at, declined_at, revoked_at, expires_at'
+  async function withoutInvitations(run: () => Promise<void>) {
+    const asSuperuser = async (statement: string) => {
+      await db.unsafe('RESET ROLE')
+      try { await db.unsafe(statement) } finally { await db.unsafe('SET ROLE orbit_app') }
+    }
+    await asSuperuser(`REVOKE SELECT ON orbit.invitations FROM orbit_app; GRANT SELECT (${NEEDED}) ON orbit.invitations TO orbit_app`)
+    try { await run() } finally {
+      await asSuperuser(`REVOKE SELECT (${NEEDED}) ON orbit.invitations FROM orbit_app; GRANT SELECT ON orbit.invitations TO orbit_app`)
+    }
+  }
+
+  it('says so with Try again, never "No open invitations.", and keeps the people; once they load, it lists them', async () => {
+    const { ws, owner, steward, member } = await world()
+    await invite(ws.id, owner, 'waiting@example.com', 'member')
+    await withoutInvitations(async () => {
+      expect((await api(`/api/workspaces/${ws.id}/invitations`, owner)).status).toBe(500)
+      for (const who of [owner, steward]) {
+        const { status, html } = await page(`/w/${ws.id}/people`, who)
+        expect(status).toBe(200)
+        const text = textOf(html)
+        expect(text).toContain('The invitations couldn’t be loaded')
+        expect(html).toMatch(/<button[^>]*data-invitations-retry[^>]*>Try again</)
+        expect(text).not.toContain('No open invitations.')
+        for (const name of ['Olive', 'Sam', 'Mia']) expect(text).toContain(name)
+        expect(text).toContain('Invite someone')
+      }
+      // A member isn't shown invitations, so there's no failure to tell them about
+      expect(textOf((await page(`/w/${ws.id}/people`, member)).html)).not.toContain('couldn’t be loaded')
+    })
+    const text = textOf((await page(`/w/${ws.id}/people`, owner)).html)
+    expect(text).toContain('waiting@example.com Member')
+    expect(text).not.toContain('couldn’t be loaded')
+  })
+
+  it('says "No open invitations." when there really are none', async () => {
+    const { ws, owner } = await world()
+    const text = textOf((await page(`/w/${ws.id}/people`, owner)).html)
+    expect(text).toContain('No open invitations.')
+    expect(text).not.toContain('Loading invitations')
+    expect(text).not.toContain('couldn’t be loaded')
+  })
+})
+
 describe('an invitation’s page', () => {
   it('shows a signed-out visitor only the workspace’s name and the offered role, with a way to sign in that comes back here', async () => {
     const { ws, owner } = await world()

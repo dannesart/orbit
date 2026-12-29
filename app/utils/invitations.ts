@@ -1,5 +1,5 @@
-import { computed, ref } from 'vue'
-import type { InvitationPreview, RecipientInvitation } from '~~/server/utils/invitations'
+import { computed, ref, type Ref } from 'vue'
+import type { InvitationPreview, ListedInvitation, RecipientInvitation } from '~~/server/utils/invitations'
 import type { Role } from '~~/server/utils/workspaces'
 
 /** The product's names for the roles an invitation can offer. */
@@ -27,6 +27,51 @@ export async function copyText(text: string, clipboard: Pick<Clipboard, 'writeTe
   } catch {
     return false
   }
+}
+
+/**
+ * What People's Invited section shows, from how asking for the invitations stands (Nuxt's request status):
+ *   idle     nobody has asked yet: neither a failure nor "none"
+ *   loading  asked, and there's nothing to show meanwhile
+ *   failed   the last answer was a failure (and stays so while it's asked again)
+ *   empty    the latest answer, with nothing asked since, has none waiting
+ *   listed   some are waiting; they stay while they're asked for again, said to be updating
+ * "None" is a claim about now, so an earlier empty answer never stands in for one still on its way
+ * (right after inviting someone, say).
+ */
+export type InvitedState = 'idle' | 'loading' | 'failed' | 'empty' | 'listed'
+
+export function createInvitedList(source: {
+  data: Readonly<Ref<ListedInvitation[] | null | undefined>>
+  /** Nuxt keeps the last failure until an answer succeeds, so it still stands while it's asked again. */
+  error: Readonly<Ref<unknown>>
+  status: Readonly<Ref<'idle' | 'pending' | 'success' | 'error'>>
+  /** Asks for them again; how that went shows in `data`, `error` and `status`. */
+  refresh: () => Promise<unknown>
+}) {
+  /** Still waiting for an answer: the ones that were answered, withdrawn or expired aren't shown. */
+  const open = computed(() => (source.data.value ?? []).filter((i) => i.status === 'pending'))
+  const asking = computed(() => source.status.value === 'pending')
+  const state = computed<InvitedState>(() => {
+    if (source.status.value === 'error' || (asking.value && source.error.value)) return 'failed'
+    if (open.value.length) return 'listed'
+    if (asking.value) return 'loading'
+    return source.status.value === 'success' ? 'empty' : 'idle'
+  })
+
+  /** Being asked again after a failure, by Try again or by anything else that asks. */
+  const retrying = computed(() => state.value === 'failed' && asking.value)
+  /** What's listed is from before: it's being asked for again. */
+  const updating = computed(() => state.value === 'listed' && asking.value)
+  async function retry() {
+    if (!asking.value) await source.refresh()
+  }
+  /** Asks, only if nobody has yet. */
+  async function ask() {
+    if (state.value === 'idle') await source.refresh()
+  }
+
+  return { state, open, asking, retrying, updating, retry, ask }
 }
 
 export interface InvitationRequest { email: string; role: Role }
