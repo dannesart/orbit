@@ -15,12 +15,15 @@ const together = computed(() =>
 const mayInvite = computed(() => ws.value.invitationRoles.length > 0)
 
 // Pending invitations, only for those who look after this workspace (the API refuses anyone else).
-const { data: invitations, refresh, error: invitationsError } = await useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
+// No default: what couldn't be loaded, first or later, must never read as an empty list.
+const { data: invitations, refresh, error: invitationsError, pending: invitationsPending } = useFetch<ListedInvitation[]>(() => `/api/workspaces/${ws.value.id}/invitations`, {
   key: `invitations:${ws.value.id}`,
   immediate: ws.value.canManage,
-  default: () => [],
+  lazy: true, // the people don't wait for it
 })
-const pending = computed(() => (invitations.value ?? []).filter((i) => i.status === 'pending'))
+const { state: invitedState, open: openInvitations, retrying, retry } = createInvitedList({
+  data: invitations, error: invitationsError, pending: invitationsPending, refresh,
+})
 
 const notice = ref<{ id: string; text: string; failed?: boolean } | null>(null)
 async function copyLink(invitation: ListedInvitation) {
@@ -113,9 +116,18 @@ const transferTo = computed(() => people.value.find((p) => p.id === transferring
       aria-labelledby="pending"
     >
       <h2 id="pending" class="text-lg font-semibold tracking-tight text-slate-900">Invited</h2>
-      <p v-if="pending.length === 0" class="mt-2 text-sm text-slate-500">No open invitations.</p>
+      <p v-if="invitedState === 'loading'" class="mt-2 flex items-center gap-2 text-sm text-slate-500" role="status" data-invitations-loading>
+        <Spinner />
+        Loading invitations…
+      </p>
+      <!-- The request failed: never "No open invitations." -->
+      <div v-else-if="invitedState === 'failed'" class="mt-2 text-sm" role="alert" data-invitations-failed>
+        <p class="text-pretty text-slate-500">The invitations couldn’t be loaded, so there may be some waiting.</p>
+        <button type="button" :disabled="retrying" class="link mt-2" data-invitations-retry @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
+      </div>
+      <p v-else-if="invitedState === 'empty'" class="mt-2 text-sm text-slate-500" data-invitations-empty>No open invitations.</p>
       <ul v-else class="mt-4 flex flex-col divide-y divide-slate-100">
-        <li v-for="invitation in pending" :key="invitation.id" class="py-3.5">
+        <li v-for="invitation in openInvitations" :key="invitation.id" class="py-3.5">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <!-- The whole address stays readable on a phone: its own line, actions below it. -->
             <p class="w-full min-w-0 [overflow-wrap:anywhere] sm:w-auto sm:flex-1">

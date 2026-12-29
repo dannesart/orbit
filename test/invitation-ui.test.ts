@@ -1,7 +1,9 @@
 // The invitation experience's behaviour, apart from its components (no DOM in this repo's
 // tests): the invite dialog's request and link, copying, and what an invitation's page shows.
+import { computed, ref, shallowRef } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { arrivalOf, arrivalTitle, copyText, createInvitationEditor, invitationLink, isInvitationPath, roleMeaning, roleName } from '../app/utils/invitations'
+import type { ListedInvitation } from '../server/utils/invitations'
+import { arrivalOf, arrivalTitle, copyText, createInvitationEditor, createInvitedList, invitationLink, isInvitationPath, roleMeaning, roleName } from '../app/utils/invitations'
 import { safeDestination, signInPath, welcomePath } from '../app/utils/returnTo'
 
 const ID = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01'
@@ -175,5 +177,70 @@ describe('arriving at an invitation reads as one journey', () => {
   it('explains each role in one sentence, the same before and after signing in', () => {
     expect(roleMeaning.member).toBe('You’ll belong here and take part.')
     expect(roleMeaning.admin).toBe('You’ll belong here, take part and help look after it.')
+  })
+})
+
+describe('the invitations People shows (#120)', () => {
+  const listed = (id: string, status: ListedInvitation['status'] = 'pending'): ListedInvitation => ({
+    id, workspaceId: 'w-1', email: `${id}@example.com`, role: 'member', status, acceptable: status === 'pending', invitedBy: 'Olive',
+    createdAt: '2026-12-01T10:00:00.000Z', expiresAt: '2026-12-15T10:00:00.000Z', closedAt: null, revocable: status === 'pending',
+  })
+  /** Loads as Nuxt's useFetch does: a failure clears what was loaded, and stays until a load succeeds. */
+  function loading(...answers: (ListedInvitation[] | 'fails')[]) {
+    const data = shallowRef<ListedInvitation[] | undefined>()
+    const error = shallowRef<unknown>()
+    const status = ref('idle')
+    let asked = 0
+    const refresh = async () => {
+      asked++
+      status.value = 'pending'
+      await Promise.resolve()
+      const answer = answers.shift()!
+      data.value = answer === 'fails' ? undefined : answer
+      error.value = answer === 'fails' ? new Error('500') : undefined
+      status.value = answer === 'fails' ? 'error' : 'success'
+    }
+    const list = createInvitedList({ data, error, pending: computed(() => status.value === 'pending'), refresh })
+    return { list, refresh, asked: () => asked }
+  }
+
+  it('says loading until Orbit has answered, and "none" only when the answer has none waiting', async () => {
+    const { list, refresh } = loading([listed('accepted', 'accepted'), listed('expired', 'expired')])
+    const first = refresh()
+    expect(list.state.value).toBe('loading')
+    await first
+    expect(list.state.value).toBe('empty')
+    expect(list.open.value).toEqual([])
+  })
+
+  it('shows a failed first load as failed; Try again asks once at a time, stays failed while asking, then lists', async () => {
+    const { list, refresh, asked } = loading('fails', 'fails', [listed('ines'), listed('gone', 'revoked')])
+    await refresh()
+    expect(list.state.value).toBe('failed')
+
+    const again = list.retry()
+    expect([list.state.value, list.retrying.value]).toEqual(['failed', true])
+    await list.retry() // a second click meanwhile
+    await again
+    expect(asked()).toBe(2)
+    expect([list.state.value, list.retrying.value]).toEqual(['failed', false]) // still no luck, and it can be tried again
+
+    await list.retry()
+    expect(list.state.value).toBe('listed')
+    expect(list.open.value.map((i) => i.id)).toEqual(['ines'])
+  })
+
+  it('shows a failure to load them again (after inviting or withdrawing) as failed, never as none', async () => {
+    const { list, refresh } = loading([listed('ines')], 'fails', [])
+    await refresh()
+    expect(list.state.value).toBe('listed')
+    await refresh()
+    expect(list.state.value).toBe('failed')
+    await list.retry()
+    expect(list.state.value).toBe('empty')
+  })
+
+  it('never says "none" without an answer, even when nothing was asked', () => {
+    expect(loading().list.state.value).toBe('failed')
   })
 })

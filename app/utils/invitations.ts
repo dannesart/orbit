@@ -1,5 +1,5 @@
-import { computed, ref } from 'vue'
-import type { InvitationPreview, RecipientInvitation } from '~~/server/utils/invitations'
+import { computed, ref, type Ref } from 'vue'
+import type { InvitationPreview, ListedInvitation, RecipientInvitation } from '~~/server/utils/invitations'
 import type { Role } from '~~/server/utils/workspaces'
 
 /** The product's names for the roles an invitation can offer. */
@@ -27,6 +27,41 @@ export async function copyText(text: string, clipboard: Pick<Clipboard, 'writeTe
   } catch {
     return false
   }
+}
+
+/**
+ * What People's Invited section shows, from how loading the invitations went. "None" is said only
+ * once Orbit has answered: a failure, first or later, is a failure and never an empty list.
+ */
+export type InvitedState = 'loading' | 'failed' | 'empty' | 'listed'
+
+export function createInvitedList(source: {
+  data: Readonly<Ref<ListedInvitation[] | null | undefined>>
+  error: Readonly<Ref<unknown>>
+  pending: Readonly<Ref<boolean>>
+  /** Loads them again; how that went shows in `data` and `error`. */
+  refresh: () => Promise<unknown>
+}) {
+  /** Still waiting for an answer: the ones that were answered, withdrawn or expired aren't shown. */
+  const open = computed(() => (source.data.value ?? []).filter((i) => i.status === 'pending'))
+  const state = computed<InvitedState>(() => {
+    if (source.error.value) return 'failed'
+    if (!source.data.value) return source.pending.value ? 'loading' : 'failed'
+    return open.value.length ? 'listed' : 'empty'
+  })
+
+  const retrying = ref(false)
+  async function retry() {
+    if (retrying.value) return
+    retrying.value = true
+    try {
+      await source.refresh()
+    } finally {
+      retrying.value = false
+    }
+  }
+
+  return { state, open, retrying, retry }
 }
 
 export interface InvitationRequest { email: string; role: Role }
