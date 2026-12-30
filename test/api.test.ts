@@ -1153,6 +1153,9 @@ describe('Attention: its route, and the bell and Home as first shown', () => {
     expect(home).toMatch(/data-home-attention[^>]*data-attention-state="ready"/)
     expect(bell(home)).toContain('aria-label="Waiting for you: nothing"')
     expect(bell(home)).not.toContain('data-attention-badge')
+    // The server doesn't know the person's hour: Nova's place is kept, empty, so no wrong pose is ever shown first.
+    expect(home).toMatch(/data-home-nova[^>]*>(<!--[^>]*-->)?<\/div>/)
+    expect(home).not.toMatch(/<img[^>]*nova-/)
 
     // Eleven of theirs wait in Welcome, and one of someone else's: theirs only, capped at 9+ on the bell, exact in its name.
     for (let i = 1; i <= 11; i++) await w.suggest(w.maker, w.welcome, `Suggestion ${i}`)
