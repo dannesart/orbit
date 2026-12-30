@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import quietArt from '~/assets/illustrations/orbit-quiet.webp'
 import { homeSummary } from '~/attention/words'
+import type { NovaPose } from '~/utils/nova'
 
 // Its quiet lines say what's waiting: entering the workspace here, the layout gives Attention's answer a
 // short grace, so they usually show it at once (pages/w/[id].vue). No other page waits for it.
@@ -13,10 +13,14 @@ const { workspace: ws, canManage, save } = useCurrentWorkspace()
 const justCreated = route.query.welcome === '1'
 useHead({ title: () => `${ws.value.name} · Orbit` })
 
-// The local hour is only known in the browser, so the greeting arrives with the page.
+// The local hour is only known in the browser, so the greeting and Nova (the dog) arrive with the page, from
+// the same hour. Until then her place is kept, and no other pose is ever shown in it.
 const hello = ref('')
+const nova = shallowRef<NovaPose>()
 onMounted(() => {
-  hello.value = greeting(account.value?.name ?? 'there', new Date().getHours())
+  const hour = new Date().getHours()
+  hello.value = greeting(account.value?.name ?? 'there', hour)
+  nova.value = novaAt(hour)
   // "Brand new" belongs to the first view only: drop the marker so reloads don't repeat it.
   if (justCreated) useRouter().replace({ query: {} })
 })
@@ -37,7 +41,7 @@ async function checkAgain() {
 <template>
   <!--
     Arrival, while nothing here needs anyone: one quiet scene, sitting straight on the page. Its words
-    (left-aligned) and the sleeping dog side by side, centred in the room the navigation leaves; from lg
+    (left-aligned) and Nova, the dog, side by side, centred in the room the navigation leaves; from lg
     up, at least 64 px from the rail's edge (the stage keeps 42 px, this page adds 22 px) and more as the
     screen widens. Where that room runs short, the dog gets a little smaller first, then moves below the
     words, toward the right. The room is measured, not the screen (a container query), so the rail's
@@ -87,23 +91,27 @@ async function checkAgain() {
         </div>
       </div>
 
-      <!-- She rests level with the last line: her lowest point is 12 of the image's 640 px above its bottom edge. -->
-      <div class="relative mt-10 w-[min(16.25rem,80%)] animate-rise justify-self-end [animation-delay:400ms] @min-[35.625rem]:mt-0 @min-[35.625rem]:w-auto" aria-hidden="true">
+      <!-- She's level with the last line: her feet are 12 of the image's 640 px above its bottom edge, in every pose. -->
+      <div class="relative mt-10 w-[min(16.25rem,80%)] animate-rise justify-self-end [animation-delay:400ms] @min-[35.625rem]:mt-0 @min-[35.625rem]:w-full" aria-hidden="true">
         <!-- A faint warm glow and a quiet orbit, behind her. -->
         <div class="absolute inset-x-[4%] top-[2%] bottom-[-6%] rounded-full bg-amber-100/70 blur-2xl" />
         <div class="absolute inset-x-[-9%] top-[-16%] bottom-[-14%] animate-[halo-in_1.2s_ease-out_500ms_both] -rotate-[7deg]">
           <div class="absolute inset-0 rounded-[50%] border border-accent-100" />
           <span class="absolute top-[29%] left-[4.5%] size-2 -translate-1/2 rounded-full bg-accent-300 shadow-[0_0_10px] shadow-accent-200" />
         </div>
-        <img
-          :src="quietArt"
-          alt=""
-          width="640"
-          height="320"
-          decoding="async"
-          draggable="false"
-          class="relative mb-[-1.875%] block aspect-2/1 h-auto w-full select-none"
-        >
+        <!-- Her place is the same whatever the pose: a taller one reaches above it and moves nothing. -->
+        <div class="relative mb-[-1.875%] aspect-2/1" data-home-nova>
+          <img
+            v-if="nova"
+            :src="nova.src"
+            alt=""
+            :width="nova.width"
+            :height="nova.height"
+            decoding="async"
+            draggable="false"
+            class="absolute bottom-0 left-0 block h-auto w-full select-none"
+          >
+        </div>
       </div>
     </div>
   </main>

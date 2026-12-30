@@ -16,6 +16,8 @@
     "./**/*.ts",
     "../.nuxt/types/nitro-nuxt.d.ts",
     "../.nuxt/types/nitro.d.ts",
-    "../shared/**/*.d.ts"
+    "../shared/**/*.d.ts",
+    // Browser utilities may import images (app/utils/nova.ts): their types come from Vite's.
+    "../.nuxt/types/builder-env.d.ts"
   ]
 }
