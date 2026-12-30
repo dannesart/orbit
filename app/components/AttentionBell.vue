@@ -72,7 +72,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
     <button
       ref="trigger"
       type="button"
-      class="btn-icon btn-compact relative text-slate-500 hover:text-slate-800"
+      class="btn-icon relative text-slate-500 hover:text-slate-800"
       :aria-label="bellLabel(entry)"
       :aria-expanded="panel.open.value"
       :aria-controls="`${ids}-panel`"
