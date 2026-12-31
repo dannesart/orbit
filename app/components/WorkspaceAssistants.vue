@@ -29,9 +29,10 @@ const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 watch(confirming, (c) => (c ? dialog.value?.showModal() : dialog.value?.close()))
 
 /**
- * Knowledge changes are prepared from what's read: without Read Knowledge there's nothing to choose here. The
- * switch waits, showing what was chosen before, which is kept and applies again once reading is allowed. The
- * server refuses it meanwhile, whatever this page shows.
+ * Knowledge changes are prepared from what's read: without Read Knowledge it can't be
+ * allowed. What was allowed before is kept, shown as inactive, and applies again once reading is allowed; it can
+ * still be turned off, as ending a permission never takes granting another. The server refuses it meanwhile,
+ * whatever this page shows.
  */
 type Policy = WorkspaceAssistantsView['policy'][number]
 const allowed = (capability: string) => !!data.value?.policy.find((x) => x.capability === capability)?.enabled
@@ -91,14 +92,14 @@ function confirmDisable() {
               </p>
               <p class="text-xs text-pretty text-slate-500">{{ p.description }}</p>
               <p v-if="needsReading(p)" :id="`policy-needs-${p.capability}`" class="mt-1 text-xs text-pretty text-slate-600" data-policy-needs>
-                {{ p.enabled ? 'Needs Read Knowledge. The choice is kept, and applies again when Read Knowledge is allowed.' : 'Needs Read Knowledge.' }}
+                {{ p.enabled ? 'Needs Read Knowledge. It applies again when Read Knowledge is allowed, unless you turn it off.' : 'Needs Read Knowledge.' }}
               </p>
             </div>
             <ToggleSwitch
               v-if="data.canChangePolicy"
               :checked="p.enabled"
               :label="`Allow assistants to ${p.action}`"
-              :disabled="!!busy || needsReading(p)"
+              :disabled="!!busy || (needsReading(p) && !p.enabled)"
               :inactive="inactive(p)"
               :aria-describedby="needsReading(p) ? `policy-needs-${p.capability}` : undefined"
               :busy="busy === `policy:${p.capability}`"
@@ -121,7 +122,8 @@ function confirmDisable() {
       <div class="animate-rise p-6">
         <h2 id="policy-off-title" class="text-lg font-semibold tracking-tight text-balance text-slate-900">Stop allowing {{ confirming?.label }}?</h2>
         <p id="policy-off-what" class="mt-2 text-sm text-pretty text-slate-600">
-          No assistant will be able to {{ confirming?.action }} in this workspace any more, starting now. People’s choice to give their assistants access here stays: if it’s allowed again later, their assistants can {{ confirming?.action }} again.
+          <template v-if="confirming && inactive(confirming)">It’s inactive now, as Read Knowledge isn’t allowed. Once you stop allowing it, it stays off when Read Knowledge is allowed again, until someone allows it here.</template>
+          <template v-else>No assistant will be able to {{ confirming?.action }} in this workspace any more, starting now. People’s choice to give their assistants access here stays: if it’s allowed again later, their assistants can {{ confirming?.action }} again.</template>
           <template v-if="confirming?.capability === 'read_knowledge' && allowed('suggest_knowledge_changes')">Suggest Knowledge changes needs this, so it will be inactive meanwhile.</template>
         </p>
         <div class="mt-6 flex items-center justify-end gap-5">

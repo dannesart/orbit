@@ -560,7 +560,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(changed.status).toBe(200)
         expect(changed.body.policy.find((p: any) => p.capability === 'suggest_test_cases').enabled).toBe(enabled)
       }
-      // Suggest Knowledge changes needs Read Knowledge: its switch waits for it, saying why; a choice made is kept, shown as inactive.
+      // Suggest Knowledge changes needs Read Knowledge: it can't be turned on without it, saying why; a choice made is kept, shown as inactive, and can be turned off.
       const allow = async (capability: string, enabled: boolean) => expect((await api(steward, `/policy/${capability}`, { method: 'PUT', ...json({ enabled }) })).status).toBe(200)
       const row = async (who: typeof steward) => (await settings(who, '?section=assistants')).match(/<li[^>]*data-policy="suggest_knowledge_changes"[\s\S]*?<\/li>/)![0]
       const locked = /<button(?=[^>]*role="switch")(?=[^>]*\sdisabled[\s>])(?=[^>]*aria-describedby="policy-needs-suggest_knowledge_changes")[^>]*>/
@@ -576,12 +576,18 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect(await row(member)).toMatch(/data-policy-status[^>]*>Allowed</)
       await allow('read_knowledge', false)
       shown = await row(steward)
-      expect(shown).toMatch(locked)
+      expect(shown).not.toMatch(/\sdisabled[\s>]/) // can be turned off
+      expect(shown).toMatch(/aria-describedby="policy-needs-suggest_knowledge_changes"/)
       expect(shown).toMatch(/aria-checked="true"/) // kept
       expect(shown).toMatch(/data-policy-inactive[^>]*>Inactive</)
-      expect(shown).toMatch(/Needs Read Knowledge\. The choice is kept, and applies again when Read Knowledge is allowed\./)
+      expect(shown).toMatch(/Needs Read Knowledge\. It applies again when Read Knowledge is allowed, unless you turn it off\./)
       expect(await row(member)).toMatch(/data-policy-status[^>]*>Inactive</)
-      await allow('suggest_knowledge_changes', false)
+      await allow('suggest_knowledge_changes', false) // turned off while Read Knowledge is off: nothing else needed
+      expect(await row(steward)).toMatch(locked)
+      expect(await row(steward)).toMatch(/aria-checked="false"/)
+      await allow('read_knowledge', true)
+      expect(await row(steward)).toMatch(/aria-checked="false"/) // and it stays off
+      await allow('read_knowledge', false)
       // The per-capability authorization routes are gone.
       expect((await api(member, `/${connection!.id}/authorizations/read_definitions`, { method: 'POST' })).status).toBe(404)
       const html = await settings(member)
