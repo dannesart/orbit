@@ -28,9 +28,15 @@ const confirming = ref<WorkspaceAssistantsView['policy'][number] | null>(null)
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 watch(confirming, (c) => (c ? dialog.value?.showModal() : dialog.value?.close()))
 
-/** Knowledge changes are prepared from what's read: allowed without Read Knowledge, nothing comes of it yet. */
-const waitsForReading = (p: WorkspaceAssistantsView['policy'][number]) =>
-  p.capability === 'suggest_knowledge_changes' && p.enabled && !data.value?.policy.find((x) => x.capability === 'read_knowledge')?.enabled
+/**
+ * Knowledge changes are prepared from what's read: without Read Knowledge there's nothing to choose here. The
+ * switch waits, showing what was chosen before, which is kept and applies again once reading is allowed. The
+ * server refuses it meanwhile, whatever this page shows.
+ */
+type Policy = WorkspaceAssistantsView['policy'][number]
+const allowed = (capability: string) => !!data.value?.policy.find((x) => x.capability === capability)?.enabled
+const needsReading = (p: Policy) => p.capability === 'suggest_knowledge_changes' && !allowed('read_knowledge')
+const inactive = (p: Policy) => p.enabled && needsReading(p)
 
 const personalAssistants = computed(() => ({ path: '/settings/assistants', query: { back: route.fullPath } }))
 
@@ -79,15 +85,22 @@ function confirmDisable() {
         <ul class="mt-4 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70" data-assistant-policy>
           <li v-for="p in data.policy" :key="p.capability" class="flex items-center gap-4 px-4 py-3" :data-policy="p.capability" :data-policy-enabled="p.enabled">
             <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium text-slate-900">{{ p.label }}</p>
+              <p class="flex flex-wrap items-center gap-x-2 text-sm font-medium text-slate-900">
+                {{ p.label }}
+                <span v-if="inactive(p) && data.canChangePolicy" class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200" data-policy-inactive>Inactive</span>
+              </p>
               <p class="text-xs text-pretty text-slate-500">{{ p.description }}</p>
-              <p v-if="waitsForReading(p)" class="mt-1 text-xs text-pretty text-amber-800" data-policy-waits>Assistants can’t do this until Read Knowledge is allowed too.</p>
+              <p v-if="needsReading(p)" :id="`policy-needs-${p.capability}`" class="mt-1 text-xs text-pretty text-slate-600" data-policy-needs>
+                {{ p.enabled ? 'Needs Read Knowledge. The choice is kept, and applies again when Read Knowledge is allowed.' : 'Needs Read Knowledge.' }}
+              </p>
             </div>
             <ToggleSwitch
               v-if="data.canChangePolicy"
               :checked="p.enabled"
               :label="`Allow assistants to ${p.action}`"
-              :disabled="!!busy"
+              :disabled="!!busy || needsReading(p)"
+              :inactive="inactive(p)"
+              :aria-describedby="needsReading(p) ? `policy-needs-${p.capability}` : undefined"
               :busy="busy === `policy:${p.capability}`"
               data-policy-toggle
               @toggle="p.enabled ? (confirming = p) : setPolicy(p.capability, p.action, true)"
@@ -95,9 +108,9 @@ function confirmDisable() {
             <span
               v-else
               class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ring-1"
-              :class="p.enabled ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'"
+              :class="p.enabled && !inactive(p) ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'"
               data-policy-status
-            >{{ p.enabled ? 'Allowed' : 'Not allowed' }}</span>
+            >{{ inactive(p) ? 'Inactive' : p.enabled ? 'Allowed' : 'Not allowed' }}</span>
           </li>
         </ul>
       </section>
@@ -109,6 +122,7 @@ function confirmDisable() {
         <h2 id="policy-off-title" class="text-lg font-semibold tracking-tight text-balance text-slate-900">Stop allowing {{ confirming?.label }}?</h2>
         <p id="policy-off-what" class="mt-2 text-sm text-pretty text-slate-600">
           No assistant will be able to {{ confirming?.action }} in this workspace any more, starting now. People’s choice to give their assistants access here stays: if it’s allowed again later, their assistants can {{ confirming?.action }} again.
+          <template v-if="confirming?.capability === 'read_knowledge' && allowed('suggest_knowledge_changes')">Suggest Knowledge changes needs this, so it will be inactive meanwhile.</template>
         </p>
         <div class="mt-6 flex items-center justify-end gap-5">
           <button type="button" class="link px-1 py-2" @click="confirming = null">Cancel</button>

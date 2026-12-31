@@ -545,7 +545,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
           { capability: 'read_knowledge', label: 'Read Knowledge', action: 'read Knowledge', description: 'Discover, search and read Knowledge documents.', enabled: false },
           { capability: 'read_workflows', label: 'Read Workflows', action: 'read Workflows, their runs and Test results', description: 'Discover and read Workflows with their applied Mappings, their Executions, and their Test suites, runs and results. Never a Value.', enabled: false },
           { capability: 'suggest_test_cases', label: 'Suggest Test cases', action: 'suggest Test cases', description: 'Prepare Test cases for a Workflow, which only the person who asked sees and reviews. Nothing joins a Test suite until they add it.', enabled: false },
-          { capability: 'suggest_knowledge_changes', label: 'Suggest Knowledge changes', action: 'suggest Knowledge changes', description: 'Prepare changes to existing Knowledge documents, which only the person who asked sees and reviews. For assistants of the owner and stewards, and only while Read Knowledge is allowed too. Nothing in Knowledge changes until the person saves it.', enabled: false },
+          { capability: 'suggest_knowledge_changes', label: 'Suggest Knowledge changes', action: 'suggest Knowledge changes', description: 'Prepare changes to existing Knowledge documents, which only the person who asked sees and reviews. For assistants of the owner and stewards. Nothing in Knowledge changes until the person saves it.', enabled: false },
         ],
       })
       const refused = await api(member, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })
@@ -560,6 +560,28 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(changed.status).toBe(200)
         expect(changed.body.policy.find((p: any) => p.capability === 'suggest_test_cases').enabled).toBe(enabled)
       }
+      // Suggest Knowledge changes needs Read Knowledge: its switch waits for it, saying why; a choice made is kept, shown as inactive.
+      const allow = async (capability: string, enabled: boolean) => expect((await api(steward, `/policy/${capability}`, { method: 'PUT', ...json({ enabled }) })).status).toBe(200)
+      const row = async (who: typeof steward) => (await settings(who, '?section=assistants')).match(/<li[^>]*data-policy="suggest_knowledge_changes"[\s\S]*?<\/li>/)![0]
+      const locked = /<button(?=[^>]*role="switch")(?=[^>]*\sdisabled[\s>])(?=[^>]*aria-describedby="policy-needs-suggest_knowledge_changes")[^>]*>/
+      let shown = await row(steward)
+      expect(shown).toMatch(locked)
+      expect(shown).toMatch(/aria-checked="false"/)
+      expect(shown).toMatch(/id="policy-needs-suggest_knowledge_changes"[^>]*>\s*Needs Read Knowledge\.\s*</)
+      await allow('read_knowledge', true)
+      shown = await row(steward)
+      expect(shown).not.toMatch(/data-policy-needs|\sdisabled[\s>]/)
+      await allow('suggest_knowledge_changes', true)
+      expect(await row(steward)).not.toMatch(/data-policy-needs|data-policy-inactive|\sdisabled[\s>]/)
+      expect(await row(member)).toMatch(/data-policy-status[^>]*>Allowed</)
+      await allow('read_knowledge', false)
+      shown = await row(steward)
+      expect(shown).toMatch(locked)
+      expect(shown).toMatch(/aria-checked="true"/) // kept
+      expect(shown).toMatch(/data-policy-inactive[^>]*>Inactive</)
+      expect(shown).toMatch(/Needs Read Knowledge\. The choice is kept, and applies again when Read Knowledge is allowed\./)
+      expect(await row(member)).toMatch(/data-policy-status[^>]*>Inactive</)
+      await allow('suggest_knowledge_changes', false)
       // The per-capability authorization routes are gone.
       expect((await api(member, `/${connection!.id}/authorizations/read_definitions`, { method: 'POST' })).status).toBe(404)
       const html = await settings(member)

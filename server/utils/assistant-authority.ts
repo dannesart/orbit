@@ -129,7 +129,7 @@ export const ASSISTANT_CAPABILITIES: readonly AssistantCapabilityInfo[] = [
     class: 'suggest',
     label: 'Suggest Knowledge changes',
     action: 'suggest Knowledge changes',
-    description: 'Prepare changes to existing Knowledge documents, which only the person who asked sees and reviews. For assistants of the owner and stewards, and only while Read Knowledge is allowed too. Nothing in Knowledge changes until the person saves it.',
+    description: 'Prepare changes to existing Knowledge documents, which only the person who asked sees and reviews. For assistants of the owner and stewards. Nothing in Knowledge changes until the person saves it.',
   },
 ]
 

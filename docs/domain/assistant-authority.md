@@ -20,7 +20,7 @@ How a person's assistant (such as Claude or ChatGPT) comes to be allowed to do a
 - **Suggest Test cases:** prepare Test cases for a Workflow, privately, for the person to review in Orbit;
 - **Suggest Knowledge changes:** prepare a revision of an existing Knowledge document, privately, for the person to review in Orbit.
 
-Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another. One needs another: Suggest Knowledge changes works only while Read Knowledge is permitted too.
+Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another. One needs another: Suggest Knowledge changes works only while Read Knowledge is permitted too. While it isn't, its switch can't be changed: Workspace Settings says why, and shows a choice made earlier as inactive. That choice is kept, and applies again when Read Knowledge is permitted.
 
 **Capability class.** Every capability belongs to exactly one class:
 - **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge, Read Workflows);
