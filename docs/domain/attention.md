@@ -37,6 +37,7 @@ A suggestion stops waiting when it's added to the suite or dismissed: either way
 
 What Orbit hasn't been able to check is never shown as nothing waiting.
 - **Before the first answer:** the panel says it's checking, and so do the bell's name and Home's lines.
+- **When it's told of something it doesn't know.** A page loaded before a newer Orbit may be told of a kind it has no words for. That is counted, by the bell and on Home, and the panel says that more is waiting and offers to refresh Orbit. What the page does know is listed as ever.
 - **If the answer fails:** the panel and Home say Orbit couldn't check, with Try again. The bell shows no count.
 
 ## When it's asked again

@@ -12,7 +12,7 @@
 -->
 <script setup lang="ts">
 import { callSuggestions, isThisPage } from '~/attention/follow'
-import { badgeText, bellLabel, itemWords, panelSections } from '~/attention/words'
+import { badgeText, bellLabel, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '~/attention/words'
 import type { AttentionItem } from '~~/server/utils/attention'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -21,7 +21,10 @@ const panel = useAttentionPanel()
 const route = useRoute()
 const suggestionsCall = useSuggestionsCall()
 const entry = computed(() => attention.entry(props.workspaceId))
-const total = computed(() => (entry.value.status === 'ready' ? entry.value.view.total : 0))
+const total = computed(() => (entry.value.status === 'ready' ? waitingTotal(entry.value.view) : 0))
+/** What waits that this page, loaded before a newer Orbit, has no words for: said, never left out. */
+const unknown = computed(() => (entry.value.status === 'ready' ? unknownWaiting(entry.value.view) : 0))
+const refreshOrbit = () => window.location.reload() // unsaved work on the page asks first, as at any reload
 const sections = computed(() => (entry.value.status === 'ready' ? panelSections(entry.value.view) : []))
 const root = useTemplateRef<HTMLElement>('root')
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
@@ -119,7 +122,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
         <p>Couldn’t check what’s waiting for you.</p>
         <p class="mt-1"><button type="button" class="link" :disabled="retrying" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button></p>
       </div>
-      <p v-else-if="!sections.length" class="mt-1.5 px-1.5 pb-1 text-sm text-slate-500" data-attention-empty>Nothing is waiting for you here.</p>
+      <p v-else-if="!sections.length && !unknown" class="mt-1.5 px-1.5 pb-1 text-sm text-slate-500" data-attention-empty>Nothing is waiting for you here.</p>
       <!-- More than fits: the list scrolls under the title (room kept for the rows' focus rings) -->
       <div v-else class="-mx-1 mt-2 min-h-0 overflow-y-auto overscroll-contain px-1 pb-0.5" data-attention-list>
         <section v-for="s in sections" :key="s.kind" class="mt-2 first:mt-0" :aria-labelledby="`${ids}-${s.kind}`" :data-attention-section="s.kind">
@@ -143,6 +146,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
             </li>
           </ul>
         </section>
+        <div v-if="unknown" class="px-1.5 pb-1 text-sm text-slate-600" :class="sections.length ? 'mt-3 border-t border-slate-100 pt-3' : ''" data-attention-newer>
+          <p>{{ unknownWords(unknown, sections.length > 0) }}</p>
+          <p class="mt-1"><button type="button" class="link" data-attention-refresh @click="refreshOrbit">Refresh Orbit</button></p>
+        </div>
       </div>
     </div>
   </div>

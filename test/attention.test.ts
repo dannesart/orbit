@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { answerSuggestionCalls, callSuggestions, isThisPage, type SuggestionsCall } from '../app/attention/follow'
 import { createAttention, RETURN_MERGE_MS, type AttentionEntry } from '../app/attention/store'
-import { badgeText, bellLabel, homeSummary, itemWords, panelSections } from '../app/attention/words'
+import { badgeText, bellLabel, homeSummary, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '../app/attention/words'
 import { readAttention, type AttentionItem, type AttentionView } from '../server/utils/attention'
 import { dismissTestCaseSuggestion, getTestCaseSuggestion, listTestCaseSuggestions } from '../server/utils/testCaseSuggestions'
 import { createTestCase } from '../server/utils/testCases'
@@ -221,6 +221,42 @@ describe('Attention’s words: the bell, the panel and Home', () => {
     expect(itemWords('A', v.items[0]!)).toEqual({ place: 'Welcome', count: '2', detail: null, to: '/w/A/workflows/w1/tests?suggestions=open', label: 'Welcome: 2 Test case suggestions' })
     expect(itemWords('A', v.items[1]!)).toMatchObject({ detail: 'You can no longer add it here: open it to dismiss it.', label: 'Badges: 1 Test case suggestion' })
     expect(itemWords('A', { ...v.items[1]!, count: 2 }).detail).toBe('You can no longer add these here: open them to dismiss them.')
+  })
+})
+
+describe('A page older than the Orbit that answers it', () => {
+  // As a page loaded before a release would be told of a kind that release brought: nothing it can name or lead to.
+  const known: AttentionItem = { kind: 'test_case_suggestions', workflow: { id: 'w1', name: 'Welcome' }, count: 2, latestAt: '2026-12-23T10:00:00.000Z', canAdd: true }
+  const stranger = { kind: 'a_later_kind', place: { id: 'p1' }, count: 3, latestAt: '2026-12-24T10:00:00.000Z' } as unknown as AttentionItem
+  const answer = (items: AttentionItem[], total: number): AttentionView => ({ workspaceId: 'A', items, total })
+
+  it('keeps what it knows, and says how much more waits, without breaking', () => {
+    const v = answer([stranger, known], 5)
+    expect(panelSections(v).map((s) => [s.title, s.items])).toEqual([['Test case suggestions', [known]]])
+    expect([unknownWaiting(v), waitingTotal(v)]).toEqual([3, 5])
+    expect(homeSummary(v)).toBe('5 things are waiting for you.')
+    expect(unknownWords(3, true)).toBe('3 more things are waiting. Refresh Orbit to see them.')
+    expect(unknownWords(1, true)).toBe('One more thing is waiting. Refresh Orbit to see it.')
+  })
+
+  it('never takes something it doesn’t know for nothing waiting, whatever shape it has', () => {
+    const only = answer([stranger], 3)
+    expect(panelSections(only)).toEqual([])
+    expect(bellLabel({ status: 'ready', view: only })).toBe('Waiting for you: 3')
+    expect(homeSummary(only)).toBe('3 things are waiting for you.')
+    expect(unknownWords(3, false)).toBe('3 things are waiting. Refresh Orbit to see them.')
+    expect(unknownWords(1, false)).toBe('Something is waiting. Refresh Orbit to see it.')
+    // Not counted by the answer, or counted without being listed: something still waits.
+    const bare = { kind: 'toString' } as unknown as AttentionItem
+    expect(waitingTotal(answer([bare], 0))).toBe(1)
+    expect(waitingTotal(answer([known], 6))).toBe(6)
+    expect(homeSummary(answer([known], 6))).toBe('6 things are waiting for you.')
+  })
+
+  it('changes nothing for a page that knows every kind', () => {
+    const v = answer([known], 2)
+    expect([unknownWaiting(v), waitingTotal(v), homeSummary(v)]).toEqual([0, 2, '2 Test case suggestions to review.'])
+    expect(waitingTotal(answer([], 0))).toBe(0)
   })
 })
 
