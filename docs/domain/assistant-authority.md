@@ -12,19 +12,20 @@ How a person's assistant (such as Claude or ChatGPT) comes to be allowed to do a
 
 **Assistant connection.** A link a person makes between their own Orbit account and an external assistant, through Orbit's sign-in and consent. It belongs to that person only and lasts at most 90 days from consent. A connection establishes **identity**: requests come from this assistant, acting for this person. It establishes nothing else.
 
-**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are five, none changing anything the workspace holds:
+**Capability.** One named thing an assistant could be allowed to do in a workspace. Today there are six, none changing anything the workspace holds:
 - **Read Definitions:** find and read the workspace's Definitions;
 - **Read Features:** find and read the specifications of the Features available in the workspace;
 - **Read Knowledge:** find, search and read the workspace's Knowledge documents;
 - **Read Workflows:** find and read the workspace's Workflows with their applied Mappings, their Executions, and their Test suites, runs and results;
-- **Suggest Test cases:** prepare Test cases for a Workflow, privately, for the person to review in Orbit.
+- **Suggest Test cases:** prepare Test cases for a Workflow, privately, for the person to review in Orbit;
+- **Suggest Knowledge changes:** prepare a revision of an existing Knowledge document, privately, for the person to review in Orbit.
 
-Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another.
+Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another. One needs another: Suggest Knowledge changes works only while Read Knowledge is permitted too.
 
 **Capability class.** Every capability belongs to exactly one class:
 - **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge, Read Workflows);
 - **sensitive read**;
-- **suggestion**: preparing something for the person to review and decide in Orbit, changing nothing the workspace holds (Suggest Test cases);
+- **suggestion**: preparing something for the person to review and decide in Orbit, changing nothing the workspace holds (Suggest Test cases, Suggest Knowledge changes);
 - **write**;
 - **execution**.
 
@@ -32,9 +33,9 @@ Only ordinary reads and suggestions exist today.
 
 **Workspace policy.** For each capability, whether the workspace permits it to assistants. It belongs to the workspace and is governed by its Owner and Stewards. This is the **what**.
 
-**Workspace access (participation).** A person's explicit decision that one of their own assistant connections may take part in one workspace: one switch per assistant and workspace. This is the **where**. Given now, it covers every ordinary read capability the workspace permits, now and later, and private Test case suggestions wherever the workspace permits them, always within the person's own authority there. It covers nothing else: no other class, and no suggestion type introduced later.
+**Workspace access (participation).** A person's explicit decision that one of their own assistant connections may take part in one workspace: one switch per assistant and workspace. This is the **where**. Given now, it covers every ordinary read capability the workspace permits, now and later, and private suggestions of Test cases and of Knowledge changes wherever the workspace permits them, always within the person's own authority there. It covers nothing else: no other class, and no suggestion type introduced later.
 
-**Suggestion consent.** The record that a person's workspace access includes Suggest Test cases. It's made together with the access, in one step, whenever access is given; it belongs to that access and ends with it. Access given before this (when suggestions were a separate switch) has one only if its person turned suggestions on; otherwise it stays for reading only until its person updates it (**Update access**). It covers exactly Suggest Test cases: never another kind of suggestion.
+**Suggestion consent.** The record that a person's workspace access includes one kind of suggestion: one for Suggest Test cases, another for Suggest Knowledge changes. Each is made together with the access, in one step, whenever access is given; it belongs to that access and ends with it. Access given before a kind was part of it doesn't have that kind's, until its person updates it (**Update access**). Each covers exactly its own kind, never another.
 
 **Workspace authority.** What an assistant may actually do in a workspace at a given moment: the result of all of the above together, never any one of them alone.
 
@@ -51,12 +52,13 @@ An assistant may use a capability in a workspace only while **all** of these hol
 
 1. **Its connection is active.** It hasn't been disconnected, replaced or revoked, and consent hasn't run out.
 2. **Its person is a member** of the workspace, by the same membership under which they let it take part.
-3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, its Feature Library, its Knowledge and every Workflow's places (its overview, Test suite and Executions), so Read Definitions, Read Features, Read Knowledge and Read Workflows are open to every member's assistant.
+3. **Its person's own authority there covers the capability.** An assistant never exceeds its person: it can't be allowed what its person couldn't do themselves. Every member may read the workspace's Definitions, its Feature Library, its Knowledge and every Workflow's places (its overview, Test suite and Executions), so Read Definitions, Read Features, Read Knowledge and Read Workflows are open to every member's assistant. Only the Owner and Stewards write Knowledge, so Suggest Knowledge changes is open to their assistants alone.
 4. **The workspace's policy permits the capability**, now.
 5. **The person has given that connection access to that workspace**, and hasn't ended it.
-6. **For Suggest Test cases: that access includes it** (its suggestion consent record is in force).
+6. **For a suggestion: that access includes that kind** (its own suggestion consent record is in force).
+7. **For Suggest Knowledge changes: Read Knowledge is permitted too**, now.
 
-The capability must also be an ordinary read, or Suggest Test cases with access that includes it. Nothing authorizes a sensitive read, a write, execution or any other suggestion type, whatever the policy says.
+The capability must also be an ordinary read, or one of the two suggestions with access that includes it. Nothing authorizes a sensitive read, a write, execution or any other suggestion type, whatever the policy says.
 
 Orbit decides every one of these itself. It never relies on an assistant asking its person before it acts.
 
@@ -82,29 +84,33 @@ Authority that was right yesterday may not be right now, so nothing is decided o
 
 - **A person decides only for their own connected assistant.** No one, the Owner included, can give someone else's assistant access.
 - **It is about where:** one connection, one workspace, one switch. Giving Claude access to one workspace says nothing about another workspace or another assistant.
-- **It covers what the workspace allows, now and later.** Every ordinary read capability the workspace permits, including ones it permits after the access was given, and private Test case suggestions wherever the workspace permits them, now or later. Always within the person's own authority. People are told this plainly before they turn a workspace on.
-- **It's one decision, made at once.** The access and its suggestion consent record are made together: both or neither.
+- **It covers what the workspace allows, now and later.** Every ordinary read capability the workspace permits, including ones it permits after the access was given, and private suggestions of Test cases and of Knowledge changes wherever the workspace permits them, now or later. Always within the person's own authority. People are told this plainly before they turn a workspace on.
+- **It's one decision, made at once.** The access and its suggestion consent records are made together: all or none.
 - **It names the terms the person accepted.** Every request that gives access, or updates it, says which terms the person was shown. Orbit grants only under the terms it offers now. A request naming none comes from a page opened before these terms, which promised reading only; a request naming others comes from a page opened before they changed. Either is refused: nothing is granted, and the person is asked to refresh and decide again. Nothing is ever read as consent to more than the person was shown.
 - **It never covers more.** Sensitive reads, writes and execution are outside it, and so is any suggestion type introduced later. If they come, each is evaluated on its own, with its own consent.
 - **It may be given while the workspace permits nothing yet.** The person decides where. It gives access only once the workspace allows something.
 - **Owners and Stewards must give their own assistants access too.** Governing the workspace doesn't let anyone's assistant in, not even their own.
 
-### Access given for reading only
+### Access given for less than now
 
-Until suggestions became part of workspace access, a person turned a workspace on for reading, and turned Test case suggestions on separately. Access given that way keeps exactly what it was given for:
+What workspace access includes has grown twice, and access given before keeps exactly what it was given for. Nothing widens it: not the workspace permitting more, and not turning the workspace on again while it's already on.
+
+**Before Knowledge changes were part of it** (migration 027), access included reading and Test case suggestions. It still does, and no more. Personal settings offers **Update access** to a person who may write Knowledge there. To anyone else it would add nothing they could use, so it isn't offered. One update adds everything the access lacks, and says so first.
+
+**Before Test case suggestions were part of it:** until suggestions became part of workspace access, a person turned a workspace on for reading, and turned Test case suggestions on separately. Access given that way keeps exactly what it was given for:
 - with suggestions turned on (a suggestion consent in force), it includes them, as access given now does;
 - without, it stays for **reading only**. Nothing widens it: not the workspace permitting suggestions, and not turning the workspace on again while it's already on.
 
-Personal settings says so beside that workspace and offers **Update access**, once: it says first what updating adds (private Test case suggestions, which only the person sees and only they can add to a Test suite), then adds the suggestion consent record to that access. Turning the workspace off and on again gives new access, which includes suggestions too.
+Personal settings says so beside that workspace and offers **Update access**, once: it says first what updating adds (private suggestions, which only the person sees and only they can save), then adds the suggestion consent records to that access. Turning the workspace off and on again gives new access, which includes suggestions too.
 
-**Revocation is honoured from any page.** A Personal settings page opened before this change can still turn Test case suggestions off for one workspace with its old switch. That ends the suggestion consent record and leaves the access for reading only, like access given then; suggestions already waiting stay the person's to review. Today's page doesn't offer that switch: it offers turning the workspace off, and Update access to include suggestions again.
+**Revocation is honoured from any page.** A Personal settings page opened before this change can still turn Test case suggestions off for one workspace with its old switch. That ends both suggestion consent records (a page that offers only "off for suggestions" is never taken to mean only one kind) and leaves the access for reading only; suggestions already waiting stay the person's to review. Today's page doesn't offer that switch: it offers turning the workspace off, and Update access to include suggestions again.
 
 ## Lifecycle
 
 | What happens | Effect | What restores access |
 |---|---|---|
-| The person **turns the workspace off** | That access ends: all of that assistant's access in that workspace, Test case suggestions included. The assistant stays connected; suggestions already waiting stay the person's to review; other workspaces are unaffected. | Turning it on again: new access, including suggestions |
-| The person **updates access** given for reading only | It comes to include Test case suggestions, as access given now does. Nothing else changes. | (Nothing to restore) |
+| The person **turns the workspace off** | That access ends: all of that assistant's access in that workspace, suggestions included. The assistant stays connected; suggestions already waiting stay the person's to review; other workspaces are unaffected. | Turning it on again: new access, including suggestions |
+| The person **updates access** given for less | It comes to include both kinds of suggestion, as access given now does. Nothing else changes. | (Nothing to restore) |
 | The Owner or a Steward **disables** a capability | That capability is refused to every assistant there, from the next access. No one's access ends. | The Owner or a Steward enabling it again |
 | The person **loses membership** (removed or leaves) | Their participations in that workspace end. | Rejoining, then a new participation |
 | The connection **ends** (disconnected, replaced, revoked by the assistant, misuse detected) | Its participations in every workspace end. | Connecting again, then a new participation in each workspace |
@@ -254,12 +260,22 @@ A suggestion (Mission 10.2), independent of the reads, added by migration 026. L
 - **Illustrative Values:** assistants are told to use illustrative Values only, never real or personal information. Orbit can't know whether they did, so it never says they are: on review, it asks the person to check them before adding, because once added they're kept in every revision and visible to the whole workspace. An assistant can't copy a Value out of Orbit: no Value ever reaches one.
 - **Safe to retry, and bounded:** the same suggestion sent again is answered with the one already waiting. At most 20 wait for one person in one Workflow, each at most 64 KiB.
 
+## Suggest Knowledge changes
+
+A suggestion (Mission 10.4.2a), added by migration 027. It starts disabled, like every capability, and works only while Read Knowledge is permitted too. A person's workspace access includes it through its own consent record, never through the one for Test cases. What a suggestion is, and how it's reviewed and saved: [knowledge.md](knowledge.md), Suggested changes.
+
+- **What it does:** an assistant prepares a revision of one existing document, for the person it acts for (`suggest_knowledge_revision`, `server/assistant/knowledge-suggestion-tools.ts`), and gets the address where they review it.
+- **Never beyond its person:** only for the Owner's and Stewards' assistants, as only they save revisions.
+- **No way to decide:** no assistant can save, accept or dismiss one. It can only put another in the place of its own.
+- **Named afterwards:** a revision saved from one says which assistant it came from, to every member. Nothing else of the suggestion is told.
+- **Kept to its deployment:** one made through a preview of Orbit is reviewed there, and never appears in another.
+
 ## Not covered here
 
 These don't exist yet:
-- writing Knowledge, or proposing changes to it;
+- writing Knowledge, or suggesting new documents;
 - Definition descriptions and examples;
 - sensitive reads, editing and execution;
-- suggestions of anything but Test cases.
+- suggestions of anything but Test cases and changes to Knowledge documents.
 
 Each would arrive as its own capability, in its class. A new ordinary read is the Owner's and Stewards' to permit, and reaches assistants already given access to that workspace. A new suggestion type reaches no one through access given before it, and isn't covered by any suggestion consent: it's evaluated on its own when it's introduced, with its own consent wording. Any other class would need its own consent model before it exists.

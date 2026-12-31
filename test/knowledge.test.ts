@@ -75,7 +75,7 @@ describe('Writing a document', () => {
       mayEdit: true,
     })
     expect(doc.shown).toEqual(doc.current)
-    expect(doc.revisions).toEqual([{ revision: 1, title: 'How we onboard', author: { you: true, name: 'Sam' }, createdAt: doc.current.createdAt }])
+    expect(doc.revisions).toEqual([{ revision: 1, title: 'How we onboard', author: { you: true, name: 'Sam' }, suggestedBy: null, createdAt: doc.current.createdAt }])
     const [row] = await revisions(doc.id)
     expect(row).toMatchObject({ revision: 1, created_by: w.steward.id })
     expect(row!.created_at.getTime()).toBeGreaterThanOrEqual(before.getTime() - 5000)

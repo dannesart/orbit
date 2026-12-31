@@ -20,8 +20,8 @@ import type { Role } from './workspaces'
  * whose own permissions cover the capability (mayUseAssistantCapability), the workspace's policy
  * permits it now (mayChangeAssistantPolicy: the owner and stewards decide; disabled by default;
  * permitting it lets no assistant in), and the person has given that connection access there (owners
- * too). Access covers ordinary reads and, through its consent record, Suggest Test cases: never other
- * classes. The policy changes effective authority at once, both ways, and never ends anyone's access;
+ * too). Access covers ordinary reads and, each through its own consent record, Suggest Test cases and
+ * Suggest Knowledge changes: never other classes. The policy changes effective authority at once, both ways, and never ends anyone's access;
  * turning it off, losing membership or disconnecting ends it, and rejoining or connecting again
  * restores nothing.
  */
@@ -118,10 +118,10 @@ export function mayEditKnowledge(actor: Standing): boolean {
 /**
  * What a workspace may permit assistants to do, each named explicitly, with its class
  * (assistant-authority.ts ASSISTANT_CAPABILITIES). A new capability is a new value here (and in the
- * policy CHECK: migrations 014, 016, 018, 025, 026): no policy made before it covers it, so the owner and stewards
+ * policy CHECK: migrations 014, 016, 018, 025, 026, 027): no policy made before it covers it, so the owner and stewards
  * decide whether to permit it. There is no "all".
  */
-export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows' | 'suggest_test_cases'
+export type AssistantCapability = 'read_definitions' | 'read_features' | 'read_knowledge' | 'read_workflows' | 'suggest_test_cases' | 'suggest_knowledge_changes'
 
 /**
  * Whether `actor` may change which capabilities the workspace permits to assistants: the owner and
@@ -143,6 +143,7 @@ export function mayChangeAssistantPolicy(actor: Standing): boolean {
  * its Test suite with its Test runs and results. Suggest Test cases: every member, as a role; for each Workflow,
  * only where the person may write its Test cases themselves (mayEditWorkflowDraft, checked by
  * server/utils/testCaseSuggestions.ts for the Workflow named), so a suggestion is never one its person couldn't make.
+ * Suggest Knowledge changes: whoever may write Knowledge here themselves (mayEditKnowledge), for the same reason.
  */
 export function mayUseAssistantCapability(actor: Standing, capability: AssistantCapability): boolean {
   switch (capability) {
@@ -151,6 +152,7 @@ export function mayUseAssistantCapability(actor: Standing, capability: Assistant
     case 'read_knowledge': return actor.role === 'admin' || actor.role === 'member'
     case 'read_workflows': return actor.role === 'admin' || actor.role === 'member'
     case 'suggest_test_cases': return actor.role === 'admin' || actor.role === 'member'
+    case 'suggest_knowledge_changes': return mayEditKnowledge(actor)
   }
 }
 
@@ -212,6 +214,7 @@ export const SQL_MAY_USE_ASSISTANT_CAPABILITY: Record<AssistantCapability, strin
   read_knowledge: `(m.role IN ('admin', 'member'))`,
   read_workflows: `(m.role IN ('admin', 'member'))`,
   suggest_test_cases: `(m.role IN ('admin', 'member'))`,
+  suggest_knowledge_changes: SQL_MAY.editKnowledge,
 }
 
 /**

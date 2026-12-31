@@ -6,7 +6,8 @@
 // ended one exactly, creates no participation from any, and changes nothing else that it doesn't name.
 // 016, 018 and 025 each widen the policy's capability CHECK and change nothing else. 026 widens it too, adds
 // two tables (the person's suggestion consents, and the suggestions waiting), and on existing tables only the
-// trigger that ends a consent with its participation.
+// trigger that ends a consent with its participation. 027 does the same for Knowledge suggestions (its own consents
+// and the suggestions waiting), and gives a Knowledge revision an empty column for whose suggestion it came from.
 // Each one's own constraints and privileges must hold.
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -677,5 +678,143 @@ describe('migration 026 (Suggest Test cases) on a database at 025, with every ca
     } finally {
       await sql`RESET ROLE`
     }
+  })
+})
+
+describe('migration 027 (Suggest Knowledge changes) on a database at 026, with everything permitted, access that includes Test case suggestions, and Knowledge', () => {
+  let db: Awaited<ReturnType<typeof startTestDatabase>>
+  let sql: postgres.Sql
+  let before: Awaited<ReturnType<typeof snapshot>>
+  let after: Awaited<ReturnType<typeof snapshot>>
+  let applied: string[]
+  const POLICIES = 'workspace_assistant_policies'
+  const CHECK = `${POLICIES}_capability_check`
+  const NEW_027 = ['assistant_knowledge_suggestion_consents', 'knowledge_suggestions']
+  const FUNCTIONS_027 = ['assistant_knowledge_suggestion_consent_end', 'knowledge_suggestions_check', 'knowledge_suggestions_unchanged', 'knowledge_revisions_provenance']
+  const TRIGGERS_027 = ['assistant_workspace_participations.assistant_knowledge_suggestion_consent_participation_ended', 'knowledge_revisions.knowledge_revisions_provenance']
+  const seed = { ada: '', ben: '', ws: '', benGrant: 'g-ben-kn', participation: '', membership: '', document: '' }
+  const authority = (capability: 'read_knowledge' | 'suggest_test_cases' | 'suggest_knowledge_changes') =>
+    assistantWorkspaceAuthority(sql, { issuer: ISSUER, grantId: seed.benGrant, userId: seed.ben, workspaceId: seed.ws, capability })
+  /** A revision as the application deployed before 027 writes it: it names its own columns, and knows no other. */
+  const saveAsBefore = (revision: number, content: string) => sql`
+    INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by) VALUES (${seed.document}, ${seed.ws}, ${revision}, 'Principles', '', ${content}, ${seed.ben})`
+
+  beforeAll(async () => {
+    db = await startTestDatabase({ upTo: '026_test_case_suggestions.sql' })
+    sql = db.sql
+    seed.ada = (await upsertAccount(sql, 'auth-ada', 'ada@example.com')).id
+    seed.ben = (await upsertAccount(sql, 'auth-ben', 'ben@example.com')).id
+    seed.ws = (await createWorkspace(sql, seed.ada, 'Existing')).id
+    seed.membership = (await sql<{ id: string }[]>`INSERT INTO orbit.memberships (user_id, workspace_id, role) VALUES (${seed.ben}, ${seed.ws}, 'admin') RETURNING id`)[0]!.id
+    const benConn = await sql.begin((tx) => createConnection(tx, { userId: seed.ben, issuer: ISSUER, clientId: CLAUDE, clientHost: 'claude.ai', grantId: seed.benGrant, scope: 'orbit:connect' }))
+    // Everything there is today permitted; Ben, a steward who may write Knowledge, has given his assistant all there is to give: none of it may reach Knowledge changes.
+    for (const c of ['read_definitions', 'read_features', 'read_knowledge', 'read_workflows', 'suggest_test_cases']) await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, ${c}, ${seed.ada})`
+    seed.participation = (await sql<{ id: string }[]>`INSERT INTO orbit.assistant_workspace_participations (connection_id, user_id, workspace_id, membership_id)
+      VALUES (${benConn}, ${seed.ben}, ${seed.ws}, ${seed.membership}) RETURNING id`)[0]!.id
+    await sql`INSERT INTO orbit.assistant_suggestion_consents (participation_id) VALUES (${seed.participation})`
+    await sql.begin(async (tx) => {
+      seed.document = (await tx<{ id: string }[]>`INSERT INTO orbit.knowledge_documents (workspace_id, created_by) VALUES (${seed.ws}, ${seed.ada}) RETURNING id`)[0]!.id
+      await tx`INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by) VALUES (${seed.document}, ${seed.ws}, 1, 'Principles', '', 'Be kind.', ${seed.ada})`
+    })
+    await expect(sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'suggest_knowledge_changes', ${seed.ada})`).rejects.toThrow(new RegExp(CHECK))
+    before = await snapshot(sql)
+    applied = await migrate(sql, { upTo: '027_knowledge_suggestions.sql' })
+    after = await snapshot(sql)
+  }, 60_000)
+  afterAll(() => db?.close())
+
+  it('applies 027 alone, once', async () => {
+    expect(applied).toEqual(['027_knowledge_suggestions.sql'])
+    expect(await migrate(sql, { upTo: '027_knowledge_suggestions.sql' })).toEqual([])
+  })
+
+  it('is additive: one more capability, two new tables, one empty column on revisions, and two triggers; nothing else, and no row changes', async () => {
+    const def = (s: typeof before) => s.constraints.find((c) => c.relname === POLICIES && c.conname === CHECK)?.def
+    expect(def(before)).not.toMatch(/suggest_knowledge_changes/)
+    expect(def(after)).toMatch(/'read_definitions'.*'read_features'.*'read_knowledge'.*'read_workflows'.*'suggest_test_cases'.*'suggest_knowledge_changes'/)
+    expect(after.tables.filter((t) => !before.tables.includes(t))).toEqual(NEW_027)
+    expect(after.triggers.filter((t) => !NEW_027.includes(t.relname) && !before.triggers.some((b) => b.tgname === t.tgname)).map((t) => `${t.relname}.${t.tgname}`).sort()).toEqual(TRIGGERS_027)
+    const added = after.columns.filter((c) => !NEW_027.some((t) => String(c.relname).startsWith(t)) && !before.columns.some((b) => b.relname === c.relname && b.attname === c.attname))
+    expect(added.map((c) => `${c.relname}.${c.attname}`)).toEqual(['knowledge_revisions.suggested_by'])
+    // Every revision saved before says nothing about an assistant, and is otherwise exactly as it was.
+    const revisions = (s: typeof before) => (s.rows.knowledge_revisions as string[]).map((r) => JSON.parse(r) as Record<string, unknown>)
+    expect(revisions(after)).toEqual(revisions(before).map((r) => ({ ...r, suggested_by: null })))
+    const rest = (s: typeof before) => {
+      const w = withoutNew(s, NEW_027, { triggers: TRIGGERS_027, functions: FUNCTIONS_027 })
+      return {
+        ...w,
+        constraints: w.constraints.filter((c) => !(c.relname === POLICIES && c.conname === CHECK) && c.conname !== 'knowledge_revisions_suggested_by'),
+        columns: w.columns.filter((c) => !(c.relname === 'knowledge_revisions' && c.attname === 'suggested_by')),
+        rows: { ...w.rows, knowledge_revisions: null },
+      }
+    }
+    expect(rest(after)).toEqual(rest(before)) // every other row, column, privilege, trigger and function
+    expect(after.rows.assistant_knowledge_suggestion_consents).toEqual([]) // no consent made from anything
+    expect(after.rows.knowledge_suggestions).toEqual([])
+  })
+
+  it('leaves the application deployed before it working: its saves are as they were, and what it reads is still there', async () => {
+    await sql`SET ROLE orbit_app`
+    try {
+      await saveAsBefore(2, 'Be kind, and clear.')
+      expect(await sql`SELECT revision, suggested_by FROM orbit.knowledge_revisions WHERE document_id = ${seed.document} ORDER BY revision`).toEqual([{ revision: 1, suggested_by: null }, { revision: 2, suggested_by: null }])
+    } finally {
+      await sql`RESET ROLE`
+    }
+  })
+
+  it('grants orbit_app only what the app needs: suggestions are read, made and deleted, never changed, and never made to say who made them', async () => {
+    const can = async (table: string, privilege: string, role = 'orbit_app') =>
+      (await sql<{ ok: boolean }[]>`SELECT has_table_privilege(${role}, ${`orbit.${table}`}, ${privilege}) AS ok`)[0]!.ok
+    const column = async (table: string, name: string, privilege: string) =>
+      (await sql<{ ok: boolean }[]>`SELECT has_column_privilege('orbit_app', ${`orbit.${table}`}, ${name}, ${privilege}) AS ok`)[0]!.ok
+    expect([await can('knowledge_suggestions', 'SELECT'), await can('knowledge_suggestions', 'DELETE'), await can('knowledge_suggestions', 'UPDATE')]).toEqual([true, true, false])
+    for (const c of ['id', 'issuer', 'assistant', 'created_at']) expect(await column('knowledge_suggestions', c, 'INSERT'), c).toBe(false)
+    expect([await can('assistant_knowledge_suggestion_consents', 'SELECT'), await can('assistant_knowledge_suggestion_consents', 'DELETE')]).toEqual([true, false])
+    expect([await column('knowledge_revisions', 'suggested_by', 'INSERT'), await column('knowledge_revisions', 'suggested_by', 'UPDATE')]).toEqual([true, false])
+    for (const role of ['anon', 'authenticated']) for (const t of NEW_027) expect(await can(t, 'SELECT', role), `${role} ${t}`).toBe(false)
+  })
+
+  it('gives no existing connection anything: not the owner’s permission, nor a consent to Test cases; only the person’s own consent to this', async () => {
+    expect(await authority('suggest_knowledge_changes')).toBeNull()
+    for (const c of ['read_knowledge', 'suggest_test_cases'] as const) expect(await authority(c), c).not.toBeNull() // what it had, it has
+    await sql`SET ROLE orbit_app`
+    try {
+      await sql`INSERT INTO orbit.workspace_assistant_policies (workspace_id, capability, enabled_by) VALUES (${seed.ws}, 'suggest_knowledge_changes', ${seed.ada})`
+      expect(await authority('suggest_knowledge_changes')).toBeNull() // permitted now, but the person hasn't consented
+      await sql`INSERT INTO orbit.assistant_knowledge_suggestion_consents (participation_id) VALUES (${seed.participation})`
+      expect(await authority('suggest_knowledge_changes')).not.toBeNull()
+    } finally {
+      await sql`RESET ROLE`
+    }
+  })
+
+  it('holds its own rules, whatever code writes: who and where from the connection, one place, never changed, and provenance only from a suggestion that waits', async () => {
+    const suggest = (over: Record<string, unknown> = {}) => sql`INSERT INTO orbit.knowledge_suggestions ${sql({
+      workspace_id: seed.ws, document_id: seed.document, base_revision: 2, user_id: seed.ben, membership_id: seed.membership, participation_id: seed.participation,
+      title: 'Principles', description: '', content: 'Be kind, clear and brave.', reason: 'You asked for courage.', ...over,
+    } as unknown as Record<string, string>)} RETURNING issuer, assistant`
+    const provenance = (revision: number, by: string, assistant: string) => sql`
+      INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by, suggested_by) VALUES (${seed.document}, ${seed.ws}, ${revision}, 'Principles', '', ${'r' + revision}, ${by}, ${assistant})`
+    await expect(provenance(3, seed.ben, 'claude.ai')).rejects.toThrow(/isn't waiting/) // none waits
+    await expect(suggest({ base_revision: 9 })).rejects.toThrow(/knowledge_suggestions_base/)
+    await expect(suggest({ user_id: seed.ada })).rejects.toThrow(/membership/)
+    await expect(suggest({ content: 'a\r\nb' })).rejects.toThrow(/knowledge_suggestions_content/)
+    await expect(suggest({ reason: '' })).rejects.toThrow(/knowledge_suggestions_reason/)
+    expect(await suggest({ issuer: 'https://elsewhere.example', assistant: 'elsewhere.example' })).toEqual([{ issuer: ISSUER, assistant: 'claude.ai' }]) // the connection's, even for the superuser
+    await expect(suggest({ content: 'Another' })).rejects.toThrow(/knowledge_suggestions_one_waiting/)
+    await expect(sql`UPDATE orbit.knowledge_suggestions SET content = 'Changed'`).rejects.toThrow(/can't be changed/)
+    await expect(provenance(3, seed.ada, 'claude.ai')).rejects.toThrow(/isn't waiting/) // someone else's suggestion
+    await expect(provenance(3, seed.ben, 'chatgpt.com')).rejects.toThrow(/isn't waiting/) // another assistant's
+    await provenance(3, seed.ben, 'claude.ai')
+    await expect(provenance(4, seed.ben, 'claude.ai')).rejects.toThrow(/isn't waiting/) // prepared from revision 2, not 3
+    // Its person's access ending ends the consent with it, whatever ended it; what waits stays theirs, until they no longer belong.
+    await sql`UPDATE orbit.assistant_workspace_participations SET ended_at = now(), ended_reason = 'revoked' WHERE id = ${seed.participation}`
+    expect(await sql`SELECT ended_reason FROM orbit.assistant_knowledge_suggestion_consents`).toEqual([{ ended_reason: 'participation_ended' }])
+    expect(await sql`SELECT ended_reason FROM orbit.assistant_suggestion_consents`).toEqual([{ ended_reason: 'participation_ended' }])
+    expect(await sql`SELECT 1 FROM orbit.knowledge_suggestions`).toHaveLength(1)
+    await sql`DELETE FROM orbit.memberships WHERE id = ${seed.membership}`
+    expect(await sql`SELECT 1 FROM orbit.knowledge_suggestions`).toHaveLength(0)
+    expect(await sql`SELECT suggested_by FROM orbit.knowledge_revisions WHERE document_id = ${seed.document} ORDER BY revision`).toEqual([{ suggested_by: null }, { suggested_by: null }, { suggested_by: 'claude.ai' }]) // the record stays
   })
 })

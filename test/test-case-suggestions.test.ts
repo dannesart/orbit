@@ -148,7 +148,7 @@ describe('Who may suggest: every condition, through one workspace access', () =>
     expect(await w.suggest(w.maker)).toEqual(NOT)
     expect(await w.consents(w.maker)).toEqual([])
     let access = await getPersonalWorkspaceAccess(w.db, w.maker.id, ISSUER)
-    expect(access.workspaces).toEqual([{ id: w.ws, name: 'Place', allows: [{ capability: 'read_workflows', label: 'Read Workflows' }], allowsSuggestions: true }])
+    expect(access.workspaces).toEqual([{ id: w.ws, name: 'Place', allows: [{ capability: 'read_workflows', label: 'Read Workflows' }], allowsSuggestions: true, allowsKnowledgeSuggestions: false, writesKnowledge: false }])
     expect(access.participations).toEqual([expect.objectContaining({ connectionId: w.maker.connectionId, workspaceId: w.ws, includesSuggestions: false })])
     // Update access: only the person, for their own assistant, where it has access.
     expect(await allowSuggestions(w.db, w.owner.id, w.maker.connectionId, w.ws, ISSUER, WORKSPACE_ACCESS_TERMS)).toEqual({ ok: false, reason: 'connection_not_found' }) // not theirs

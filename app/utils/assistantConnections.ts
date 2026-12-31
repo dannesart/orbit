@@ -33,7 +33,7 @@ export function connectionHistory(c: AssistantConnection): string {
 /** What the assistant can do with the connection: only what each workspace you give it access to allows; change nothing. */
 export function connectionAccess(c: AssistantConnection): string {
   return c.status === 'connected'
-    ? `${c.name} can only take part in the workspaces you give it access to below, and only in what each of them allows assistants: reading, and private Test case suggestions that only you can add to a Test suite. It can’t change anything in your workspaces.`
+    ? `${c.name} can only take part in the workspaces you give it access to below, and only in what each of them allows assistants: reading, and private suggestions (Test cases, and changes to Knowledge documents) that only you see and only you can save. It can’t change anything in your workspaces.`
     : `${c.name} no longer has any access to your account.`
 }
 
@@ -58,43 +58,49 @@ export interface WorkspaceAccessRow {
   on: boolean
   /** What it allows, compactly: "Allows Read Definitions, Read Knowledge, Suggest Test cases", or "Allows nothing yet". */
   allows: string
-  /** Whether the workspace permits Test case suggestions now, within the person's own permissions. */
-  allowsSuggestions: boolean
   /**
-   * Its access here was given earlier for reading only (on, without Test case suggestions): the person may
-   * update it, once, to include them, as access given now does.
+   * What its access here was given before, and doesn't include yet: the person may update it, once, to include them,
+   * as access given now does. Null when there's nothing to update: no access, access that includes everything, or
+   * only Knowledge changes missing for someone who may not write Knowledge here (nothing would come of it).
    */
-  readOnly: boolean
+  missing: { testCases: boolean; knowledge: boolean } | null
+  /** Whether the workspace permits Knowledge suggestions now, within the person's own permissions. */
+  allowsKnowledgeSuggestions: boolean
 }
 
 /** The person's workspaces as rows under one of their connections: in the server's order (by name). */
 export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionId: string): WorkspaceAccessRow[] {
   return access.workspaces.map((w) => {
     const given = access.participations.find((p) => p.connectionId === connectionId && p.workspaceId === w.id)
-    const allowed = [...w.allows.map((a) => a.label), ...(w.allowsSuggestions ? ['Suggest Test cases'] : [])]
+    const allowed = [...w.allows.map((a) => a.label), ...(w.allowsSuggestions ? ['Suggest Test cases'] : []), ...(w.allowsKnowledgeSuggestions ? ['Suggest Knowledge changes'] : [])]
+    const missing = { testCases: !!given && !given.includesSuggestions, knowledge: !!given && !given.includesKnowledgeSuggestions }
     return {
       id: w.id,
       name: w.name,
       on: !!given,
       allows: allowed.length ? `Allows ${allowed.join(', ')}` : 'Allows nothing yet',
-      allowsSuggestions: w.allowsSuggestions,
-      readOnly: !!given && !given.includesSuggestions,
+      missing: missing.testCases || (missing.knowledge && w.writesKnowledge) ? missing : null,
+      allowsKnowledgeSuggestions: w.allowsKnowledgeSuggestions,
     }
   })
 }
 
 /**
  * What giving an assistant access to a workspace means, said once above the workspaces: the reads each permits,
- * now and later, and private Test case suggestions where it permits them, always within the person's own
+ * now and later, and the two kinds of private suggestion where it permits them, always within the person's own
  * permissions. Nothing more: no other kind of suggestion, and no change.
  */
 export const workspaceConsentWords = (name: string) =>
-  `Giving ${name} access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private Test case suggestions where the workspace allows them: only you see those, and only you can add one to a Test suite. Always within your own permissions. It can’t change anything in the workspace.`
+  `Giving ${name} access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private suggestions where the workspace allows them: Test cases, and changes to Knowledge documents. Only you see a suggestion, and only you can save it. Always within your own permissions. It can’t change anything in the workspace.`
 
-/** Update access, for access given earlier for reading only: what updating it adds, so the person decides knowingly. */
+/** Update access, for access given before it covered as much as now: what it covers and what updating adds, so the person decides knowingly. */
 export function updateAccessWords(name: string, row: WorkspaceAccessRow): string {
-  const when = row.allowsSuggestions ? 'here' : `here once ${row.name} allows them`
-  return `${name}’s access here covers reading only. Update it to also let ${name} prepare private Test case suggestions ${when}: only you see them, and only you can add one to a Test suite.`
+  const only = 'Only you see a suggestion, and only you can save it.'
+  if (row.missing?.testCases) {
+    const both = row.missing.knowledge
+    return `${name}’s access here covers reading${both ? ' only' : ' and suggesting changes to Knowledge documents'}. Update it to also let ${name} prepare private suggestions where ${row.name} allows them: Test cases${both ? ', and changes to Knowledge documents you may write' : ''}. ${only}`
+  }
+  return `${name}’s access here covers reading and Test case suggestions. Update it to also let ${name} suggest changes to Knowledge documents here${row.allowsKnowledgeSuggestions ? '' : `, once ${row.name} allows it`}. ${only}`
 }
 
 /** An assistant Personal assistants always lists, connected or not. */

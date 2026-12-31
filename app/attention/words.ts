@@ -9,7 +9,7 @@ import type { AttentionEntry } from './store'
  * never shown as nothing waiting, and never keeps what it does know from being shown: it's counted, and the
  * panel says there's more, which a refresh brings.
  */
-const KNOWN_KINDS: Record<AttentionItem['kind'], true> = { test_case_suggestions: true }
+const KNOWN_KINDS: Record<AttentionItem['kind'], true> = { test_case_suggestions: true, knowledge_suggestions: true }
 const known = (view: AttentionView) => view.items.filter((i) => Object.hasOwn(KNOWN_KINDS, i.kind))
 const knownTotal = (view: AttentionView) => known(view).reduce((sum, i) => sum + i.count, 0)
 
@@ -42,8 +42,9 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 export function homeSummary(view: AttentionView): string {
   const kinds = new Set(view.items.map((i) => i.kind))
   const total = waitingTotal(view)
-  if (kinds.size === 1 && kinds.has('test_case_suggestions') && !unknownWaiting(view)) {
-    return total === 1 ? 'A Test case suggestion to review.' : `${total} Test case suggestions to review.`
+  if (kinds.size === 1 && !unknownWaiting(view)) {
+    if (kinds.has('test_case_suggestions')) return total === 1 ? 'A Test case suggestion to review.' : `${total} Test case suggestions to review.`
+    if (kinds.has('knowledge_suggestions')) return total === 1 ? 'A Knowledge suggestion to review.' : `${total} Knowledge suggestions to review.`
   }
   return total === 1 ? 'Something is waiting for you.' : `${total} things are waiting for you.`
 }
@@ -62,8 +63,13 @@ export function panelSections(view: AttentionView): { kind: AttentionItem['kind'
 const sectionTitle = (kind: AttentionItem['kind']) => {
   switch (kind) {
     case 'test_case_suggestions': return 'Test case suggestions'
+    case 'knowledge_suggestions': return 'Knowledge suggestions'
   }
 }
+
+/** What a row is about, among all rows: its kind and its place. */
+export const itemKey = (item: AttentionItem) => `${item.kind}:${item.kind === 'knowledge_suggestions' ? item.document.id : item.workflow.id}`
+const listed = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 
 /** One row: where it is, how many, what's possible there, and where it leads. */
 export function itemWords(workspaceId: string, item: AttentionItem): { place: string; count: string; detail: string | null; to: string; label: string } {
@@ -77,6 +83,16 @@ export function itemWords(workspaceId: string, item: AttentionItem): { place: st
         // The Workflow's Test suite, with its suggestions opened (its chip and review stay as they are).
         to: `/w/${workspaceId}/workflows/${item.workflow.id}/tests?suggestions=open`,
         label: `${item.workflow.name}: ${item.count} ${plural(item.count, 'Test case suggestion', 'Test case suggestions')}`,
+      }
+    case 'knowledge_suggestions':
+      return {
+        place: item.document.title,
+        count: String(item.count),
+        // Still theirs to read and dismiss, but not to save any more.
+        detail: `From ${listed(item.from)}${item.canSave ? '' : `. You can no longer save ${plural(item.count, 'it', 'them')} here: open ${plural(item.count, 'it', 'them')} to dismiss.`}`,
+        // The newest, to review; it leads to the others for the same document.
+        to: `/w/${workspaceId}/knowledge/${item.document.id}/suggestions/${item.suggestionId}`,
+        label: `${item.document.title}: ${item.count} ${plural(item.count, 'Knowledge suggestion', 'Knowledge suggestions')}, from ${listed(item.from)}`,
       }
   }
 }

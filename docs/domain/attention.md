@@ -11,17 +11,24 @@ Attention is worked out afresh each time it's asked, from what Orbit already hol
 
 ## What waits
 
-One kind today: **Test case suggestions** ([test-cases.md](test-cases.md)). For each Workflow where some of the person's own suggestions wait:
+Two kinds today.
+
+**Test case suggestions** ([test-cases.md](test-cases.md)). For each Workflow where some of the person's own suggestions wait:
 - how many, and when the newest arrived;
 - whether the person may add them to the Workflow's Test suite now. Suggestions they can no longer add (say, a Steward who became a Member) still wait for them, because they can still open and dismiss them.
 
-A suggestion stops waiting when it's added to the suite or dismissed: either way, it's gone.
+**Knowledge suggestions** ([knowledge.md](knowledge.md), Suggested changes). For each document where some of the person's own suggestions wait:
+- how many (one from each assistant at most, however many changes it holds), from which assistants, and when the newest arrived;
+- whether the person may save them now. As above, one they can no longer save still waits for them, to read and dismiss. So does one the document has moved on from.
+- Only those made in this deployment of Orbit: elsewhere they couldn't be opened.
+
+A suggestion stops waiting when it's added to the suite, saved from, dismissed or replaced by its assistant: then it's gone.
 
 ## Private, and within what the person may see
 
 - Only the person's own suggestions, never anyone else's, as everywhere suggestions appear.
 - Only in the workspace they're in, and only while they're a member: anyone else learns nothing, not even that the workspace exists.
-- Only what leads somewhere the person can go: every Workflow is open to every member, and a suggestion goes with its person's membership.
+- Only what leads somewhere the person can go: every Workflow and document is open to every member, and a suggestion goes with its person's membership.
 
 ## Where it shows
 
@@ -29,7 +36,7 @@ A suggestion stops waiting when it's added to the suite or dismissed: either way
   - A small badge counts what waits: 1 to 9, then "9+". The exact count is in the bell's name.
   - With nothing waiting, there's no badge. When Orbit couldn't check, a quiet grey mark, and the name says so.
 - **The panel**, under the bell, opened from the bell or from Home. It lists what waits by kind and place, and never reaches past the screen: when more waits than fits, its list scrolls under its title.
-  - Each row leads there: a Workflow's Test suite, with its suggestions opened and read afresh. When that suite is already the page on screen, its suggestions open and are read again there.
+  - Each row leads there: a Workflow's Test suite, with its suggestions opened and read afresh. When that suite is already the page on screen, its suggestions open and are read again there. A document's row leads to its newest suggestion's review, which leads to the others for that document.
   - The suite's own suggestion chip and review stay as they are.
 - **Home** keeps its calm scene. Its two quiet lines say "It's calm in here", but only when nothing is known to be waiting. Otherwise they give a short summary and **See what's waiting**, which opens the same panel.
 
@@ -46,7 +53,7 @@ No polling and no live updates. It's asked:
 - as a workspace is entered, alongside its own load. Only Home waits for it, so its lines usually know it when the page first shows: a slow answer gets a moment's grace, then Home says it's checking, in the room its answer will take. Every other page shows at once, its bell checking until the answer comes;
 - when the panel opens;
 - when the person comes back to the tab, for example from their assistant;
-- right after a suggestion is added or dismissed, or found already gone;
+- right after a suggestion is added, saved from or dismissed, or found already gone;
 - when the person asks to try again.
 
 The newest question's answer decides: an older answer arriving later never replaces it. An answer about one workspace is never shown in another. Only coming back to the tab is ever merged, with a question asked a moment before; focus and visibility arrive together.

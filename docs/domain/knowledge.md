@@ -68,6 +68,33 @@ A document may have an **icon and a colour**, chosen from the same curated set a
 - It can be chosen when a document is made, and changed later by whoever may write Knowledge (the owner and stewards). Choosing "the book" again removes it.
 - The server accepts only Orbit's own identifiers, both or neither; migration 021 holds the same in the database.
 
+## Suggested changes
+
+A person's connected assistant may prepare a revision of an existing document, for that person to review. **Assistants prepare. People decide.** Knowledge never needs an assistant, and a suggestion never changes it.
+
+- **Who:** an assistant may suggest only while the workspace permits Suggest Knowledge changes and Read Knowledge, its person may save revisions here themselves, and that person's access for it includes this ([assistant-authority.md](assistant-authority.md)).
+- **Exact:** a suggestion is made from the document's current revision, named, and holds the whole revision it proposes, with a short reason. It's made as exact replacements (each text found in that revision exactly once) or as complete content. What's ambiguous, out of date or changes nothing is refused, and nothing is made.
+- **Private:** only its person sees it, in the deployment where it was made. It's no revision: no reader, search or history shows it.
+- **One place each:** one waits per assistant, person and document, and at most 20 for a person in a workspace. It never changes while it waits. Its assistant may put another in its place only by naming it, so a late request never replaces a newer suggestion. The same one sent again makes nothing new.
+
+**Reviewing** shows one working text in three views: **Changes** (each change beside the original, as in a comparison), **Edit** and **Preview**. It starts as suggested. What Changes shows is always worked out from the text itself, so it's exactly what saving would change.
+- **Put back original** returns one change to how it was, and can be undone. Neighbouring changes count as one, as in a comparison. A change that only makes sense with another (a link and where its address is defined, say) goes back together with it, or, when that would take too much along, is left for Edit.
+- Orbit never leaves broken Markdown behind: it reads the text again after each, and does nothing if anything else would change.
+- Nothing chosen here is kept until it's saved. Leaving asks first.
+
+**Saving** makes an ordinary revision:
+- the person who saves is its author. Members also see which assistant's suggestion it came from, and nothing else of it: not what was suggested, put back or said as the reason. The person is told so before they save;
+- it says who saved it, never that anything was reviewed;
+- the revision and the end of the suggestion happen together, or neither does.
+
+**When it can't be saved any more**, Orbit says so, and the text stays to read and copy:
+- the document has moved on. Nothing is merged or carried over;
+- its assistant put a newer one in its place. The person opens that when they're ready;
+- it was saved from or dismissed elsewhere;
+- the person may no longer save revisions here.
+
+Dismissing removes it for good.
+
 ## Saving safely
 
 Several people may edit the same document. Nobody's work is overwritten silently.
@@ -116,7 +143,11 @@ Who saved a revision is part of its record, and stays so. People see that person
 - **Search** looks at each document's current title, description and content, ignoring case. It never looks at historical revisions.
 - **One read for people and assistants.** The pages and the assistant tools read Knowledge through the same functions (`readKnowledgeLibrary`, `readRevisionHistory`, `readKnowledgeDocument`), with the same search and the same rule for whose names are shown. Each caller decides who may read first, in the same snapshot as the read.
 - **Assistants** read Knowledge only under the Read Knowledge capability ([assistant-authority.md](assistant-authority.md)): listing, searching and reading exact revisions. They can't write it.
-- **Comparing** is the server's work (`compareKnowledgeRevisions`, `server/utils/knowledgeComparison.ts`; `GET …/knowledge/:documentId/comparison?revision=5&compare=4`), with the same safe renderer. Its limits are counted, never timed, so the same two revisions always compare the same.
+- **Suggestions**: migration 027, `server/utils/knowledgeSuggestions.ts` and the assistant's `suggest_knowledge_revision` (`server/assistant/knowledge-suggestion-tools.ts`).
+  - `orbit.knowledge_suggestions` holds what waits, apart from revisions. A saved revision's `suggested_by` holds the assistant's verified web address, and the database accepts it only while that person's suggestion waits.
+  - Making, replacing, saving and dismissing take turns: on the document, then on the person's suggestions in the workspace.
+  - The review compares in the browser (`shared/features/knowledgeReview.ts`, `app/knowledge/review.ts`), with the comparison below.
+- **Comparing** saved revisions is the server's work (`compareKnowledgeRevisions`, `shared/features/knowledgeComparison.ts`; `GET …/knowledge/:documentId/comparison?revision=5&compare=4`), with the same safe renderer. Its limits are counted, never timed, so the same two revisions always compare the same.
 - **Rendering** uses one renderer for preview and reading, on the server and in the browser (`shared/features/knowledgeMarkdown.ts`).
 
 ## Not covered here
@@ -127,6 +158,7 @@ These don't exist yet:
 - comments and discussions;
 - links to other Orbit entities;
 - semantic search;
-- assistants writing Knowledge, or proposing changes to it.
+- assistants writing Knowledge, or suggesting new documents;
+- bringing an outdated suggestion up to date with the current revision.
 
 Each would arrive as its own change, following these rules.

@@ -1,9 +1,10 @@
 import {
   KNOWLEDGE_SEARCH_MAX, type KnowledgeAppearance, type KnowledgeContent, knowledgeAppearanceOf, parseKnowledgeAppearance, parseKnowledgeContent, sameKnowledge, staleKnowledgeWords,
 } from '#shared/features/knowledge'
+import { identityForHost } from '../assistant/config'
 import { SQL_MAY, type Standing, mayEditKnowledge } from './authority'
 import type { Db, Queryable } from './db'
-import { type KnowledgeContentComparison, compareKnowledge } from './knowledgeComparison'
+import { type KnowledgeContentComparison, compareKnowledge } from '#shared/features/knowledgeComparison'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
@@ -30,6 +31,8 @@ export interface KnowledgeRevisionView extends KnowledgeContent {
   revision: number
   author: KnowledgeAuthor
   createdAt: string
+  /** The assistant whose suggestion its author saved it from, as Orbit names it (e.g. "Claude"); null when there was none. */
+  suggestedBy: string | null
 }
 
 /** A revision in a document's history: who saved it and when, without its content. */
@@ -38,6 +41,8 @@ export interface KnowledgeRevisionSummary {
   title: string
   author: KnowledgeAuthor
   createdAt: string
+  /** As KnowledgeRevisionView's. */
+  suggestedBy: string | null
 }
 
 /** One document in the workspace's Knowledge Library, as its current revision has it. */
@@ -98,9 +103,9 @@ export type SaveKnowledgeResult =
 const UNIQUE_VIOLATION = '23505'
 const INTEGRITY = '23000'
 /** The advisory lock saves of one document take turns on: this, then its id. */
-const KNOWLEDGE_LOCK = 'orbit.knowledge-document:'
+export const KNOWLEDGE_LOCK = 'orbit.knowledge-document:'
 /** A save that lost a race for the next revision: a repeated revision number, or one the sequence trigger refused. */
-function raced(e: unknown): boolean {
+export function raced(e: unknown): boolean {
   const { code, message } = (e ?? {}) as { code?: string; message?: string }
   return code === UNIQUE_VIOLATION || (code === INTEGRITY && /the next revision is/.test(message ?? ''))
 }
@@ -208,8 +213,8 @@ export async function readRevisionHistory(
   const history = new Map<string, KnowledgeRevisionSummary[]>(documentIds.map((id) => [id, []]))
   const ids = documentIds.filter(isOrbitId)
   if (!ids.length) return history
-  const rows = await db<{ documentId: string; revision: number; title: string; createdAt: Date; by: string; byMember: boolean; byName: string | null }[]>`
-    SELECT r.document_id AS "documentId", r.revision, r.title, r.created_at AS "createdAt",
+  const rows = await db<{ documentId: string; revision: number; title: string; createdAt: Date; by: string; byMember: boolean; byName: string | null; assistant: string | null }[]>`
+    SELECT r.document_id AS "documentId", r.revision, r.title, r.created_at AS "createdAt", r.suggested_by AS assistant,
       r.created_by AS by, (cm.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
     FROM orbit.knowledge_revisions r
     JOIN orbit.users u ON u.id = r.created_by
@@ -218,7 +223,7 @@ export async function readRevisionHistory(
     ORDER BY r.document_id, r.revision DESC
   `
   for (const r of rows) {
-    history.get(r.documentId)?.push({ revision: r.revision, title: r.title, author: author(r, viewerId), createdAt: r.createdAt.toISOString() })
+    history.get(r.documentId)?.push({ revision: r.revision, title: r.title, author: author(r, viewerId), createdAt: r.createdAt.toISOString(), suggestedBy: r.assistant && identityForHost(r.assistant).name })
   }
   return history
 }
@@ -235,7 +240,7 @@ export async function getKnowledgeDocument(
   })
 }
 
-async function readDocument(db: Queryable, actor: Standing, workspaceId: string, documentId: string, asked: number | null): Promise<KnowledgeDocumentDetail | null> {
+export async function readDocument(db: Queryable, actor: Standing, workspaceId: string, documentId: string, asked: number | null): Promise<KnowledgeDocumentDetail | null> {
   const read = await readKnowledgeDocument(db, actor.userId, workspaceId, documentId, asked)
   return read && { ...read, mayEdit: mayEditKnowledge(actor) }
 }
@@ -268,7 +273,7 @@ export async function readKnowledgeDocument(
   const view = (n: number): KnowledgeRevisionView | null => {
     const h = history.find((r) => r.revision === n)
     const c = contents.find((r) => r.revision === n)
-    return h && c ? { revision: n, title: c.title, description: c.description, content: c.content, author: h.author, createdAt: h.createdAt } : null
+    return h && c ? { revision: n, title: c.title, description: c.description, content: c.content, author: h.author, createdAt: h.createdAt, suggestedBy: h.suggestedBy } : null
   }
   return {
     id: doc.id,
@@ -394,6 +399,38 @@ export async function setKnowledgeAppearance(
   })
 }
 
+/** The document's current revision (this workspace's), or undefined when it isn't here. */
+export async function currentRevision(db: Queryable, workspaceId: string, documentId: string): Promise<(KnowledgeContent & { revision: number }) | undefined> {
+  const [current] = await db<(KnowledgeContent & { revision: number })[]>`
+    SELECT r.revision, r.title, r.description, r.content
+    FROM orbit.knowledge_documents d
+    JOIN orbit.knowledge_revisions r ON r.document_id = d.id AND r.workspace_id = d.workspace_id
+    WHERE d.id = ${documentId} AND d.workspace_id = ${workspaceId}
+    ORDER BY r.revision DESC LIMIT 1
+  `
+  return current
+}
+
+/**
+ * Writes a document's next revision as `actorId`'s, if they may write Knowledge here (checked in the statement
+ * itself): the one way a revision after the first is made. `assistant`: whose suggestion it's saved from (its
+ * verified web address; knowledgeSuggestions.ts), or null. Whether it was written.
+ */
+export async function writeRevision(
+  tx: Queryable, actorId: string, workspaceId: string, documentId: string, revision: number, { title, description, content }: KnowledgeContent, assistant: string | null,
+): Promise<boolean> {
+  const [saved] = await tx<{ revision: number }[]>`
+    INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by, suggested_by)
+    SELECT d.id, d.workspace_id, ${revision}, ${title}, ${description}, ${content}, m.user_id, ${assistant}::text
+    FROM orbit.knowledge_documents d
+    JOIN orbit.workspaces w ON w.id = d.workspace_id
+    JOIN orbit.memberships m ON m.workspace_id = w.id
+    WHERE d.id = ${documentId} AND w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editKnowledge)}
+    RETURNING revision
+  `
+  return !!saved
+}
+
 /**
  * Saves a new revision of a document, edited from revision `basedOn`: its whole title, description and
  * content, as sent. Within one transaction, with the actor's standing locked, the server decides:
@@ -417,34 +454,18 @@ export async function saveKnowledgeRevision(
   if (!parsed.ok) return { ok: false, reason: 'invalid_document', problems: parsed.problems }
   if (!isOrbitId(documentId)) return { ok: false, reason: 'not_found' }
   const basedOn = base.revision
-  const { title, description, content } = parsed.value
   try {
     return await db.begin(async (tx): Promise<SaveKnowledgeResult> => {
       const actor = await lockStanding(tx, actorId, workspaceId)
       if (!actor) return { ok: false, reason: 'not_found' }
       await tx`SELECT pg_advisory_xact_lock(hashtext(${KNOWLEDGE_LOCK + documentId}))`
-      const [current] = await tx<{ revision: number; title: string; description: string; content: string }[]>`
-        SELECT r.revision, r.title, r.description, r.content
-        FROM orbit.knowledge_documents d
-        JOIN orbit.knowledge_revisions r ON r.document_id = d.id AND r.workspace_id = d.workspace_id
-        WHERE d.id = ${documentId} AND d.workspace_id = ${workspaceId}
-        ORDER BY r.revision DESC LIMIT 1
-      `
+      const current = await currentRevision(tx, workspaceId, documentId)
       if (!current) return { ok: false, reason: 'not_found' }
       if (!mayEditKnowledge(actor)) return { ok: false, reason: 'forbidden' }
       if (basedOn > current.revision) return { ok: false, reason: 'invalid_base', problems: [`This document has no revision ${basedOn} to edit from.`] }
       if (basedOn < current.revision) return { ok: false, reason: 'stale', latest: current.revision, problems: [staleKnowledgeWords(basedOn, current.revision)] }
       if (sameKnowledge(current, parsed.value)) return { ok: true, changed: false, document: (await readDocument(tx, actor, workspaceId, documentId, null))! }
-      const [saved] = await tx<{ revision: number }[]>`
-        INSERT INTO orbit.knowledge_revisions (document_id, workspace_id, revision, title, description, content, created_by)
-        SELECT d.id, d.workspace_id, ${basedOn + 1}, ${title}, ${description}, ${content}, m.user_id
-        FROM orbit.knowledge_documents d
-        JOIN orbit.workspaces w ON w.id = d.workspace_id
-        JOIN orbit.memberships m ON m.workspace_id = w.id
-        WHERE d.id = ${documentId} AND w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editKnowledge)}
-        RETURNING revision
-      `
-      if (!saved) return { ok: false, reason: 'forbidden' }
+      if (!(await writeRevision(tx, actorId, workspaceId, documentId, basedOn + 1, parsed.value, null))) return { ok: false, reason: 'forbidden' }
       return { ok: true, changed: true, document: (await readDocument(tx, actor, workspaceId, documentId, null))! }
     })
   } catch (e) {

@@ -19,7 +19,7 @@ const CHATGPT = 'https://chatgpt.com/oauth/client.json'
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect'
 /** What ChatGPT asks for, as it discovered Orbit (Daniel, 2026-12-22): Orbit's one scope and OpenID's two. */
 const ALL_THREE = 'orbit:connect openid offline_access'
-const TOOLS = ['get_definition_version', 'get_execution', 'get_feature_version', 'get_knowledge_revision', 'get_test_results', 'get_test_run', 'get_test_suite', 'get_workflow', 'list_definitions', 'list_executions', 'list_features', 'list_knowledge', 'list_workflows', 'list_workspaces', 'search_knowledge', 'suggest_test_case']
+const TOOLS = ['get_definition_version', 'get_execution', 'get_feature_version', 'get_knowledge_revision', 'get_test_results', 'get_test_run', 'get_test_suite', 'get_workflow', 'list_definitions', 'list_executions', 'list_features', 'list_knowledge', 'list_workflows', 'list_workspaces', 'search_knowledge', 'suggest_knowledge_revision', 'suggest_test_case']
 
 type Assistant = { clientId: string; redirect: string }
 const chatgpt: Assistant = { clientId: CHATGPT, redirect: CALLBACK }

@@ -1,7 +1,7 @@
 /**
  * Personal settings → Assistants, Update access: the signed-in person explicitly extends their assistant's
- * access to one of their workspaces, given earlier for reading only, to include private Test case
- * suggestions there, as access given now includes them (wherever the workspace permits them, within their
+ * access to one of their workspaces, given earlier for less, to include private suggestions there
+ * (Test cases, and changes to Knowledge documents), as access given now includes them (wherever the workspace permits them, within their
  * own permissions). An assistant with no access there is refused (409 'not_taking_part').
  *
  * Body: { terms } naming the terms the person accepted (WORKSPACE_ACCESS_TERMS). Without them (a page loaded

@@ -7,7 +7,7 @@
                                beneath it Workspace access: one switch per workspace the person belongs
                                to, for whether it has access there, with what that workspace allows
                                assistants now as quiet secondary words (never a control); and, under
-                               access given earlier for reading only, a one-time Update access
+                               access given earlier for less, a one-time Update access
     not available yet          a disabled Connect and an information toggle saying so (which assistants
                                can be connected is this deployment's configuration: `connectable`)
   A row is Connected only when the server holds a live connection for it: one the assistant completed
@@ -24,9 +24,9 @@
   Workspace access is where (Personal settings), never what: what assistants may do in a workspace is
   its owner's and stewards' choice (Workspace Settings → Assistants). Turning a workspace on is the
   person's one decision for that assistant there: every ordinary read the workspace allows assistants,
-  now and later, and private Test case suggestions where it allows them, within their own access (the
-  server makes the access and its suggestion consent together). Turning it off ends all of that
-  assistant's access there. Access given earlier for reading only stays so until the person updates it
+  now and later, and private suggestions (Test cases, and changes to Knowledge documents) where it allows them,
+  within their own access (the server makes the access and its suggestion consents together). Turning it off ends
+  all of that assistant's access there. Access given earlier for less stays so until the person updates it
   (Update access, with what that adds said first). The server decides every change. Each grant names the
   terms this page shows (WORKSPACE_ACCESS_TERMS): if the server offers other terms by then, it grants nothing
   and says so, and the person refreshes to see them.
@@ -71,7 +71,7 @@ function stateOf(row: CatalogueRow) {
 function information(row: CatalogueRow) {
   if (row.connection) return `${connectionHistory(row.connection)}. ${connectionAccess(row.connection)} You can disconnect it at any time.`
   if (!row.available) return unavailableWords(row.name, rows.value)
-  return `You connect ${row.name} from ${row.name} itself, as a ${connectGuide(row.key, row.name).kind}; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants: reading, and private Test case suggestions only you can add to a Test suite. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
+  return `You connect ${row.name} from ${row.name} itself, as a ${connectGuide(row.key, row.name).kind}; it shows here as Connected once it has finished connecting. Connecting gives it no access to your workspaces: you then choose here the workspaces it may take part in, and it can only use what each of them allows assistants: reading, and private suggestions (Test cases, and changes to Knowledge documents) that only you see and only you can save. It can’t change anything. A connection lasts up to 90 days, and you can disconnect it here at any time.`
 }
 function subline(row: CatalogueRow) {
   if (row.connection) return `${row.connection.website} · ${connectionHistory(row.connection)}`
@@ -123,7 +123,7 @@ async function setWorkspace(connection: AssistantConnection, w: WorkspaceAccessR
   }
 }
 
-/** Update access: access given earlier for reading only comes to include Test case suggestions, as access given now does. */
+/** Update access: access given earlier for less comes to include what access given now does (updateAccessWords says what that adds). */
 async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessRow) {
   if (changing.value || !data.value) return
   changing.value = `${connection.id}:${w.id}:update`
@@ -132,7 +132,7 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
   try {
     const access = await $fetch<AssistantConnections['access']>(`/api/assistant-connections/${connection.id}/workspaces/${w.id}/suggestions`, { method: 'PUT', body: { terms: WORKSPACE_ACCESS_TERMS } })
     data.value = { ...data.value, access }
-    notice.value = `${connection.name}’s access to ${w.name} now includes Test case suggestions.`
+    notice.value = `${connection.name}’s access to ${w.name} is updated.`
   } catch (e: unknown) {
     if (statusOf(e) === 401) return navigateTo('/sign-in')
     problem.value = outdatedTerms(e) ?? `That didn’t work for ${w.name}. Please try again.`
@@ -230,9 +230,9 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
                     @toggle="setWorkspace(row.connection, w)"
                   />
                 </div>
-                <!-- Access given earlier for reading only: updated once, explicitly, with what that adds said first -->
+                <!-- Access given earlier for less than now: updated once, explicitly, with what that adds said first -->
                 <div
-                  v-if="w.readOnly"
+                  v-if="w.missing"
                   class="mt-2.5 ml-10 flex flex-col items-start gap-2 border-t border-slate-200/70 pt-2.5 sm:flex-row sm:items-center sm:gap-3"
                   :data-workspace-update="w.id"
                 >

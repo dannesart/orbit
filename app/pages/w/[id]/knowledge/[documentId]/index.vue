@@ -13,7 +13,7 @@ import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
 import {
-  askedRevision, authorWords, compareWords, comparisonPath, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath,
+  askedRevision, compareWords, comparisonPath, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath, savedByWords,
 } from '~/knowledge/library'
 import { renderMarkdown } from '#shared/features/knowledgeMarkdown'
 import KnowledgeComparison from '~/knowledge/KnowledgeComparison.vue'
@@ -116,7 +116,7 @@ async function retry() {
             <div class="min-w-0">
               <h1 id="document-title" class="page-title text-balance [overflow-wrap:anywhere]">{{ shown.title }}</h1>
               <p v-if="shown.description" class="mt-1 text-pretty text-slate-600" data-document-description>{{ shown.description }}</p>
-              <p class="mt-1 text-sm [overflow-wrap:anywhere] text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author) }}</p>
+              <p class="mt-1 text-sm [overflow-wrap:anywhere] text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author, shown.suggestedBy) }}</p>
             </div>
           </div>
           <NuxtLink v-if="doc.mayEdit && isCurrent && !pair" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
@@ -149,7 +149,7 @@ async function retry() {
                 <span :class="r.revision === own ? 'font-semibold text-accent-800' : 'font-medium text-slate-800'">Revision {{ r.revision }}</span>
                 <span v-if="r.revision === doc.current.revision" class="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-semibold text-accent-700" data-revision-current>Current</span>
               </span>
-              <span class="mt-0.5 block text-xs [overflow-wrap:anywhere] text-slate-500">{{ momentOf(r.createdAt) }} · {{ authorWords(r.author) }}</span>
+              <span class="mt-0.5 block text-xs [overflow-wrap:anywhere] text-slate-500">{{ momentOf(r.createdAt) }} · {{ savedByWords(r.author, r.suggestedBy) }}</span>
             </NuxtLink>
             <NuxtLink
               v-if="r.revision !== own"

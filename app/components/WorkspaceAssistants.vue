@@ -1,6 +1,6 @@
 <!--
   Workspace Settings → Assistants: what assistants may do in this workspace, the workspace's own
-  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases). The owner and
+  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases, Suggest Knowledge changes). The owner and
   stewards change it, every capability; members see it. Allowing something lets no assistant in by itself: each
   person decides where their own assistants have access, in Personal settings → Assistants. Stopping refuses it to
   every assistant here from now on (asked first), without ending anyone's access: allowing it again permits it to
@@ -27,6 +27,10 @@ const notice = ref('')
 const confirming = ref<WorkspaceAssistantsView['policy'][number] | null>(null)
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 watch(confirming, (c) => (c ? dialog.value?.showModal() : dialog.value?.close()))
+
+/** Knowledge changes are prepared from what's read: allowed without Read Knowledge, nothing comes of it yet. */
+const waitsForReading = (p: WorkspaceAssistantsView['policy'][number]) =>
+  p.capability === 'suggest_knowledge_changes' && p.enabled && !data.value?.policy.find((x) => x.capability === 'read_knowledge')?.enabled
 
 const personalAssistants = computed(() => ({ path: '/settings/assistants', query: { back: route.fullPath } }))
 
@@ -77,6 +81,7 @@ function confirmDisable() {
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-slate-900">{{ p.label }}</p>
               <p class="text-xs text-pretty text-slate-500">{{ p.description }}</p>
+              <p v-if="waitsForReading(p)" class="mt-1 text-xs text-pretty text-amber-800" data-policy-waits>Assistants can’t do this until Read Knowledge is allowed too.</p>
             </div>
             <ToggleSwitch
               v-if="data.canChangePolicy"
