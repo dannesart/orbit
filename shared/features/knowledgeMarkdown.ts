@@ -18,24 +18,30 @@ export function safeUrl(url: string): boolean {
   return u.startsWith('#') ? !u.startsWith('#/') : SAFE_URL.test(u)
 }
 
-const md = new MarkdownIt('default', { html: false, linkify: false, typographer: false, breaks: false })
-md.validateLink = safeUrl
-
-const escape = md.utils.escapeHtml
 const EXTERNAL = ' target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer"'
 
-md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
-  const href = String(tokens[idx]!.attrGet('href') ?? '')
-  return href.startsWith('#') ? self.renderToken(tokens, idx, options) : `<a href="${escape(href)}"${EXTERNAL}>`
+/** Knowledge's Markdown, as above: one to render with, or to build on (comparing revisions marks words in it). */
+export function createKnowledgeMarkdown() {
+  const md = new MarkdownIt('default', { html: false, linkify: false, typographer: false, breaks: false })
+  md.validateLink = safeUrl
+  const escape = md.utils.escapeHtml
+
+  md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
+    const href = String(tokens[idx]!.attrGet('href') ?? '')
+    return href.startsWith('#') ? self.renderToken(tokens, idx, options) : `<a href="${escape(href)}"${EXTERNAL}>`
+  }
+
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]!
+    const src = String(token.attrGet('src') ?? '')
+    const alt = self.renderInlineAsText(token.children ?? [], options, env).trim()
+    const label = `Image: ${alt || src}`
+    return `<a href="${escape(src)}"${EXTERNAL} class="knowledge-image-link">${escape(label)}</a>`
+  }
+  return md
 }
 
-md.renderer.rules.image = (tokens, idx, options, env, self) => {
-  const token = tokens[idx]!
-  const src = String(token.attrGet('src') ?? '')
-  const alt = self.renderInlineAsText(token.children ?? [], options, env).trim()
-  const label = `Image: ${alt || src}`
-  return `<a href="${escape(src)}"${EXTERNAL} class="knowledge-image-link">${escape(label)}</a>`
-}
+const md = createKnowledgeMarkdown()
 
 /** HTML for a revision's Markdown: safe to place in the page as it is. */
 export function renderMarkdown(source: string): string {

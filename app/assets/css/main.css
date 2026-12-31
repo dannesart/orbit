@@ -371,7 +371,7 @@ body {
   }
 
   /*
-   * A Knowledge document's rendered Markdown (app/knowledge/markdown.ts): calm and readable, at a
+   * A Knowledge document's rendered Markdown (shared/features/knowledgeMarkdown.ts): calm and readable, at a
    * comfortable measure. Headings inside a document sit below the page's own title; code scrolls in
    * its own box rather than widening the page; tables scroll the same way.
    */
@@ -398,6 +398,35 @@ body {
     & :where(th, td) { @apply border border-slate-200 px-3 py-2 text-left align-top; }
     & th { @apply bg-slate-50 font-semibold text-slate-900; }
     & strong { @apply font-semibold text-slate-950; }
+  }
+
+  /*
+   * Two revisions compared (KnowledgeComparison.vue): the document as it reads, with each change in its
+   * place. Removed or before: quiet red, a minus, struck through. Added or after: quiet green, a plus,
+   * underlined. Never colour alone. A heading keeps its room above when it follows a change.
+   */
+  .knowledge-comparison > .knowledge-change + .knowledge-prose > :where(h1, h2, h3, h4, h5, h6):first-child { @apply mt-8; }
+  /* Out by its panels' padding, so their text lines up with the text around them. */
+  .knowledge-change {
+    @apply -mx-3 my-5 max-w-[calc(72ch+2rem)] scroll-mt-24 space-y-1.5 rounded-2xl first:mt-0 sm:-mx-4;
+    &[data-current] { @apply ring-2 ring-accent-300 ring-offset-4; }
+  }
+  .knowledge-part {
+    @apply rounded-xl bg-emerald-50/70 px-3 py-2.5 sm:px-4;
+    & .knowledge-prose > :last-child, & blockquote > :last-child { @apply mb-0; }
+    & blockquote > :first-child { @apply mt-0; }
+    & .knowledge-prose > :where(h1, h2, h3, h4, h5, h6):not(:first-child) { @apply mt-5; }
+    & ins { @apply rounded-sm bg-emerald-200/70 text-emerald-950 underline decoration-emerald-600 decoration-2 underline-offset-4; }
+    & del { @apply rounded-sm bg-red-200/70 text-red-950 line-through decoration-red-600/80; }
+    & pre ins { @apply bg-emerald-900 text-emerald-100 decoration-emerald-400; }
+    & pre del { @apply bg-red-900 text-red-100 decoration-red-400; }
+    &[data-gone] { @apply bg-red-50/70; }
+  }
+  .knowledge-part-label {
+    @apply mb-1 text-xs font-semibold text-emerald-800;
+    &::before { content: "+" / ""; @apply mr-1.5 inline-block w-2 text-center; }
+    [data-gone] > & { @apply text-red-800; }
+    [data-gone] > &::before { content: "−" / ""; }
   }
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { homeSummary } from '~/attention/words'
+import { homeSummary, waitingTotal } from '~/attention/words'
 import type { NovaPose } from '~/utils/nova'
 
 // Its quiet lines say what's waiting: entering the workspace here, the layout gives Attention's answer a
@@ -70,7 +70,7 @@ async function checkAgain() {
         </p>
         <!-- Two lines, whatever they say, so nothing moves when they change (and the dog stays level with them). -->
         <div class="mt-3.5 min-h-12 animate-rise text-slate-500 [animation-delay:250ms]" data-home-attention :data-attention-state="waiting.status">
-          <template v-if="waiting.status === 'ready' && waiting.view.total === 0">
+          <template v-if="waiting.status === 'ready' && waitingTotal(waiting.view) === 0">
             <p>It’s calm in here — and that’s fine.</p>
             <p>Nothing here is waiting on you.</p>
           </template>

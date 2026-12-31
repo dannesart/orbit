@@ -3,6 +3,27 @@
 import type { AttentionItem, AttentionView } from '~~/server/utils/attention'
 import type { AttentionEntry } from './store'
 
+/**
+ * The kinds this page has words for. A page can be older than the server that answers it: loaded before a
+ * release that brought a new kind, it's told of something it has no words for and nowhere to lead. That is
+ * never shown as nothing waiting, and never keeps what it does know from being shown: it's counted, and the
+ * panel says there's more, which a refresh brings.
+ */
+const KNOWN_KINDS: Record<AttentionItem['kind'], true> = { test_case_suggestions: true }
+const known = (view: AttentionView) => view.items.filter((i) => Object.hasOwn(KNOWN_KINDS, i.kind))
+const knownTotal = (view: AttentionView) => known(view).reduce((sum, i) => sum + i.count, 0)
+
+/** How many things wait that this page has no words for. */
+export const unknownWaiting = (view: AttentionView): number =>
+  Math.max(view.items.length - known(view).length, view.total - knownTotal(view), 0)
+/** Everything waiting, whether this page has words for it or not. */
+export const waitingTotal = (view: AttentionView): number => knownTotal(view) + unknownWaiting(view)
+/** What the panel says of those it has no words for. `others`: it lists something else too. */
+export function unknownWords(n: number, others: boolean): string {
+  const what = n === 1 ? (others ? 'One more thing is waiting' : 'Something is waiting') : `${n} ${others ? 'more ' : ''}things are waiting`
+  return `${what}. Refresh Orbit to see ${n === 1 ? 'it' : 'them'}.`
+}
+
 /** The bell's badge: nothing when nothing waits, then 1 to 9, then "9+" (the exact count is in its label). */
 export const badgeText = (total: number): string => (total <= 0 ? '' : total > 9 ? '9+' : String(total))
 
@@ -10,7 +31,8 @@ export const badgeText = (total: number): string => (total <= 0 ? '' : total > 9
 export function bellLabel(entry: AttentionEntry): string {
   if (entry.status === 'loading') return 'Waiting for you: checking'
   if (entry.status === 'failed') return 'Waiting for you: couldn’t check'
-  return entry.view.total ? `Waiting for you: ${entry.view.total}` : 'Waiting for you: nothing'
+  const total = waitingTotal(entry.view)
+  return total ? `Waiting for you: ${total}` : 'Waiting for you: nothing'
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -19,16 +41,17 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
  *  line of its 20rem column: two lines, whatever they say, so nothing moves when they change. */
 export function homeSummary(view: AttentionView): string {
   const kinds = new Set(view.items.map((i) => i.kind))
-  if (kinds.size === 1 && kinds.has('test_case_suggestions')) {
-    return view.total === 1 ? 'A Test case suggestion to review.' : `${view.total} Test case suggestions to review.`
+  const total = waitingTotal(view)
+  if (kinds.size === 1 && kinds.has('test_case_suggestions') && !unknownWaiting(view)) {
+    return total === 1 ? 'A Test case suggestion to review.' : `${total} Test case suggestions to review.`
   }
-  return view.total === 1 ? 'Something is waiting for you.' : `${view.total} things are waiting for you.`
+  return total === 1 ? 'Something is waiting for you.' : `${total} things are waiting for you.`
 }
 
-/** The panel's sections: one per kind, in the order the newest of each waits. */
+/** The panel's sections: one per kind this page knows, in the order the newest of each waits. */
 export function panelSections(view: AttentionView): { kind: AttentionItem['kind']; title: string; items: AttentionItem[] }[] {
   const sections: { kind: AttentionItem['kind']; title: string; items: AttentionItem[] }[] = []
-  for (const item of view.items) {
+  for (const item of known(view)) {
     let section = sections.find((s) => s.kind === item.kind)
     if (!section) sections.push(section = { kind: item.kind, title: sectionTitle(item.kind), items: [] })
     section.items.push(item)

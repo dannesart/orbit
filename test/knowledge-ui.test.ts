@@ -10,7 +10,7 @@ import {
   askedRevision, authorWords, documentCount, documentPath, editDocumentPath, knowledgePath, knowledgeState, knowledgeViewOf, momentOf,
   newDocumentPath, revisionLine, revisionPath,
 } from '../app/knowledge/library'
-import { renderMarkdown, safeUrl } from '../app/knowledge/markdown'
+import { renderMarkdown, safeUrl } from '../shared/features/knowledgeMarkdown'
 
 const at = '2026-12-11T21:30:00.000Z'
 const r1: KnowledgeRevisionView = { revision: 1, title: 'Principles', description: 'How we decide', content: '# Be kind', author: { you: false, name: 'Sam' }, createdAt: at }

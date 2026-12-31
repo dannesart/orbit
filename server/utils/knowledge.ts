@@ -3,6 +3,7 @@ import {
 } from '#shared/features/knowledge'
 import { SQL_MAY, type Standing, mayEditKnowledge } from './authority'
 import type { Db, Queryable } from './db'
+import { type KnowledgeContentComparison, compareKnowledge } from './knowledgeComparison'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
@@ -278,6 +279,36 @@ export async function readKnowledgeDocument(
     shown: view(wanted),
     revisions: history,
   }
+}
+
+/** Two revisions of a document, the earlier compared with the later (knowledgeComparison.ts). */
+export interface KnowledgeComparison extends KnowledgeContentComparison {
+  documentId: string
+  earlier: number
+  later: number
+}
+
+/**
+ * What changed between two revisions of a document, for a member of its workspace: always from the earlier
+ * to the later, whichever is named first. Null for anyone else, a document that isn't here, or unless both
+ * revisions exist and differ in number: never another revision in place of one asked for. It only reads.
+ */
+export async function compareKnowledgeRevisions(
+  db: Db, userId: string, workspaceId: string, documentId: string, one: number, other: number,
+): Promise<KnowledgeComparison | null> {
+  if (!isOrbitId(documentId) || one === other) return null
+  const rows: (KnowledgeContent & { revision: number })[] = await db.begin('isolation level repeatable read read only', async (tx) => {
+    if (!(await standing(tx, userId, workspaceId))) return [] as (KnowledgeContent & { revision: number })[]
+    return tx<(KnowledgeContent & { revision: number })[]>`
+      SELECT revision, title, description, content FROM orbit.knowledge_revisions
+      WHERE document_id = ${documentId} AND workspace_id = ${workspaceId} AND revision IN (${one}, ${other})
+      ORDER BY revision
+    `
+  })
+  const [earlier, later] = rows
+  if (!earlier || !later) return null
+  // Compared once the database is done with: it's the longer part.
+  return { documentId, earlier: earlier.revision, later: later.revision, ...compareKnowledge(earlier, later) }
 }
 
 /**
