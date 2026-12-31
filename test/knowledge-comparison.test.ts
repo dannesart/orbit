@@ -2,7 +2,7 @@
 // how it's shown, what rendering hides, the limits and their honest fallbacks, who may compare (on Orbit's real
 // migrations, PGlite, as orbit_app), and the page's places and steps. Every text here is made up.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { changeCount, changeToShow, comparisonKey, comparisonPath } from '../app/knowledge/library'
+import { changeCount, changeToShow, compareWords, comparisonKey, comparisonPath } from '../app/knowledge/library'
 import { compareKnowledgeRevisions, createKnowledgeDocument, saveKnowledgeRevision } from '../server/utils/knowledge'
 import { COMPARISON_LIMITS, type ComparedPart, compareKnowledge } from '../server/utils/knowledgeComparison'
 import { renderMarkdown } from '../shared/features/knowledgeMarkdown'
@@ -212,6 +212,7 @@ describe('The comparison’s place and steps', () => {
     expect(comparisonPath('w', 'd', 5, 4)).toBe('/w/w/knowledge/d?revision=5&compare=4')
     expect(comparisonKey('w', 'd', 5, 4)).toBe(comparisonKey('w', 'd', 4, 5))
     expect(comparisonKey('w', 'd', 5, 4).startsWith('knowledge:w')).toBe(true) // cleared with the rest after a save
+    expect([compareWords(4, 2), compareWords(2, 4)]).toEqual(Array(2).fill('Compare revision 2 with revision 4')) // earlier first, whichever is read
     expect([changeCount(1), changeCount(14)]).toEqual(['1 change', '14 changes'])
   })
 

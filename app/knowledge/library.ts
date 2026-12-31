@@ -62,6 +62,9 @@ export function revisionLine(revision: number, at: string, by: KnowledgeAuthor):
   return `Revision ${revision} · ${revision === 1 ? 'Written' : 'Updated'} ${dayOf(at)} by ${authorWords(by)}`
 }
 
+/** "Compare revision 2 with revision 4": earlier first, as the comparison shows them, whichever is being read. */
+export const compareWords = (one: number, other: number) => `Compare revision ${Math.min(one, other)} with revision ${Math.max(one, other)}`
+
 /** Which of a document's changes the person is taken to: by their places (each change's top and bottom, from the window's top). */
 export function changeToShow(places: readonly { top: number; bottom: number }[], direction: 'next' | 'previous', at: number | null, line: number): number | null {
   if (!places.length) return null

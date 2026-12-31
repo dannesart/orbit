@@ -51,7 +51,7 @@ Knowledge revisions are not Definition versions. A revision is a moment in a doc
 
 Anyone who may read a document may see what changed between any two of its revisions. Comparing only reads: nothing is stored, and it says nothing about whether a change was right, or was reviewed.
 
-- **What changed** compares the revision being read with the one before it. **Compare with** chooses any other.
+- **From the revision history:** beside every other revision, a button compares it with the one being read. While comparing, **Compare with** chooses another.
 - **Always from the earlier revision to the later**, whichever was chosen first. The address names both revisions, so a link keeps meaning the same two when newer ones are saved.
 - **The whole document stays readable:** the later revision as it reads, with each change in its place. Text that didn't change looks as it always does.
 - **Compared as it's read**, in pieces: a heading, a paragraph, a list's item, a table, a quote, a piece of code. A changed piece is shown before and after, with the words that differ marked. Neighbouring changes count as one.

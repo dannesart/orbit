@@ -344,7 +344,13 @@ describe('Knowledge over HTTP', () => {
       expect(body).toContain('now goes to https://b.example/. Before, it went to https://a.example/.')
       expect(body).toContain('&lt;script&gt;')
       expect(body).not.toMatch(/<script/i)
-      expect(await page('')).toContain(`/w/${w.ws}/knowledge/${doc.id}?revision=2&amp;compare=1`)
+      // The history offers each other revision to compare with the one being read, and never that one with itself.
+      for (const [query, own, other] of [['', 2, 1], ['?revision=1', 1, 2], ['?revision=1&compare=2', 1, 2]] as const) {
+        const read = await page(query)
+        expect(read.match(/data-compare-revision="\d+"/g), query).toEqual([`data-compare-revision="${other}"`])
+        expect(read).toContain(`/w/${w.ws}/knowledge/${doc.id}?revision=${own}&amp;compare=${other}`)
+        expect(read).toContain('aria-label="Compare revision 1 with revision 2"')
+      }
       expect(await page('?revision=2&compare=9')).toContain('data-revision-not-found')
       expect(await page('?revision=2&compare=2')).not.toContain('data-comparison-body')
     })

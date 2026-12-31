@@ -2,12 +2,12 @@
   The Definitions place's small icons: outlines in the style of Orbit's navigation icons (16×16
   grid, round caps). The Definition icon is the one the navigation uses for Definitions, so a card
   and the place it lives in look alike. The three property types: text (a T), number (a hash) and
-  yes or no (a toggle). Always decorative: the control they sit in is named.
+  yes or no (a toggle). Compare is Lucide's GitCompareArrows (ISC), scaled from its 24×24 grid. Always decorative: the control they sit in is named.
 -->
 <script setup lang="ts">
 export type DefinitionsIconName =
   | 'definition' | 'lock' | 'plus' | 'chevron' | 'pencil' | 'close'
-  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list'
+  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare'
 defineProps<{ name: DefinitionsIconName }>()
 </script>
 
@@ -51,6 +51,10 @@ defineProps<{ name: DefinitionsIconName }>()
       <rect x="2.75" y="9" width="4.25" height="4.25" rx="1" /><rect x="9" y="9" width="4.25" height="4.25" rx="1" />
     </template>
     <path v-else-if="name === 'list'" d="M5.75 4.25h7.5M5.75 8h7.5M5.75 11.75h7.5M2.75 4.25v.01M2.75 8v.01M2.75 11.75v.01" />
+    <g v-else-if="name === 'compare'" transform="scale(.6667)" stroke-width="2">
+      <circle cx="5" cy="6" r="3" /><path d="M12 6h5a2 2 0 0 1 2 2v7M15 9l-3-3 3-3" />
+      <circle cx="19" cy="18" r="3" /><path d="M12 18H7a2 2 0 0 1-2-2V9M9 15l3 3-3 3" />
+    </g>
     <template v-else-if="name === 'search'">
       <circle cx="7" cy="7" r="4.25" />
       <path d="m10.25 10.25 3 3" />

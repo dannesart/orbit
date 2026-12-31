@@ -3,7 +3,7 @@
   revisions): the later one, complete and rendered as for reading, with each change in its place.
 
   What was added is quietly green and what was removed quietly red, and never by colour alone: each says so
-  in a word, with a sign and a line beside it, and changed words are underlined or struck through. A changed
+  in a word, with a sign, and changed words are underlined or struck through. A changed
   piece is shown before and after. What rendering would hide (where a link goes) is said beneath it. A
   changed title or description comes first. Text that didn't change looks as it always does.
 
