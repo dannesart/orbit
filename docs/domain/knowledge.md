@@ -47,6 +47,19 @@ Knowledge revisions are not Definition versions. A revision is a moment in a doc
 - **An unchanged save makes nothing.** A save identical to the current revision creates no revision. Spaces around the title and description, and the difference between line endings, aren't changes.
 - **Revisions never change.** Nobody edits or removes a saved revision, for any reason. Changing a document means saving a new revision.
 
+## Comparing revisions
+
+Anyone who may read a document may see what changed between any two of its revisions. Comparing only reads: nothing is stored, and it says nothing about whether a change was right, or was reviewed.
+
+- **What changed** compares the revision being read with the one before it. **Compare with** chooses any other.
+- **Always from the earlier revision to the later**, whichever was chosen first. The address names both revisions, so a link keeps meaning the same two when newer ones are saved.
+- **The whole document stays readable:** the later revision as it reads, with each change in its place. Text that didn't change looks as it always does.
+- **Compared as it's read**, in pieces: a heading, a paragraph, a list's item, a table, a quote, a piece of code. A changed piece is shown before and after, with the words that differ marked. Neighbouring changes count as one.
+- **A changed title or description** comes first. Appearance isn't part of a revision, so it isn't compared.
+- **Never colour alone:** what was added or removed says so in a word, with a sign, and changed words are underlined or struck through.
+- **What reading would hide is said in words:** a link or image that now goes elsewhere, formatting or numbering alone, the language named for code, characters that can't be seen. Text typed differently that reads the same isn't a change, and Orbit says when there is some.
+- **Honest about its limits.** Comparing has a fixed allowance of work. When little of the earlier revision is left, or more differs than Orbit compares, it says so instead of guessing, and leads to both complete revisions.
+
 ## Appearance
 
 A document may have an **icon and a colour**, chosen from the same curated set as Definitions, to tell documents apart in the Library and on the document. Until someone chooses, it shows the neutral book every document had before.
@@ -103,7 +116,8 @@ Who saved a revision is part of its record, and stays so. People see that person
 - **Search** looks at each document's current title, description and content, ignoring case. It never looks at historical revisions.
 - **One read for people and assistants.** The pages and the assistant tools read Knowledge through the same functions (`readKnowledgeLibrary`, `readRevisionHistory`, `readKnowledgeDocument`), with the same search and the same rule for whose names are shown. Each caller decides who may read first, in the same snapshot as the read.
 - **Assistants** read Knowledge only under the Read Knowledge capability ([assistant-authority.md](assistant-authority.md)): listing, searching and reading exact revisions. They can't write it.
-- **Rendering** uses one renderer for preview and reading, on the server and in the browser (`app/knowledge/markdown.ts`).
+- **Comparing** is the server's work (`compareKnowledgeRevisions`, `server/utils/knowledgeComparison.ts`; `GET …/knowledge/:documentId/comparison?revision=5&compare=4`), with the same safe renderer. Its limits are counted, never timed, so the same two revisions always compare the same.
+- **Rendering** uses one renderer for preview and reading, on the server and in the browser (`shared/features/knowledgeMarkdown.ts`).
 
 ## Not covered here
 

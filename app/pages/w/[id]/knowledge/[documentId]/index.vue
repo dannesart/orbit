@@ -1,19 +1,21 @@
 <script setup lang="ts">
 // One Knowledge document, for reading: its current revision, or an earlier one when ?revision=N asks.
-// Reading is the point, so the content is rendered calmly at a readable measure (markdown.ts: safe,
+// Reading is the point, so the content is rendered calmly at a readable measure (knowledgeMarkdown.ts: safe,
 // nothing loaded from elsewhere), with its title and description above it and, beside it from lg up
 // (below it on narrow screens), every revision: who saved it and when, the current one marked.
 //
 // An earlier revision says so plainly, is read-only like every revision, and leads straight back to
 // the current one. Edit is offered to the owner and stewards, from the current revision only (the
-// server decides: `mayEdit`). The way back is the rail's on wide screens and the top left below lg.
+// server decides: `mayEdit`). With ?compare=M too, it shows what changed between the two instead
+// (KnowledgeComparison.vue); What changed compares the revision being read with the one before it. The way back is the rail's on wide screens and the top left below lg.
 import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
 import {
-  askedRevision, authorWords, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath,
+  askedRevision, authorWords, comparisonPath, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath,
 } from '~/knowledge/library'
-import { renderMarkdown } from '~/knowledge/markdown'
+import { renderMarkdown } from '#shared/features/knowledgeMarkdown'
+import KnowledgeComparison from '~/knowledge/KnowledgeComparison.vue'
 import KnowledgeTile from '~/knowledge/KnowledgeTile.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
@@ -21,7 +23,10 @@ const route = useRoute()
 const account = useAccount()
 const back = computed(() => workspaceBack(route.path, ws.value.id))
 const documentId = computed(() => String(route.params.documentId))
-const asked = computed(() => askedRevision(route.query.revision))
+const reading = computed(() => askedRevision(route.query.revision))
+const compare = computed(() => askedRevision(route.query.compare))
+// Compared, the page is about the later of the two.
+const asked = computed(() => (reading.value === null ? null : Math.max(reading.value, compare.value ?? 0)))
 
 const { data: doc, pending, error, refresh } = useFetch<KnowledgeDocumentDetail>(() => `/api/workspaces/${ws.value.id}/knowledge/${documentId.value}`, {
   key: computed(() => documentKey(ws.value.id, documentId.value, asked.value)),
@@ -35,9 +40,26 @@ watch(error, (e) => {
 })
 const missing = computed(() => statusOf(error.value) === 404)
 const shown = computed(() => doc.value?.shown ?? null)
+/** The two revisions compared, when that's asked for (a revision with itself is just read). */
+const pair = computed(() => {
+  const from = reading.value ?? doc.value?.current.revision
+  return from && compare.value !== null && compare.value !== from ? { reading: from, compare: compare.value } : null
+})
+/** A revision asked for that this document doesn't have. */
+const absent = computed(() => {
+  const all = doc.value?.revisions
+  if (!all) return null
+  return [reading.value, compare.value].find((n) => n !== null && !all.some((r) => r.revision === n)) ?? null
+})
+/** What the revision being read is compared with first: the one before it (for the first, the one after). */
+const neighbour = computed(() => {
+  const n = shown.value?.revision
+  if (!n || !doc.value || doc.value.current.revision === 1) return null
+  return n > 1 ? n - 1 : 2
+})
 const isCurrent = computed(() => !!doc.value && !!shown.value && shown.value.revision === doc.value.current.revision)
 const html = computed(() => (shown.value?.content.trim() ? renderMarkdown(shown.value.content) : ''))
-useHead({ title: () => `${shown.value?.title ?? doc.value?.current.title ?? 'Knowledge'} · ${ws.value.name} · Orbit` })
+useHead({ title: () => `${pair.value ? 'What changed · ' : ''}${shown.value?.title ?? doc.value?.current.title ?? 'Knowledge'} · ${ws.value.name} · Orbit` })
 
 const revisionTo = (n: number) => (doc.value && n === doc.value.current.revision ? documentPath(ws.value.id, doc.value.id) : revisionPath(ws.value.id, documentId.value, n))
 const retrying = ref(false)
@@ -68,15 +90,15 @@ async function retry() {
       <button type="button" :disabled="retrying" class="link mt-3 text-sm" @click="retry">{{ retrying ? 'Trying again…' : 'Try again' }}</button>
     </div>
 
-    <section v-else-if="!shown" class="mt-6 max-w-xl card p-8" data-revision-not-found>
-      <h1 class="text-xl font-semibold tracking-tight text-slate-900">There’s no revision {{ asked }}</h1>
+    <section v-else-if="!shown || absent !== null" class="mt-6 max-w-xl card p-8" data-revision-not-found>
+      <h1 class="text-xl font-semibold tracking-tight text-slate-900">There’s no revision {{ absent ?? asked }}</h1>
       <NuxtLink :to="documentPath(ws.id, doc.id)" class="link mt-3 inline-block text-sm">Read revision {{ doc.current.revision }}, the current one</NuxtLink>
     </section>
 
     <div v-else class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8">
       <article class="min-w-0" aria-labelledby="document-title" data-document>
         <!-- An earlier revision: said plainly, with the way back to the current one -->
-        <div v-if="!isCurrent" class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="note" data-historical>
+        <div v-if="!isCurrent && !pair" class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="note" data-historical>
           <span class="font-medium">You’re reading revision {{ shown.revision }} of {{ doc.current.revision }}, an earlier revision.</span>
           <span>It can’t be changed.</span>
           <NuxtLink :to="documentPath(ws.id, doc.id)" class="link" data-read-current>Read the current revision</NuxtLink>
@@ -91,14 +113,20 @@ async function retry() {
               <p class="mt-1 text-sm text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author) }}</p>
             </div>
           </div>
-          <NuxtLink v-if="doc.mayEdit && isCurrent" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
-            <DefinitionsIcon name="pencil" class="size-4" />
-            Edit
-          </NuxtLink>
+          <div v-if="!pair" class="flex flex-wrap gap-3">
+            <NuxtLink v-if="neighbour" :to="comparisonPath(ws.id, doc.id, shown.revision, neighbour)" class="btn-secondary" data-what-changed>
+              {{ neighbour < shown.revision ? 'What changed' : 'What changed next' }}
+            </NuxtLink>
+            <NuxtLink v-if="doc.mayEdit && isCurrent" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
+              <DefinitionsIcon name="pencil" class="size-4" />
+              Edit
+            </NuxtLink>
+          </div>
         </header>
 
-        <div class="mt-6 card px-5 py-6 sm:px-10 sm:py-10" data-document-body>
-          <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes all HTML and allows only safe links (markdown.ts) -->
+        <KnowledgeComparison v-if="pair" :workspace-id="ws.id" :document="doc" :reading="pair.reading" :compare="pair.compare" />
+        <div v-else class="mt-6 card px-5 py-6 sm:px-10 sm:py-10" data-document-body>
+          <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes all HTML and allows only safe links (knowledgeMarkdown.ts) -->
           <div v-if="html" class="knowledge-prose" data-document-content v-html="html" />
           <p v-else class="text-sm text-slate-500" data-document-no-content>This revision has a title and description only.</p>
         </div>

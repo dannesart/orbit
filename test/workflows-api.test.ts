@@ -320,6 +320,35 @@ describe('Knowledge over HTTP', () => {
       expect(earlier).toMatch(/data-revision-link="2"[\s\S]*data-revision-current/)
     })
 
+    it('shows what changed between two revisions in the first HTML, safely, to members only', async () => {
+      const w = await world()
+      const other = await world()
+      const content = '# Principles\n\nBe **kind**.\n\nSee [ours](https://a.example/).'
+      const doc = await (await create(w.ws, w.owner, { ...DOC, content })).json()
+      await save(w.ws, doc.id, w.owner, { ...DOC, basedOn: 1, content: `${content.replace('a.example', 'b.example')}\n\n<script>alert("x")</script>` })
+      const compare = (who: Person | undefined, query: string, ws = w.ws) => api(`${base(ws)}/${doc.id}/comparison${query}`, who)
+      const answer = await compare(w.member, '?revision=2&compare=1')
+      expect(answer.status).toBe(200)
+      expect(answer.headers.get('cache-control')).toBe('private, no-store')
+      expect(await answer.json()).toMatchObject({ earlier: 1, later: 2, title: null, content: { kind: 'compared', segments: [{ kind: 'same' }, { kind: 'change' }] } })
+      for (const query of ['', '?revision=2', '?revision=2&compare=2', '?revision=2&compare=x', '?revision=0&compare=1']) expect((await compare(w.member, query)).status, query).toBe(400)
+      expect((await compare(w.member, '?revision=2&compare=9')).status).toBe(404)
+      expect((await compare(w.outsider, '?revision=2&compare=1')).status).toBe(404)
+      expect((await compare(other.owner, '?revision=2&compare=1', other.ws)).status).toBe(404)
+      expect((await compare(undefined, '?revision=2&compare=1')).status).toBe(401)
+
+      const page = async (query: string) => (await api(`/w/${w.ws}/knowledge/${doc.id}${query}`, w.member, { headers: { accept: 'text/html' } })).text()
+      const html = await page('?revision=2&compare=1')
+      const body = html.slice(html.indexOf('data-comparison-body'), html.indexOf('data-revision-history'))
+      expect(body).toContain('<h1>Principles</h1>')
+      expect(body).toContain('now goes to https://b.example/. Before, it went to https://a.example/.')
+      expect(body).toContain('&lt;script&gt;')
+      expect(body).not.toMatch(/<script/i)
+      expect(await page('')).toContain(`/w/${w.ws}/knowledge/${doc.id}?revision=2&amp;compare=1`)
+      expect(await page('?revision=2&compare=9')).toContain('data-revision-not-found')
+      expect(await page('?revision=2&compare=2')).not.toContain('data-comparison-body')
+    })
+
     it('opens the editor only for the owner and stewards', async () => {
       const w = await world()
       const doc = await (await create(w.ws, w.owner, DOC)).json()

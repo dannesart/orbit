@@ -9,13 +9,20 @@ export const documentPath = (workspaceId: string, documentId: string) => `/w/${w
 export const editDocumentPath = (workspaceId: string, documentId: string) => `${documentPath(workspaceId, documentId)}/edit`
 /** One revision on the document's own page (the current one has no `?revision`). */
 export const revisionPath = (workspaceId: string, documentId: string, revision: number) => `${documentPath(workspaceId, documentId)}?revision=${revision}`
+/** Two revisions compared, on the document's own page: both named, so the address always means the same two. */
+export const comparisonPath = (workspaceId: string, documentId: string, revision: number, compare: number) =>
+  `${documentPath(workspaceId, documentId)}?revision=${revision}&compare=${compare}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const knowledgeKey = (workspaceId: string) => `knowledge:${workspaceId}`
 /** The key one document is fetched under (its current revision, or the one asked for). */
 export const documentKey = (workspaceId: string, documentId: string, revision: number | null = null) =>
   `knowledge:${workspaceId}:${documentId}:${revision ?? 'current'}`
 
-/** The revision asked for in the address (?revision=2), or null: none asked for, or not a revision number. */
+/** The key a comparison is fetched under, the same whichever revision is named first. */
+export const comparisonKey = (workspaceId: string, documentId: string, a: number, b: number) =>
+  `knowledge:${workspaceId}:${documentId}:${Math.min(a, b)}-${Math.max(a, b)}`
+
+/** The revision asked for in the address (?revision=2, ?compare=1), or null: none asked for, or not a revision number. */
 export function askedRevision(query: unknown): number | null {
   const text = Array.isArray(query) ? query[0] : query
   return typeof text === 'string' && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null
@@ -54,3 +61,16 @@ export const momentOf = (iso: string) => `${DAY.format(new Date(iso))}, ${TIME.f
 export function revisionLine(revision: number, at: string, by: KnowledgeAuthor): string {
   return `Revision ${revision} · ${revision === 1 ? 'Written' : 'Updated'} ${dayOf(at)} by ${authorWords(by)}`
 }
+
+/** Which of a document's changes the person is taken to: by their places (each change's top and bottom, from the window's top). */
+export function changeToShow(places: readonly { top: number; bottom: number }[], direction: 'next' | 'previous', at: number | null, line: number): number | null {
+  if (!places.length) return null
+  const step = direction === 'next' ? 1 : -1
+  if (at !== null) return Math.min(places.length - 1, Math.max(0, at + step))
+  // They've scrolled away (or not begun): the first they haven't passed, or the last they have.
+  const found = direction === 'next' ? places.findIndex((p) => p.bottom > line) : places.findLastIndex((p) => p.top < line)
+  return found >= 0 ? found : direction === 'next' ? places.length - 1 : 0
+}
+
+/** "14 changes", "1 change". */
+export const changeCount = (n: number) => (n === 1 ? '1 change' : `${n} changes`)

@@ -27,7 +27,7 @@ import { createLeaveGuard } from '~/definitions/leaving'
 import { statusOf } from '~/definitions/library'
 import { type KnowledgeRequest, type KnowledgeSaved, createKnowledgeEditor } from './editor'
 import { documentPath, knowledgePath } from './library'
-import { renderMarkdown } from './markdown'
+import { renderMarkdown } from '#shared/features/knowledgeMarkdown'
 
 const props = defineProps<{ workspaceId: string; document: KnowledgeDocumentDetail | null }>()
 
@@ -226,7 +226,7 @@ const tab = 'inline-flex h-9 items-center justify-center rounded-full px-4 text-
         </p>
       </div>
       <div v-show="mode === 'preview'" id="knowledge-preview-panel" role="tabpanel" aria-labelledby="knowledge-preview" class="min-h-[max(20rem,calc(100dvh-24.5rem))] rounded-2xl bg-white px-4 py-4 sm:px-6" data-knowledge-preview>
-        <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes all HTML and allows only safe links (markdown.ts) -->
+        <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes all HTML and allows only safe links (knowledgeMarkdown.ts) -->
         <div v-if="content.trim()" class="knowledge-prose" v-html="preview" />
         <p v-else class="text-sm text-slate-500">Nothing to preview yet.</p>
       </div>
