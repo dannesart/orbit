@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { KnowledgeDocumentDetail } from '../server/utils/knowledge'
 import type { KnowledgeSuggestionDetail, KnowledgeSuggestionSummary } from '../server/utils/knowledgeSuggestions'
-import { CANNOT_UNDO, PUT_BACK, closedWords, createKnowledgeReview } from '../app/knowledge/review'
+import { CANNOT_UNDO, REJECTED, RESTORED, changeAction, closedWords, createKnowledgeReview } from '../app/knowledge/review'
 import { revisionLine, suggestionPath } from '../app/knowledge/library'
 import type { KnowledgeContent } from '../shared/features/knowledge'
 
@@ -44,7 +44,7 @@ describe('One working text, three views of it', () => {
   it('puts the original back for one change, in the text itself, and undoes it; what’s left is what’s saved', async () => {
     const { review, sent } = reviewing()
     const id = review.putBack(0)!
-    expect(review.said.value).toBe(PUT_BACK)
+    expect([review.said.value, review.stuck.value]).toEqual([RESTORED, false])
     expect(review.content.value).toBe(proposed.content.replace('Be kind, always.', 'Be kind.'))
     expect([review.count.value, review.dirty.value]).toEqual([2, true])
     expect(review.segments.value.filter((s) => s.kind === 'kept')).toMatchObject([{ id }])
@@ -52,6 +52,7 @@ describe('One working text, three views of it', () => {
     expect([review.content.value, review.count.value, review.dirty.value]).toEqual([proposed.content, 3, false])
     // The added list item, put back: the list is as it was, still one list.
     review.putBack(1)
+    expect(review.said.value).toBe(REJECTED) // nothing stood there before
     expect(review.content.value).toBe(proposed.content.replace('- three\n', ''))
     review.putBackLine('title')
     expect([review.title.value, review.lines.value]).toEqual(['Principles', [{ key: 'title', name: 'Title', line: null, kept: true }]])
@@ -72,7 +73,7 @@ describe('One working text, three views of it', () => {
     review.edit({ content: 'Something else entirely.\n' })
     const before = review.content.value
     expect(review.undo(id)).toBe(false)
-    expect([review.said.value, review.content.value]).toEqual([CANNOT_UNDO, before])
+    expect([review.said.value, review.stuck.value, review.content.value]).toEqual([CANNOT_UNDO, true, before])
   })
 
   it('has nothing to save once every change is put back, and says what a revision can’t hold only when saving', async () => {
@@ -88,6 +89,16 @@ describe('One working text, three views of it', () => {
     expect(await review.submit()).toBeNull()
     expect(review.shown.value).toHaveLength(1)
     expect(sent).toEqual([])
+  })
+})
+
+describe('The one action of a change', () => {
+  it('says what it does: rejects an addition, restores removed text, or restores the original of a modification', () => {
+    expect(changeAction(['added'])).toEqual({ icon: 'close', words: 'Reject addition' })
+    expect(changeAction(['removed'])).toEqual({ icon: 'undo', words: 'Restore removed text' })
+    for (const kinds of [['before', 'after'], ['removed', 'added'], ['before', 'after', 'added']] as const) {
+      expect(changeAction(kinds)).toEqual({ icon: 'undo', words: 'Restore original text' })
+    }
   })
 })
 
@@ -109,7 +120,7 @@ describe('When it can’t be saved any more', () => {
     expect(review.content.value).toBe('My own words.\n')
     expect(await review.submit()).toBeNull()
     expect(sent).toEqual([])
-    expect(closedWords(review.closed.value!, 1, 'Claude').title).toBe('Claude has a newer suggestion for this document')
+    expect(closedWords(review.closed.value!, 1).title).toBe('Claude has a newer suggestion')
   })
 
   it('takes the server’s answer at Save for each: outdated, replaced, gone (another assistant’s is no replacement), not allowed', async () => {

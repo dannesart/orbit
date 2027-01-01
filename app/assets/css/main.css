@@ -405,10 +405,10 @@ body {
    * place. Removed or before: quiet red, a minus, struck through. Added or after: quiet green, a plus,
    * underlined. Never colour alone. A heading keeps its room above when it follows a change.
    */
-  .knowledge-comparison > .knowledge-change + .knowledge-prose > :where(h1, h2, h3, h4, h5, h6):first-child { @apply mt-8; }
+  .knowledge-comparison > :is(.knowledge-change, .knowledge-kept) + .knowledge-prose > :where(h1, h2, h3, h4, h5, h6):first-child { @apply mt-8; }
   /* Out by its panels' padding, so their text lines up with the text around them. */
   .knowledge-change {
-    @apply -mx-3 my-5 max-w-[calc(72ch+2rem)] scroll-mt-24 space-y-1.5 rounded-2xl first:mt-0 sm:-mx-4;
+    @apply relative -mx-3 my-5 max-w-[calc(72ch+2rem)] scroll-mt-24 space-y-1.5 rounded-2xl first:mt-0 sm:-mx-4;
     &[data-current] { @apply ring-2 ring-accent-300 ring-offset-4; }
   }
   .knowledge-part {
@@ -422,13 +422,43 @@ body {
     & pre del { @apply bg-red-900 text-red-100 decoration-red-400; }
     &[data-gone] { @apply bg-red-50/70; }
   }
-  /* A change put back to the original (KnowledgeReview.vue): quietly apart from the text around it, with Undo. */
+  /*
+   * A rejected change (KnowledgeReview.vue): the original reads as the rest of the text does. Its one action stands
+   * beside it (the text flows around it where there's no room), and shows how far it reaches when pointed at.
+   */
   .knowledge-kept {
-    @apply -mx-3 my-5 max-w-[calc(72ch+2rem)] rounded-xl border border-dashed border-slate-300 px-3 py-2.5 first:mt-0 sm:-mx-4 sm:px-4;
+    @apply -mx-3 my-4 flow-root max-w-[calc(72ch+4.25rem)] rounded-xl px-3 transition-colors first:mt-0 sm:-mx-4 sm:max-w-[calc(72ch+4.75rem)] sm:px-4;
     & .knowledge-prose > :last-child { @apply mb-0; }
+    &:not(:first-child):has(> .knowledge-prose > :is(h1, h2, h3, h4, h5, h6):first-child) { @apply mt-8; }
+    &:has(> .knowledge-action:is(:hover, :focus-visible)) { @apply bg-slate-100; }
+    & > .knowledge-action { @apply relative float-right -mt-0.5 ml-2; }
   }
-  .knowledge-kept-label { @apply flex items-baseline justify-between gap-4 text-xs font-semibold text-slate-500; }
-  .knowledge-kept-label + .knowledge-prose { @apply mt-1; }
+  .knowledge-kept-said { @apply text-sm leading-7 text-slate-500; }
+  /*
+   * The one action of a change under review: an icon in its upper right corner, beside its first label. Its name
+   * shows on hover and keyboard focus (data-tip); aria-label says it to everyone.
+   */
+  .knowledge-action {
+    @apply text-slate-500 hover:bg-white hover:text-slate-900 hover:ring-1 hover:ring-slate-200;
+    &::after {
+      content: attr(data-tip) / "";
+      @apply pointer-events-none absolute right-0 bottom-full z-10 mb-1.5 hidden rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-float;
+    }
+    &:focus-visible::after { display: block; }
+    @media (hover: hover) {
+      &:hover::after { display: block; }
+    }
+  }
+  .knowledge-change > .knowledge-action { @apply absolute top-1 right-1; }
+  .knowledge-change:has(> .knowledge-action) > .knowledge-part:first-child > .knowledge-part-label { @apply min-h-5.5 pr-9; }
+  /* A small control that's still easy to touch: 44px, without taking the room. It needs a position. */
+  .tap-target::before {
+    @media (pointer: coarse) {
+      content: "";
+      position: absolute;
+      inset: -0.375rem;
+    }
+  }
   .knowledge-part-label {
     @apply mb-1 text-xs font-semibold text-emerald-800;
     &::before { content: "+" / ""; @apply mr-1.5 inline-block w-2 text-center; }
@@ -443,6 +473,29 @@ body {
  * so it wins over the pill's own display utility.
  */
 @media (width < 64rem) {
+  /*
+   * Reviewing a suggestion (focused-review): the document has the screen. The pill steps aside for as long as the
+   * review is open, the actions take its room, and the way back stays at the top instead.
+   */
+  :root:has(.focused-review) {
+    scroll-padding-bottom: 8rem;
+    & .workspace-pill { display: none; }
+    & .workspace-stage { padding-bottom: env(safe-area-inset-bottom); }
+    & .page-actions { bottom: calc(env(safe-area-inset-bottom) + 0.75rem); }
+  }
+  .focused-review > [data-focused-context] {
+    display: contents; /* so its first row can stay for the whole page */
+    & > nav {
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      margin-inline: -1rem;
+      padding: 0.25rem 1rem 0.25rem 0.5rem;
+      background: color-mix(in oklab, var(--color-canvas) 92%, transparent);
+      backdrop-filter: blur(8px);
+      @media (height < 30rem) { position: static; }
+    }
+  }
   :root:has(:is(input, textarea, select):focus) .workspace-pill {
     display: none;
   }

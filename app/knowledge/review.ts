@@ -13,7 +13,7 @@
 //     it was made.
 import { computed, ref } from 'vue'
 import { type KnowledgeContent, knowledgeContentProblem, knowledgeDescriptionProblem, knowledgeTitleProblem, normaliseContent, sameKnowledge } from '#shared/features/knowledge'
-import { type ComparedLine, compareText, placeContent } from '#shared/features/knowledgeComparison'
+import { type ComparedLine, type ComparedPart, compareText, placeContent } from '#shared/features/knowledgeComparison'
 import { type Restoration, keptOf, putBack as putBackIn, undoPutBack } from '#shared/features/knowledgeReview'
 import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import type { KnowledgeSuggestionDetail, KnowledgeSuggestionSummary } from '~~/server/utils/knowledgeSuggestions'
@@ -32,29 +32,38 @@ export type ReviewLine = 'title' | 'description'
 /** What an error from the server says about the suggestion: its reason, and the person's others waiting for the document. */
 const saidIn = (error: unknown) => (error as { data?: { data?: { reason?: string; latest?: number; others?: KnowledgeSuggestionSummary[] } } } | null)?.data?.data
 
-export const PUT_BACK = 'The original is back in its place.'
-export const PUT_BACK_TOGETHER = 'The original is back in its place, with that of a change beside it: one couldn’t go back without the other.'
-export const CANNOT_PUT_BACK = 'This change can’t go back on its own: other text depends on it. You can change the text under Edit.'
-export const CANNOT_UNDO = 'What was suggested no longer fits there on its own. You can change the text under Edit.'
+export const RESTORED = 'Original text restored'
+export const RESTORED_TOGETHER = 'Original text restored, with a change beside it that depends on it'
+export const REJECTED = 'Addition rejected'
+export const UNDO_REJECTION = 'Undo rejection'
+export const CANNOT_PUT_BACK = 'Other text depends on this change. You can change it under Edit.'
+export const CANNOT_UNDO = 'The suggested text no longer fits here. You can change it under Edit.'
+
+/** What rejecting a change does, from what it shows: only added, only removed, or changed. */
+export function changeAction(kinds: readonly ComparedPart['kind'][]): { icon: 'close' | 'undo'; words: string } {
+  const gone = kinds.some((k) => k === 'removed' || k === 'before')
+  const came = kinds.some((k) => k === 'added' || k === 'after')
+  return !gone ? { icon: 'close', words: 'Reject addition' } : { icon: 'undo', words: came ? 'Restore original text' : 'Restore removed text' }
+}
 
 /** What a closed review says: what happened, and what's still possible. */
-export function closedWords(closed: ReviewClosed, base: number, by: string): { title: string; text: string } {
+export function closedWords(closed: ReviewClosed, base: number): { title: string; text: string } {
   switch (closed.kind) {
     case 'outdated': return {
-      title: `Written for revision ${base}. The document is now at revision ${closed.latest}.`,
-      text: 'So this can’t be saved any more. You can still read it, copy what you want to keep, and dismiss it.',
+      title: `The document is now at revision ${closed.latest}`,
+      text: `This was suggested for revision ${base}, so it can’t be saved. You can still copy the text.`,
     }
     case 'replaced': return {
-      title: `${closed.by.suggestedBy} has a newer suggestion for this document`,
-      text: 'It took this one’s place, so this one can’t be saved any more. Your text is still here to read and copy. Open the newer one when you’re ready.',
+      title: `${closed.by.suggestedBy} has a newer suggestion`,
+      text: 'This one can’t be saved. Your text is still here to copy.',
     }
     case 'gone': return {
       title: 'This suggestion isn’t waiting any more',
-      text: 'It was saved from or dismissed somewhere else, so it can’t be saved here. Your text is still here to read and copy.',
+      text: 'It was saved or dismissed elsewhere. Your text is still here to copy.',
     }
     case 'may_not': return {
-      title: 'Only the owner and stewards write Knowledge here',
-      text: `You can still read what ${by} suggested, copy what you want to keep, and dismiss it.`,
+      title: 'Only the owner and stewards can save Knowledge here',
+      text: 'You can still copy the text.',
     }
   }
 }
@@ -84,6 +93,8 @@ export function createKnowledgeReview(options: {
   const closed = ref<ReviewClosed | null>(closedBy(options.suggestion))
   /** What putting back or undoing just did, said to the person. */
   const said = ref('')
+  /** What they asked for couldn't be done: to be seen, as nothing else shows it. */
+  const stuck = computed(() => [CANNOT_PUT_BACK, CANNOT_UNDO].includes(said.value))
 
   function closedBy(s: KnowledgeSuggestionDetail): ReviewClosed | null {
     if (s.currentRevision > s.baseRevision) return { kind: 'outdated', latest: s.currentRevision }
@@ -144,7 +155,7 @@ export function createKnowledgeReview(options: {
     const taken = text[key].value
     edit({ [key]: base[key] })
     lineTaken.value = { ...lineTaken.value, [key]: taken }
-    said.value = PUT_BACK
+    said.value = base[key] ? RESTORED : REJECTED
   }
   function undoLine(key: ReviewLine) {
     const taken = lineTaken.value[key]
@@ -162,7 +173,8 @@ export function createKnowledgeReview(options: {
     }
     edit({ content: done.text })
     restorations.value = [...restorations.value, done.restoration]
-    said.value = done.together > 1 ? PUT_BACK_TOGETHER : PUT_BACK
+    const [from, to] = done.restoration.run
+    said.value = done.together > 1 ? RESTORED_TOGETHER : from === to ? REJECTED : RESTORED
     return next++
   }
   /** Undoes one: whether it did (said when not). */
@@ -237,7 +249,7 @@ export function createKnowledgeReview(options: {
   }
 
   return {
-    title, description, content, working, lines, compared, segments, count, restorations, unchanged, dirty, shown, busy, saving, dismissing, saved, dismissed, closed, said, open, canSave,
+    title, description, content, working, lines, compared, segments, count, restorations, unchanged, dirty, shown, busy, saving, dismissing, saved, dismissed, closed, said, stuck, open, canSave,
     edit, putBack, putBackLine, undo, undoLine, check, submit, dismiss,
   }
 }

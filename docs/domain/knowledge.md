@@ -78,9 +78,11 @@ A person's connected assistant may prepare a revision of an existing document, f
 - **One place each:** one waits per assistant, person and document, and at most 20 for a person in a workspace. It never changes while it waits. Its assistant may put another in its place only by naming it, so a late request never replaces a newer suggestion. The same one sent again makes nothing new.
 
 **Reviewing** shows one working text in three views: **Changes** (each change beside the original, as in a comparison), **Edit** and **Preview**. It starts as suggested. What Changes shows is always worked out from the text itself, so it's exactly what saving would change.
-- **Put back original** returns one change to how it was, and can be undone. Neighbouring changes count as one, as in a comparison. A change that only makes sense with another (a link and where its address is defined, say) goes back together with it, or, when that would take too much along, is left for Edit.
+- **Each change has one action**, which returns it to how it was: reject an addition, or restore removed or original text. It can be undone. Restored text reads like the rest. Neighbouring changes count as one, as in a comparison. A change that only makes sense with another (a link and where its address is defined, say) goes back together with it, or, when that would take too much along, is left for Edit.
 - Orbit never leaves broken Markdown behind: it reads the text again after each, and does nothing if anything else would change.
 - Nothing chosen here is kept until it's saved. Leaving asks first.
+- Previous and Next go from change to change. The position ("2 of 3") shows only while that change is in view.
+- On small screens the workspace's navigation steps aside during a review, and the way back stays at the top.
 
 **Saving** makes an ordinary revision:
 - the person who saves is its author. Members also see which assistant's suggestion it came from, and nothing else of it: not what was suggested, put back or said as the reason. The person is told so before they save;

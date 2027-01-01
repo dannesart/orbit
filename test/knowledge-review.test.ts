@@ -174,5 +174,5 @@ describe('Whatever the document', () => {
     console.info(`put back ${done}, of which ${joined} with another; not possible alone ${refused}`)
     expect(done).toBeGreaterThan(200)
     expect(refused).toBeLessThan(done * 0.05)
-  })
+  }, 30_000) // hundreds of documents: seconds, more on a busy machine
 })

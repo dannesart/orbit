@@ -1561,10 +1561,11 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const attention = async (who: typeof owner) => (await api(who, '/attention')).body
         expect(await attention(steward)).toMatchObject({ total: 1, items: [{ kind: 'knowledge_suggestions', document: { id: doc, title: 'Harbour guide' }, count: 1, suggestionId: id, from: ['Claude'], canSave: true }] })
         const page = await (await hop(steward.jar(), `${issuer}/w/${K}${at}`)).text()
-        expect(page).toContain('Claude suggests 1 change to revision 1') // neighbouring paragraphs: one change
+        expect(page).toContain('Claude suggests 1 change<') // neighbouring paragraphs: one change
         expect(page).toContain(REASON)
-        expect(page).toMatch(/Save as revision 2/)
-        expect(page).toMatch(/The revision will be yours\. Members will see it came from a suggestion by Claude, not the suggestion itself\./)
+        expect(page).toMatch(/Save<span[^>]*> as revision 2</)
+        expect(page).toContain('Members will see you as the author and Claude as the contributor.')
+        expect(page).toMatch(/for revision 1\.[\s\S]*Only you can see this suggestion and its reason\./)
         for (const other of [owner, member]) {
           expect(await attention(other)).toMatchObject({ total: 0 })
           for (const init of [undefined, { method: 'DELETE' }]) expect((await api(other, at, init)).status).toBe(404)
