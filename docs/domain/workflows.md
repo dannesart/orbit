@@ -37,7 +37,7 @@ Opening a Workflow, from the Library or anywhere else that names it, opens its O
   - Three things stay apart. The description says why the Workflow exists, the journey says what it's configured to do, and its Executions establish what happened.
   - The story is made from the saved configuration each time (`app/workflows/story.ts`). Nobody writes it, and it's stored nowhere.
   - Each Feature version brings its own phrase ([features.md](features.md)). Orbit owns the order, the grammar and where each reference leads.
-  - It tells only what's established: what reaches a step is exactly the version it expects, and its applied Mapping, never its draft, says what it makes. It stops at the first step where that isn't so, says why, and leads to where it's put right.
+  - It tells only what's established: what reaches a step is exactly the version it expects, and its applied Mapping, never its draft, says what it makes. It stops at the first step where that isn't so, and what's missing or wrong is said apart from it, briefly, with the way to put it right: "Mapping required · Set up Mapping".
   - It never says that a Workflow is ready to run. Orbit's check before a run asks for less than a whole journey.
 - **Its steps,** behind Show steps, read-only:
   - its Input, the steps connected after it in order, and the steps not connected to it;

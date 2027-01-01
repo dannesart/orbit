@@ -30,7 +30,7 @@ import { journeyOf } from '~/workflows/overview'
 import { useWorkflowPlace } from '~/workflows/place'
 import StepIcon from '~/workflows/StepIcon.vue'
 import type { StepLook } from '~/workflows/steps'
-import { storyOf } from '~/workflows/story'
+import { storyOf, storyWords } from '~/workflows/story'
 import StoryText from '~/workflows/StoryText.vue'
 import WorkflowPlaceHeader from '~/workflows/WorkflowPlaceHeader.vue'
 import WorkflowPlaceStates from '~/workflows/WorkflowPlaceStates.vue'
@@ -131,20 +131,18 @@ const { data: testStatus, error: testStatusError } = useFetch<TestStatus>(() => 
           </div>
           <div v-else-if="!journey || !story" class="mt-3 flex items-center gap-2 text-sm text-slate-500" role="status" data-journey-loading><Spinner />Loading its journey…</div>
           <template v-else>
-            <div class="mt-3 flex max-w-3xl flex-col gap-3 text-lg leading-relaxed text-pretty text-slate-700 [overflow-wrap:anywhere] sm:text-xl sm:leading-relaxed" data-journey-story>
+            <div v-if="story.paragraphs.length" class="mt-3 flex max-w-3xl flex-col gap-3 text-lg leading-relaxed text-pretty text-slate-700 [overflow-wrap:anywhere] sm:text-xl sm:leading-relaxed" data-journey-story>
               <p v-for="(parts, i) in story.paragraphs" :key="i"><StoryText :parts="parts" v-bind="reference" /></p>
-              <div
-                v-if="story.gap"
-                :class="story.gap.tone === 'problem' ? 'rounded-2xl bg-amber-50 px-4 py-3 text-base text-amber-900 ring-1 ring-amber-200' : story.paragraphs.length ? 'text-base text-slate-500' : 'text-slate-500'"
-                :role="story.gap.reason === 'not_loaded' ? 'alert' : undefined"
-                :data-journey-gap="story.gap.reason"
-              >
-                <StoryText :parts="story.gap.parts" v-bind="reference" />{{ ' ' }}
+            </div>
+            <!-- What's missing or wrong, apart from what's told -->
+            <div v-if="story.gap || story.apart" class="mt-3 flex max-w-3xl flex-col gap-1.5 rounded-2xl bg-amber-50 px-4 py-3 text-base text-pretty text-amber-900 ring-1 ring-amber-200 [overflow-wrap:anywhere]" data-journey-issues>
+              <p v-if="story.gap" :role="story.gap.reason === 'not_loaded' ? 'alert' : undefined" :data-journey-gap="story.gap.reason">
+                <StoryText :parts="story.gap.parts" v-bind="reference" /><template v-if="story.gap.action">{{ storyWords(story.gap.parts).endsWith('.') ? ' ' : ' · ' }}</template>
                 <button v-if="story.gap.action?.opens === 'retry'" type="button" class="link" :disabled="retryingJourney" @click="retryJourney">{{ retryingJourney ? 'Trying again…' : story.gap.action.words }}</button>
                 <NuxtLink v-else-if="story.gap.action" :to="story.gap.action.opens === 'mapping' ? designerPath(ws.id, workflow.id, story.gap.action.stepId) : designerPath(ws.id, workflow.id)" class="link" data-journey-gap-action>{{ story.gap.action.words }}</NuxtLink>
-              </div>
+              </p>
+              <p v-if="story.apart" data-journey-apart-words>{{ story.apart }}</p>
             </div>
-            <p v-if="story.apart" class="mt-3 max-w-3xl text-sm text-slate-500" data-journey-apart-words>{{ story.apart }}</p>
 
             <details v-if="journey.path.length || journey.apart.length" class="group mt-5" data-journey-steps>
               <summary class="link inline-flex cursor-pointer list-none items-center gap-1 text-sm [&::-webkit-details-marker]:hidden">
@@ -221,7 +219,7 @@ const { data: testStatus, error: testStatusError } = useFetch<TestStatus>(() => 
                   :test-cases="suite.testCases.length"
                 />
               </p>
-              <p v-else class="text-slate-500" data-overview-no-tests>Nothing challenges it yet.</p>
+              <p v-else class="text-slate-500" data-overview-no-tests>No Test cases yet.</p>
             </div>
             <DefinitionsIcon name="chevron" :class="CARD_MARK" />
           </section>

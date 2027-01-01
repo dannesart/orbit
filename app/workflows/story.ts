@@ -21,10 +21,10 @@ export type StoryPart =
   /** What a step does: it opens the step's Mapping, or its exact Feature version. */
   | { kind: 'action'; text: string; stepId: string; feature: FeatureRef; opens: 'mapping' | 'feature' }
 
-/** Where the story stops short of its end, and what can be done about it. */
+/** Where the story stops short of its end, and what can be done about it: said apart from what's told, briefly. */
 export interface StoryGap {
   reason: 'no_input' | 'no_definition' | 'nothing_after' | 'not_set_up' | 'incompatible' | 'not_found' | 'cannot_run' | 'not_loaded'
-  tone: 'quiet' | 'problem'
+  /** A whole sentence where it has to explain, or just what's missing ("Mapping required"). */
   parts: StoryPart[]
   /** Where it's put right; null when there's nowhere, or this person may not. */
   action: { words: string; opens: 'designer' } | { words: string; opens: 'mapping'; stepId: string } | { words: string; opens: 'retry' } | null
@@ -34,7 +34,7 @@ export interface Story {
   /** Whole sentences, in paragraphs short enough to read. Empty when nothing can be told yet. */
   paragraphs: StoryPart[][]
   gap: StoryGap | null
-  /** Steps that aren't part of it, said quietly. */
+  /** Steps that aren't part of it. */
   apart: string | null
 }
 
@@ -77,14 +77,14 @@ export function storyOf(saved: WorkflowGraph, facts: StoryFacts): Story {
   const graph = withInput(saved)
   const { resolve, mayEdit, feature: find = resolveFeature } = facts
   const inDesigner = (words: string): StoryGap['action'] => (mayEdit ? { words, opens: 'designer' } : null)
-  const untold = (reason: StoryGap['reason'], tone: StoryGap['tone'], words: string, action: StoryGap['action']): Story =>
-    ({ paragraphs: [], gap: { reason, tone, parts: [text(words)], action }, apart: null })
+  const untold = (reason: StoryGap['reason'], words: string, action: StoryGap['action']): Story =>
+    ({ paragraphs: [], gap: { reason, parts: [text(words)], action }, apart: null })
 
   const entry = workflowEntry(graph)
-  if (!entry) return untold('no_input', 'quiet', 'This Workflow has no Input yet.', inDesigner('Add one in the Designer'))
+  if (!entry) return untold('no_input', 'Input required', inDesigner('Add Input'))
   const takes = entry.definition
-  if (!takes) return untold('no_definition', 'quiet', 'What this Workflow takes isn’t chosen yet.', inDesigner('Choose it in the Designer'))
-  if (!resolve(takes)) return untold('not_found', 'problem', 'The Definition this Workflow takes can’t be found here.', inDesigner('Choose another in the Designer'))
+  if (!takes) return untold('no_definition', 'Input Definition required', inDesigner('Choose Definition'))
+  if (!resolve(takes)) return untold('not_found', 'The Definition this Workflow takes can’t be found here.', inDesigner('Choose another in the Designer'))
 
   // 1. What's established, step by step, until something isn't.
   const path = pathFrom(graph)
@@ -159,17 +159,17 @@ export function storyOf(saved: WorkflowGraph, facts: StoryFacts): Story {
 
   // 4. Where it stops, and what to do about it.
   let gap: StoryGap | null = null
-  if (!stop && path.length === 1) gap = { reason: 'nothing_after', tone: 'quiet', parts: [text('Nothing happens next yet.')], action: inDesigner('Add a step in the Designer') }
+  if (!stop && path.length === 1) gap = { reason: 'nothing_after', parts: [text('Next step required')], action: inDesigner('Add step') }
   else if (stop) {
     const { reason, stepId, started, expects } = stop
     const mapping = (words: string) => ({ words, opens: 'mapping' as const, stepId })
-    if (reason === 'not_set_up') gap = { reason, tone: 'quiet', parts: [text('What happens next isn’t set up yet.')], action: mapping(!mayEdit ? 'Open its Mapping' : started ? 'Continue its Mapping' : 'Set up its Mapping') }
+    if (reason === 'not_set_up') gap = { reason, parts: [text(started ? 'Mapping not applied' : 'Mapping required')], action: mapping(!mayEdit ? 'Open Mapping' : started ? 'Continue Mapping' : 'Set up Mapping') }
     else if (reason === 'incompatible') {
       const alike = expects!.id !== at.id && resolve(expects!)!.name === resolve(at)!.name
-      gap = { reason, tone: 'problem', parts: [text('The next step expects '), ...mention(expects!, alike ? 'a different ' : some(expects!)), text(', so it can’t continue.')], action: mapping(mayEdit ? 'Review its Mapping' : 'Open its Mapping') }
-    } else if (reason === 'not_found') gap = { reason, tone: 'problem', parts: [text('A Definition the next step uses can’t be found here.')], action: mapping(mayEdit ? 'Review its Mapping' : 'Open its Mapping') }
-    else if (reason === 'not_loaded') gap = { reason, tone: 'problem', parts: [text('What happens next couldn’t be loaded.')], action: { words: 'Try again', opens: 'retry' } }
-    else gap = { reason, tone: 'problem', parts: [text('The next step can’t run in Orbit yet.')], action: inDesigner('Open the Designer') }
+      gap = { reason, parts: [text('The next step expects '), ...mention(expects!, alike ? 'a different ' : some(expects!)), text(', so it can’t continue.')], action: mapping(mayEdit ? 'Review its Mapping' : 'Open its Mapping') }
+    } else if (reason === 'not_found') gap = { reason, parts: [text('A Definition the next step uses can’t be found here.')], action: mapping(mayEdit ? 'Review its Mapping' : 'Open its Mapping') }
+    else if (reason === 'not_loaded') gap = { reason, parts: [text('What happens next couldn’t be loaded.')], action: { words: 'Try again', opens: 'retry' } }
+    else gap = { reason, parts: [text('The next step can’t run in Orbit yet.')], action: inDesigner('Open the Designer') }
   }
 
   const apart = graph.steps.filter((s) => !path.includes(s.id)).map((s) => stepLabel(graph, s.id))
@@ -178,9 +178,9 @@ export function storyOf(saved: WorkflowGraph, facts: StoryFacts): Story {
 
 function apartWords(steps: string[]): string | null {
   if (!steps.length) return null
-  if (steps.length === 1) return `${steps[0]} isn’t connected, so it isn’t part of this journey.`
+  if (steps.length === 1) return `${steps[0]} is disconnected.`
   const who = steps.length > 3 ? `${steps.length} steps` : `${steps.slice(0, -1).join(', ')} and ${steps.at(-1)}`
-  return `${who} aren’t connected, so they aren’t part of this journey.`
+  return `${who} are disconnected.`
 }
 
 /** A story's words alone, as they're read. */

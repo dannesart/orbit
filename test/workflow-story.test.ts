@@ -83,29 +83,28 @@ describe('a whole journey', () => {
 })
 
 describe('a journey that stops short says why, and where to put it right', () => {
-  it.each<[string, DefinitionRef | null | undefined, Made[], string | null, string, 'quiet' | 'problem']>([
-    ['no Input', null, [], null, 'This Workflow has no Input yet. [Add one in the Designer]', 'quiet'],
-    ['an unconfigured Input', undefined, ['console'], null, 'What this Workflow takes isn’t chosen yet. [Choose it in the Designer]', 'quiet'],
-    ['nothing after its Input', CANDIDATE, [], 'This Workflow takes a Candidate.', 'Nothing happens next yet. [Add a step in the Designer]', 'quiet'],
-    ['no Mapping', CANDIDATE, ['unset', 'console'], 'This Workflow takes a Candidate.', 'What happens next isn’t set up yet. [Set up its Mapping]', 'quiet'],
-    ['a Mapping drafted, not applied', CANDIDATE, ['drafted', 'console'], 'This Workflow takes a Candidate.', 'What happens next isn’t set up yet. [Continue its Mapping]', 'quiet'],
-    ['a gap later on', CANDIDATE, [HIRE, 'console', 'unset'], 'This Workflow takes a Candidate, transforms it into an Employee and displays the result.', 'What happens next isn’t set up yet. [Set up its Mapping]', 'quiet'],
-    ['another Definition expected', CANDIDATE, [PRINT, 'console'], 'This Workflow takes a Candidate.', 'The next step expects an Employee, so it can’t continue. [Review its Mapping]', 'problem'],
-    ['another version expected', def(1, 2), [HIRE], 'This Workflow takes a Candidate v2.', 'The next step expects a Candidate v1, so it can’t continue. [Review its Mapping]', 'problem'],
-    ['another Definition of the same name', OTHER_CANDIDATE, [HIRE], 'This Workflow takes a Candidate.', 'The next step expects a different Candidate, so it can’t continue. [Review its Mapping]', 'problem'],
-    ['an Input’s Definition that isn’t here', def(99), ['console'], null, 'The Definition this Workflow takes can’t be found here. [Choose another in the Designer]', 'problem'],
-    ['a Mapping’s Definition that isn’t here', CANDIDATE, [{ reads: CANDIDATE, builds: def(99) }], 'This Workflow takes a Candidate.', 'A Definition the next step uses can’t be found here. [Review its Mapping]', 'problem'],
-    ['Mappings that couldn’t be loaded', CANDIDATE, ['console', 'unavailable'], 'This Workflow takes a Candidate and displays it.', 'What happens next couldn’t be loaded. [Try again]', 'problem'],
-  ])('%s', (_, input, made, before, expected, tone) => {
+  it.each<[string, DefinitionRef | null | undefined, Made[], string | null, string]>([
+    ['no Input', null, [], null, 'Input required [Add Input]'],
+    ['an unconfigured Input', undefined, ['console'], null, 'Input Definition required [Choose Definition]'],
+    ['nothing after its Input', CANDIDATE, [], 'This Workflow takes a Candidate.', 'Next step required [Add step]'],
+    ['no Mapping', CANDIDATE, ['unset', 'console'], 'This Workflow takes a Candidate.', 'Mapping required [Set up Mapping]'],
+    ['a Mapping drafted, not applied', CANDIDATE, ['drafted', 'console'], 'This Workflow takes a Candidate.', 'Mapping not applied [Continue Mapping]'],
+    ['a gap later on', CANDIDATE, [HIRE, 'console', 'unset'], 'This Workflow takes a Candidate, transforms it into an Employee and displays the result.', 'Mapping required [Set up Mapping]'],
+    ['another Definition expected', CANDIDATE, [PRINT, 'console'], 'This Workflow takes a Candidate.', 'The next step expects an Employee, so it can’t continue. [Review its Mapping]'],
+    ['another version expected', def(1, 2), [HIRE], 'This Workflow takes a Candidate v2.', 'The next step expects a Candidate v1, so it can’t continue. [Review its Mapping]'],
+    ['another Definition of the same name', OTHER_CANDIDATE, [HIRE], 'This Workflow takes a Candidate.', 'The next step expects a different Candidate, so it can’t continue. [Review its Mapping]'],
+    ['an Input’s Definition that isn’t here', def(99), ['console'], null, 'The Definition this Workflow takes can’t be found here. [Choose another in the Designer]'],
+    ['a Mapping’s Definition that isn’t here', CANDIDATE, [{ reads: CANDIDATE, builds: def(99) }], 'This Workflow takes a Candidate.', 'A Definition the next step uses can’t be found here. [Review its Mapping]'],
+    ['Mappings that couldn’t be loaded', CANDIDATE, ['console', 'unavailable'], 'This Workflow takes a Candidate and displays it.', 'What happens next couldn’t be loaded. [Try again]'],
+  ])('%s', (_, input, made, before, expected) => {
     const story = told(input, made)
     expect(words(story)).toEqual(before ? [before] : [])
     expect(gap(story)).toBe(expected)
-    expect(story.gap!.tone).toBe(tone)
   })
 
   it('offers changing it only to those who may; anyone may open a Mapping', () => {
-    expect(gap(told(null, [], { mayEdit: false }))).toBe('This Workflow has no Input yet.')
-    expect(gap(told(CANDIDATE, ['drafted'], { mayEdit: false }))).toBe('What happens next isn’t set up yet. [Open its Mapping]')
+    expect(gap(told(null, [], { mayEdit: false }))).toBe('Input required')
+    expect(gap(told(CANDIDATE, ['drafted'], { mayEdit: false }))).toBe('Mapping not applied [Open Mapping]')
   })
 
   it('never tells a step Orbit can’t run', () => {
@@ -113,10 +112,10 @@ describe('a journey that stops short says why, and where to put it right', () =>
     expect(gap(told(CANDIDATE, ['console'], { feature: unbuilt }))).toBe('The next step can’t run in Orbit yet. [Open the Designer]')
   })
 
-  it('says quietly which steps aren’t part of it', () => {
-    expect(told(CANDIDATE, [HIRE], { apart: ['console'] }).apart).toBe('Console isn’t connected, so it isn’t part of this journey.')
-    expect(told(CANDIDATE, ['console'], { apart: ['console', 'transform'] }).apart).toBe('Console 1 and Transform aren’t connected, so they aren’t part of this journey.')
-    expect(told(CANDIDATE, ['console'], { apart: ['console', 'console', 'console', 'transform'] }).apart).toMatch(/^4 steps aren’t/)
+  it('says which steps aren’t part of it', () => {
+    expect(told(CANDIDATE, [HIRE], { apart: ['console'] }).apart).toBe('Console is disconnected.')
+    expect(told(CANDIDATE, ['console'], { apart: ['console', 'transform'] }).apart).toBe('Console 1 and Transform are disconnected.')
+    expect(told(CANDIDATE, ['console'], { apart: ['console', 'console', 'console', 'transform'] }).apart).toBe('4 steps are disconnected.')
   })
 })
 
