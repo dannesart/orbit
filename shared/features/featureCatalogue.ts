@@ -141,6 +141,14 @@ export interface Feature {
   readonly origin: FeatureOrigin
   /** How it's drawn: its glyph. */
   readonly glyph: 'console' | 'transform'
+  /**
+   * What each version does, said inside a sentence about a Workflow (its journey, app/workflows/story.ts):
+   * plain words, by version. {input} and {output} stand for what reaches it and what it makes; [...] holds
+   * the words that lead to the step. Presentation, like its name and glyph: it may be reworded, is no part
+   * of a version's specification, and never says more than that specification does. Orbit decides how it's
+   * rendered and what every reference means.
+   */
+  readonly phrases: Readonly<Record<number, string>>
   /** Every published version, oldest first. */
   readonly versions: readonly FeatureVersion[]
 }
@@ -309,8 +317,8 @@ const freeze = <T>(value: T): T => {
 
 /** Every Feature Orbit has, in the order they're offered. */
 export const FEATURES: readonly Feature[] = freeze([
-  { id: 'orbit.console', name: 'Console', summary: 'Shows what reaches it', origin: { kind: 'orbit' }, glyph: 'console', versions: [consoleV1] },
-  { id: 'orbit.transform', name: 'Transform', summary: 'Makes new information from what reaches it', origin: { kind: 'orbit' }, glyph: 'transform', versions: [transformV1] },
+  { id: 'orbit.console', name: 'Console', summary: 'Shows what reaches it', origin: { kind: 'orbit' }, glyph: 'console', phrases: { 1: '[displays {input}]' }, versions: [consoleV1] },
+  { id: 'orbit.transform', name: 'Transform', summary: 'Makes new information from what reaches it', origin: { kind: 'orbit' }, glyph: 'transform', phrases: { 1: '[transforms] {input} into {output}' }, versions: [transformV1] },
 ] satisfies Feature[])
 
 export const featureKey = (ref: FeatureRef) => `${ref.id}@${ref.version}`

@@ -33,16 +33,22 @@ Opening a Workflow, from the Library or anywhere else that names it, opens its O
 
 - **What it is:** its name and description, in the header.
 - **Its draft as saved:** "Draft revision N, saved …". A saved draft revision is never presented as a published version. Published Workflow versions are established in the Domain but not yet available.
-- **The journey as saved,** read-only:
+- **Its journey, told as a story:** "This Workflow takes a Candidate, transforms it into an Employee and displays the result."
+  - Three things stay apart. The description says why the Workflow exists, the journey says what it's configured to do, and its Executions establish what happened.
+  - The story is made from the saved configuration each time (`app/workflows/story.ts`). Nobody writes it, and it's stored nowhere.
+  - Each Feature version brings its own phrase ([features.md](features.md)). Orbit owns the order, the grammar and where each reference leads.
+  - It tells only what's established: what reaches a step is exactly the version it expects, and its applied Mapping, never its draft, says what it makes. It stops at the first step where that isn't so, says why, and leads to where it's put right.
+  - It never says that a Workflow is ready to run. Orbit's check before a run asks for less than a whole journey.
+- **Its steps,** behind Show steps, read-only:
   - its Input, the steps connected after it in order, and the steps not connected to it;
   - at each step, the contract established for it: what the Input expects, what reaches a step by intention, and what a Transform builds once it has applied a Mapping;
-  - how each step stands.
+  - how each step stands, including an applied Mapping that reads something else than what reaches it;
+  - each Feature version's effects, as its specification says them, and what a run's record keeps.
 
   All of it uses the Designer's own derivations (`app/workflows/overview.ts`: `pathFrom`, `stepCard`, `incomingContract`). Nothing here says anything has run or been received. A Transform step leads to its Mapping in Mapping Studio.
-- **Beside the journey,** compact summaries that each lead to their own place:
-  - **Test suite:** how many Test cases challenge it, counted by the server, or, with none yet, the way to write the first (for those who may).
-  - **Latest run:** only its latest run. The list of runs holds the newest few, so no total is ever said.
-- **Ways onward:** Open Designer, and Run. Run opens the manual start with this Workflow chosen. Whether it can run is the server's to say when a run starts, never assumed here.
+- **Beneath the journey,** two cards, each one link to its own place:
+  - **Test suite:** how many Test cases challenge it, counted by the server, and how the suite's last run stands.
+  - **Latest run:** only its latest run, or its Executions when it hasn't run. The list of runs holds the newest few, so no total is ever said.
 
 Nothing on the Overview saves, applies or runs by itself.
 
