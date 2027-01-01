@@ -360,6 +360,11 @@ body {
     @apply rounded font-medium text-accent-700 underline-offset-4 transition hover:text-accent-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:text-slate-400 disabled:no-underline;
   }
 
+  /* A reference inside a sentence: a word of it first, with a quiet underline until it's pointed at. */
+  .story-ref {
+    @apply rounded decoration-slate-300 decoration-1 underline-offset-4 transition hover:text-accent-800 hover:decoration-accent-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500;
+  }
+
   /*
    * The way back to where a page was opened from, at its top left: the accent arrow and the
    * destination's name (BackLink.vue). Where a navigation rail is shown, the rail carries it instead.

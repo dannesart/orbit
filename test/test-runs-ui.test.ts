@@ -198,7 +198,7 @@ describe('The places, as built', () => {
     expect(suite).not.toMatch(/data-suite-last-run|data-suite-never-run/)
     expect(suite).toMatch(/data-test-suite-toolbar[\s\S]*data-test-suite-count[\s\S]*<SuiteStatus[\s\S]*:run-path="status\.suite \? testRunPath\(ws\.id, workflow!\.id, status\.suite\.runId\) : null"[\s\S]*:running="running"[\s\S]*data-run-suite/)
     const status = source('app/testRuns/SuiteStatus.vue')
-    expect(status).toMatch(/<NuxtLink\s+v-else-if="suite && runPath"\s+:to="runPath"/)
+    expect(status).toMatch(/<component\s+:is="plain \? 'span' : NuxtLink"\s+v-else-if="suite && runPath"\s+:to="plain \? undefined : runPath"/)
     expect(status).toContain('suiteStatus(props.suite)')
     expect(status).toContain(':title="said.detail ?? undefined"') // what changed since, for those who ask
     // The overview says it the same way, beside its count.
@@ -213,7 +213,7 @@ describe('The places, as built', () => {
     expect(page).toContain('const opened = computed(() => !!testCase.value && (!!results.value || !!resultsError.value))')
     expect(page).toMatch(/v-else-if="!opened"[\s\S]*<TestCaseEditor[^>]*:history="history"/)
     expect(results).not.toContain('useFetch') // its page reads them, with the Test case
-    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('v-else-if="suite.testCases.length && !testStatus && !testStatusError"')
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/index.vue')).toContain('(suite?.testCases.length && !testStatus && !testStatusError)')
   })
 
   it('says it’s running in place, from the click until the result, without moving anything: the same width, the result where it was', () => {

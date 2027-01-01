@@ -101,6 +101,9 @@ A Feature's single registration doesn't mean a single file shipped everywhere.
   - They fulfil the specification without becoming a second one. A test holds them to it: the same operations, in order, with the same arity and results.
   - The Mapping checker uses them, and so does the execution boundary when it checks a Mapping before running it.
   - The Mapping model and its checks are shared infrastructure, outside any Feature ([mappings.md](mappings.md)).
+- **Phrases.** Each Feature says what each of its versions does inside a sentence, for a Workflow's journey ([workflows.md](workflows.md)): "[displays {input}]", "[transforms] {input} into {output}".
+  - A phrase is plain presentation data, like the Feature's name and glyph. It's no part of a version's immutable specification, so rewording it makes no new version, and it never says more than that specification does.
+  - Orbit renders it and decides what each reference means and where it leads. A phrase holds no markup and no addresses.
 - **The one Feature-specific thing outside the catalogue** is each Feature's glyph drawing (`StepIcon.vue`). The catalogue names the glyph. The drawing is presentation, not a rule.
 
 - **Execution** (server-only, [`server/execution/`](../../server/execution/)): Console v1 and Transform v1 run, each implementation registered under its version's exact identity, with Transform v1's operation behaviour beside it. A completeness check (and a test) holds every version that says it runs to exactly one implementation, and nothing else. The execution boundary around them is shared infrastructure ([executions.md](executions.md)).

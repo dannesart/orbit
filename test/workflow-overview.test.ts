@@ -142,8 +142,8 @@ describe('the overview, as built', () => {
     expect(page).toContain('const journeyKnown = computed(() => !!look.value && (!!mappingAnswer.value || !!mappingError.value))')
     expect(page).toContain('workflow.value && journeyKnown.value ? journeyOf(')
     expect(page).toMatch(/v-if="journeyUnavailable"[^>]*data-journey-failed/)
-    expect(page).toMatch(/v-else-if="!journey"[^>]*data-journey-loading/)
-    expect(page).toMatch(/v-if="mappingError && !mappingAnswer"[^>]*data-journey-mappings-failed/)
+    expect(page).toMatch(/v-else-if="!journey \|\| !story"[^>]*data-journey-loading/)
+    expect(page).toContain("mapping: (stepId) => (mappingAnswer.value ? summaryOf(stepId) : 'unavailable')") // the story stops there, with Try again
   })
 
   it('asks again for the Definitions and Mappings when the latest is loaded in its details, so the Overview says its journey anew', () => {
@@ -158,20 +158,20 @@ describe('the overview, as built', () => {
     expect(page).toContain('key: () => `workflow-mappings:${id.value}`,')
   })
 
-  it('sets its journey and, beside it, its summaries where there’s room, each growing with its content (no fixed heights, no scrolling inside)', () => {
-    expect(page).toMatch(/<div v-if="workflow" class="page-columns mt-10">\s*<!--[^>]*-->\s*<section aria-labelledby="journey-title"[\s\S]*<section aria-labelledby="tests-title"[\s\S]*<section aria-labelledby="runs-title"/)
+  it('tells its journey across the page, its steps behind Show steps, and sets two cards beneath (no fixed heights, no scrolling inside)', () => {
+    expect(page).toMatch(/<section aria-labelledby="journey-title"[\s\S]*data-journey-story[\s\S]*<details[^>]*data-journey-steps[\s\S]*data-journey-path[\s\S]*<\/details>[\s\S]*md:grid-cols-2[\s\S]*<section aria-labelledby="tests-title"[\s\S]*<section aria-labelledby="runs-title"/)
     expect(page).not.toContain('lg:max-w-7xl') // full width, as the Definitions Library
-    const css = source('app/assets/css/main.css')
-    const rule = css.slice(css.indexOf('.page-columns {'), css.indexOf('}', css.indexOf('@media (width >= 80rem)', css.indexOf('.page-columns {'))))
-    expect(rule).toContain('align-items: start')
-    expect(rule).toContain('grid-template-columns: minmax(0, 3fr) minmax(0, 2fr)')
-    expect(page.slice(page.indexOf('page-columns'))).not.toMatch(/overflow-(y-)?auto|max-h-|h-\[/)
+    expect(page.slice(page.indexOf('<template>'))).not.toMatch(/overflow-(y-)?auto|max-h-|h-\[/)
   })
 
-  it('summarises compactly, each summary leading to its own place: how many Test cases challenge it, and its latest run (never a total of runs)', () => {
+  it('summarises in two cards, each one link to its own place: how many Test cases challenge it, and its latest run (never a total of runs)', () => {
     expect(page).toContain('/executions?workflow=${id.value}')
     expect(page).toContain('runsAnswer.value.executions[0] ?? null')
-    expect(page).toMatch(/:to="workflowRunsPath\(ws\.id, workflow\.id\)"[^>]*data-overview-all-runs/)
+    // No run yet: its Executions, where Run is.
+    expect(page).toMatch(/:to="latestRun \? executionPath\(ws\.id, latestRun\.id\) : workflowRunsPath\(ws\.id, workflow\.id\)"[^>]*data-overview-open-run/)
+    const cards = page.slice(page.indexOf('data-overview-cards'))
+    expect(cards.match(/<NuxtLink/g)).toHaveLength(2)
+    expect(cards).toMatch(/<SuiteStatus\s+v-if="testStatus"\s+plain/) // only says it: a link can't hold another
     expect(page).toContain('draft revision {{ latestRun.revision }}')
     expect(page).not.toMatch(/executions\.length/) // the list holds the newest few: no total is ever said
     expect(page).toContain('testCasesWords(suite.testCases.length)')
