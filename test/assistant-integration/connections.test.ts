@@ -636,13 +636,13 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
       expect((await api(owner, '/policy/read_definitions', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
       expect((await personal(member)).body.access.workspaces).toEqual([{ id: ws, name: 'Shared', allows: [{ capability: 'read_definitions', label: 'Read Definitions' }], allowsSuggestions: false, allowsKnowledgeSuggestions: false, writesKnowledge: false }])
       page = await personalPage(member)
-      expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions</)
+      expect(page).toMatch(/data-permission-group="definitions"[\s\S]*?Definitions[\s\S]*?<\/span> Read</)
       // Read Features too: Workspace Settings offers it to the owner; Personal settings just says so, with no control of its own.
-      expect(await settings(owner, '?section=assistants')).toMatch(/data-policy="read_features"[\s\S]*Discover and read Feature specifications\./)
+      expect(await settings(owner, '?section=assistants')).toMatch(/data-policy-group="features"[\s\S]*Discover and read Feature specifications\.[\s\S]*data-policy="read_features"/)
       expect((await api(owner, '/policy/read_features', { method: 'PUT', ...json({ enabled: true }) })).status).toBe(200)
       expect((await personal(member)).body.access.workspaces[0].allows.map((a: any) => a.label)).toEqual(['Read Definitions', 'Read Features'])
       page = await personalPage(member)
-      expect(page).toMatch(/data-workspace-allows[^>]*>Allows Read Definitions, Read Features</)
+      expect(page).toMatch(/data-permission-group="definitions"[\s\S]*?Definitions[\s\S]*?<\/span> Read<[\s\S]*data-permission-group="features"[\s\S]*?Features[\s\S]*?<\/span> Read</)
       expect(page.match(/data-workspace-access-toggle/g)).toHaveLength(1) // still one switch for Shared
       // Disabling them ends nobody's participation.
       for (const capability of ['read_definitions', 'read_features']) {
@@ -1394,7 +1394,8 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
 
         const accessPage = await (await hop(maker.jar(), `${issuer}/settings/assistants`)).text()
         expect(accessPage).toMatch(new RegExp(`data-workspace-update="${A}"`))
-        expect(accessPage).toContain('Claude’s access here covers reading only. Update it to also let Claude prepare private suggestions where Suggestions allows them: Test cases, and changes to Knowledge documents you may write. Only you see a suggestion, and only you can save it.')
+        expect(accessPage).toContain('Claude’s access here covers reading only. Update it to also let Claude prepare these private suggestions, where Suggestions allows them and within your own permissions. Only you see a suggestion, and only you can save it.')
+        expect(accessPage).toMatch(/data-workspace-update-adds[\s\S]*Knowledge[\s\S]*Suggest changes[\s\S]*Workflows[\s\S]*Suggest Test cases[\s\S]*data-workspace-update-button/)
         expect(accessPage).toMatch(/data-workspace-update-button[^>]*>[\s\S]*?Update access/)
         // 2. The person updates their access (Personal settings, Update access): now, and only now.
         const updated = await personal('PUT', '/suggestions')
@@ -1532,7 +1533,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         const refused = await suggest()
         expect([refused.isError, text(refused)]).toEqual([true, expect.stringMatching(/not authorized to suggest Knowledge changes there/)])
         const settings = await (await hop(steward.jar(), `${issuer}/settings/assistants`)).text()
-        expect(settings).toContain('Claude’s access here covers reading and Test case suggestions. Update it to also let Claude suggest changes to Knowledge documents here. Only you see a suggestion, and only you can save it.')
+        expect(settings).toMatch(/Claude’s access here covers reading and Test case suggestions\. Update it to also let Claude prepare these private suggestions, where [^<]+ allows them and within your own permissions\. Only you see a suggestion, and only you can save it\.<[\s\S]*data-workspace-update-adds[\s\S]*Knowledge[\s\S]*Suggest changes[\s\S]*data-workspace-update-button/)
         // A page opened before this (its terms) updates nothing; today's does.
         const older = await hop(steward.jar(), `${issuer}/api/assistant-connections/${connection!.id}/workspaces/${K}/suggestions`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ terms: 'reads-and-test-case-suggestions' }) })
         expect(older.status).toBe(409)

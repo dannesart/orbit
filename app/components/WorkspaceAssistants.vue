@@ -1,6 +1,7 @@
 <!--
   Workspace Settings → Assistants: what assistants may do in this workspace, the workspace's own
-  policy (Read Definitions, Read Features, Read Knowledge, Read Workflows, Suggest Test cases, Suggest Knowledge changes). The owner and
+  policy, grouped by the places people know (assistantPermissions.ts), each permission decided on its own. What
+  each covers is under its group's information button; what limits it now is said beside it. The owner and
   stewards change it, every capability; members see it. Allowing something lets no assistant in by itself: each
   person decides where their own assistants have access, in Personal settings → Assistants. Stopping refuses it to
   every assistant here from now on (asked first), without ending anyone's access: allowing it again permits it to
@@ -13,6 +14,7 @@
 -->
 <script setup lang="ts">
 import { statusOf } from '~/definitions/library'
+import { permissionGroups } from '~/utils/assistantPermissions'
 import type { WorkspaceAssistantsView } from '~~/server/utils/assistant-authority'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -38,6 +40,9 @@ type Policy = WorkspaceAssistantsView['policy'][number]
 const allowed = (capability: string) => !!data.value?.policy.find((x) => x.capability === capability)?.enabled
 const needsReading = (p: Policy) => p.capability === 'suggest_knowledge_changes' && !allowed('read_knowledge')
 const inactive = (p: Policy) => p.enabled && needsReading(p)
+const groups = computed(() => permissionGroups(data.value?.policy ?? []))
+/** Who it's for, where that leaves out the one looking: only the owner and stewards write Knowledge, and a member is neither. */
+const notForYou = (p: Policy) => p.capability === 'suggest_knowledge_changes' && p.enabled && !inactive(p) && !data.value?.canChangePolicy
 
 const personalAssistants = computed(() => ({ path: '/settings/assistants', query: { back: route.fullPath } }))
 
@@ -83,35 +88,53 @@ function confirmDisable() {
             : 'What assistants may do in this workspace. Only the workspace’s owner and stewards can change this.' }}
           Manage your own assistants in <NuxtLink :to="personalAssistants" class="link" data-personal-assistants-link>Personal settings</NuxtLink>.
         </p>
-        <ul class="mt-4 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70" data-assistant-policy>
-          <li v-for="p in data.policy" :key="p.capability" class="flex items-center gap-4 px-4 py-3" :data-policy="p.capability" :data-policy-enabled="p.enabled">
-            <div class="min-w-0 flex-1">
-              <p class="flex flex-wrap items-center gap-x-2 text-sm font-medium text-slate-900">
-                {{ p.label }}
-                <span v-if="inactive(p) && data.canChangePolicy" class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200" data-policy-inactive>Inactive</span>
-              </p>
-              <p class="text-xs text-pretty text-slate-500">{{ p.description }}</p>
-              <p v-if="needsReading(p)" :id="`policy-needs-${p.capability}`" class="mt-1 text-xs text-pretty text-slate-600" data-policy-needs>
-                {{ p.enabled ? 'Needs Read Knowledge. It applies again when Read Knowledge is allowed, unless you turn it off.' : 'Needs Read Knowledge.' }}
-              </p>
+        <ul class="mt-4 -mb-4 divide-y divide-slate-200/70 border-t border-slate-200/70" data-assistant-policy>
+          <li v-for="g in groups" :key="g.key" class="py-4 sm:relative sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-start sm:gap-x-4" :data-policy-group="g.key">
+            <div class="flex items-center gap-2 max-sm:relative sm:-my-1">
+              <WorkspaceNavIcon :name="g.icon" class="size-5 shrink-0 text-slate-500" />
+              <h3 :id="`policy-group-${g.key}`" class="text-sm font-semibold text-slate-900">{{ g.name }}</h3>
+              <InfoPopover :label="`About ${g.name} permissions`" class="-ml-1" data-policy-info>
+                <p v-for="{ name, item } in g.permissions" :key="item.capability" class="not-first:mt-2"><span class="font-medium text-slate-900">{{ name }}:</span> {{ item.description }}</p>
+              </InfoPopover>
             </div>
-            <ToggleSwitch
-              v-if="data.canChangePolicy"
-              :checked="p.enabled"
-              :label="`Allow assistants to ${p.action}`"
-              :disabled="!!busy || (needsReading(p) && !p.enabled)"
-              :inactive="inactive(p)"
-              :aria-describedby="needsReading(p) ? `policy-needs-${p.capability}` : undefined"
-              :busy="busy === `policy:${p.capability}`"
-              data-policy-toggle
-              @toggle="p.enabled ? (confirming = p) : setPolicy(p.capability, p.action, true)"
-            />
-            <span
-              v-else
-              class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ring-1"
-              :class="p.enabled && !inactive(p) ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'"
-              data-policy-status
-            >{{ inactive(p) ? 'Inactive' : p.enabled ? 'Allowed' : 'Not allowed' }}</span>
+            <ul class="mt-2 grid gap-x-6 gap-y-3 sm:mt-0 sm:grid-cols-[9rem_minmax(0,1fr)]" :aria-labelledby="`policy-group-${g.key}`">
+              <li
+                v-for="{ name, item: p } in g.permissions"
+                :key="p.capability"
+                class="flex items-start gap-3"
+                :class="{ 'sm:flex-row-reverse': data.canChangePolicy }"
+                :data-policy="p.capability"
+                :data-policy-enabled="p.enabled"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="flex flex-wrap items-center gap-x-2 text-sm leading-6 text-slate-800">
+                    {{ name }}
+                    <span v-if="inactive(p) && data.canChangePolicy" class="rounded-full bg-slate-100 px-2 text-xs leading-5 font-semibold text-slate-600 ring-1 ring-slate-200" data-policy-inactive>Inactive</span>
+                    <span
+                      v-else-if="!data.canChangePolicy"
+                      class="rounded-full px-2 text-xs leading-5 font-semibold ring-1"
+                      :class="p.enabled && !inactive(p) ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'"
+                      data-policy-status
+                    >{{ inactive(p) ? 'Inactive' : p.enabled ? 'Allowed' : 'Not allowed' }}</span>
+                  </p>
+                  <p v-if="needsReading(p)" :id="`policy-needs-${p.capability}`" class="text-xs text-pretty text-slate-600" data-policy-needs>
+                    {{ p.enabled && data.canChangePolicy ? 'Needs Read Knowledge. It applies again when Read Knowledge is allowed, unless you turn it off.' : 'Needs Read Knowledge.' }}
+                  </p>
+                  <p v-else-if="notForYou(p)" class="text-xs text-pretty text-slate-600" data-policy-for>Only for assistants of the owner and stewards.</p>
+                </div>
+                <ToggleSwitch
+                  v-if="data.canChangePolicy"
+                  :checked="p.enabled"
+                  :label="`Allow assistants to ${p.action}`"
+                  :disabled="!!busy || (needsReading(p) && !p.enabled)"
+                  :inactive="inactive(p)"
+                  :aria-describedby="needsReading(p) ? `policy-needs-${p.capability}` : undefined"
+                  :busy="busy === `policy:${p.capability}`"
+                  data-policy-toggle
+                  @toggle="p.enabled ? (confirming = p) : setPolicy(p.capability, p.action, true)"
+                />
+              </li>
+            </ul>
           </li>
         </ul>
       </section>

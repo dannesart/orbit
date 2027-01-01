@@ -45,22 +45,6 @@ const ATTRIBUTION = `Members will see you as the author and ${by} as the contrib
 const logo = ASSISTANT_CATALOGUE.find((a) => a.name === by)?.key ?? ''
 const closing = computed(() => closed.value && closedWords(closed.value, s.baseRevision))
 
-// --- About the suggestion: good to know, but not needed to decide ---
-const informing = ref(false)
-const information = useTemplateRef<HTMLElement>('information')
-const informer = useTemplateRef<HTMLButtonElement>('informer')
-function onInformationKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !informing.value) return
-  event.preventDefault()
-  informing.value = false
-  informer.value?.focus()
-}
-/** A click elsewhere, or focus moving on, closes it. */
-function onElsewhere(event: Event) {
-  const to = event instanceof FocusEvent ? event.relatedTarget : event.target
-  if (to && !information.value?.contains(to as Node)) informing.value = false
-}
-
 // --- Changes, Edit or Preview: the same text ---
 type View = 'changes' | 'edit' | 'preview'
 const view = ref<View>('changes')
@@ -157,14 +141,12 @@ onMounted(() => {
   window.addEventListener('beforeunload', onBeforeUnload)
   document.addEventListener('visibilitychange', onReturn)
   window.addEventListener('focus', onReturn)
-  document.addEventListener('click', onElsewhere)
   stopAskingAtSignOut = setSignOutCheck(guard.beforeLeave)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
   document.removeEventListener('visibilitychange', onReturn)
   window.removeEventListener('focus', onReturn)
-  document.removeEventListener('click', onElsewhere)
   stopAskingAtSignOut()
 })
 watch(saving, (now) => { if (!now) held.value = false })
@@ -192,23 +174,12 @@ const tab = 'inline-flex h-9 items-center justify-center rounded-full px-4 text-
     <section class="flex items-start gap-2.5 rounded-2xl bg-accent-50/60 px-3 py-2.5 ring-1 ring-accent-100 sm:px-4" aria-label="The suggestion" data-review-about>
       <AssistantLogo :assistant="logo" :name="by" small class="mt-0.5" />
       <div class="min-w-0 flex-1 text-sm">
-        <div ref="information" class="relative flex items-center gap-1" @keydown="onInformationKey" @focusout="onElsewhere">
+        <div class="relative flex items-center gap-1">
           <p class="min-w-0 py-1 font-medium text-pretty text-slate-900" data-review-count>{{ by }} suggests {{ suggested }}</p>
-          <button
-            ref="informer"
-            type="button"
-            class="btn-icon btn-sm tap-target relative -my-1"
-            aria-label="About this suggestion"
-            title="About this suggestion"
-            :aria-expanded="informing"
-            aria-controls="review-information"
-            data-review-info
-            @click="informing = !informing"
-          ><DefinitionsIcon name="info" class="size-4" /></button>
-          <div v-show="informing" id="review-information" class="absolute top-full left-0 z-10 mt-1 w-88 max-w-full surface-menu px-4 py-3 text-slate-600" data-review-information>
+          <InfoPopover label="About this suggestion" class="-my-1" data-review-info>
             <p>Suggested {{ momentOf(s.suggestedAt) }}, for revision {{ s.baseRevision }}.</p>
             <p class="mt-1.5 text-pretty">Only you can see this suggestion and its reason.</p>
-          </div>
+          </InfoPopover>
         </div>
         <p class="whitespace-pre-line text-pretty [overflow-wrap:anywhere] text-slate-600" data-review-reason><span class="sr-only">{{ by }}’s reason: </span>{{ s.reason }}</p>
         <p v-if="s.others.length" class="mt-1 flex flex-wrap gap-x-4">

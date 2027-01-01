@@ -2,6 +2,7 @@
 // only: no protocol terms, ids or scopes.
 import type { AssistantConnectionView } from '~~/server/assistant/connections'
 import type { PersonalWorkspaceAccess } from '~~/server/utils/assistant-authority'
+import type { AssistantCapability } from '~~/server/utils/authority'
 
 export type AssistantConnection = AssistantConnectionView
 
@@ -56,14 +57,16 @@ export interface WorkspaceAccessRow {
   id: string
   name: string
   on: boolean
-  /** What it allows, compactly: "Allows Read Definitions, Read Knowledge, Suggest Test cases", or "Allows nothing yet". */
-  allows: string
+  /** What the workspace allows assistants now, within the person's own permissions: shown by place (PermissionSummary). */
+  allows: { capability: AssistantCapability; label?: string }[]
   /**
    * What its access here was given before, and doesn't include yet: the person may update it, once, to include them,
    * as access given now does. Null when there's nothing to update: no access, access that includes everything, or
    * only Knowledge changes missing for someone who may not write Knowledge here (nothing would come of it).
    */
   missing: { testCases: boolean; knowledge: boolean } | null
+  /** What updating adds, shown by place beside the words (updateAccessWords). Empty when there's nothing to update. */
+  adds: { capability: AssistantCapability }[]
   /** Whether the workspace permits Knowledge suggestions now, within the person's own permissions. */
   allowsKnowledgeSuggestions: boolean
 }
@@ -72,14 +75,17 @@ export interface WorkspaceAccessRow {
 export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionId: string): WorkspaceAccessRow[] {
   return access.workspaces.map((w) => {
     const given = access.participations.find((p) => p.connectionId === connectionId && p.workspaceId === w.id)
-    const allowed = [...w.allows.map((a) => a.label), ...(w.allowsSuggestions ? ['Suggest Test cases'] : []), ...(w.allowsKnowledgeSuggestions ? ['Suggest Knowledge changes'] : [])]
-    const missing = { testCases: !!given && !given.includesSuggestions, knowledge: !!given && !given.includesKnowledgeSuggestions }
+    const kinds = (testCases: boolean, knowledge: boolean): { capability: AssistantCapability }[] =>
+      [...(testCases ? [{ capability: 'suggest_test_cases' as const }] : []), ...(knowledge ? [{ capability: 'suggest_knowledge_changes' as const }] : [])]
+    const lacks = { testCases: !!given && !given.includesSuggestions, knowledge: !!given && !given.includesKnowledgeSuggestions }
+    const missing = lacks.testCases || (lacks.knowledge && w.writesKnowledge) ? lacks : null
     return {
       id: w.id,
       name: w.name,
       on: !!given,
-      allows: allowed.length ? `Allows ${allowed.join(', ')}` : 'Allows nothing yet',
-      missing: missing.testCases || (missing.knowledge && w.writesKnowledge) ? missing : null,
+      allows: [...w.allows, ...kinds(w.allowsSuggestions, w.allowsKnowledgeSuggestions)],
+      missing,
+      adds: missing ? kinds(missing.testCases, missing.knowledge) : [],
       allowsKnowledgeSuggestions: w.allowsKnowledgeSuggestions,
     }
   })
@@ -93,14 +99,14 @@ export function workspaceAccessRows(access: PersonalWorkspaceAccess, connectionI
 export const workspaceConsentWords = (name: string) =>
   `Giving ${name} access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private suggestions where the workspace allows them: Test cases, and changes to Knowledge documents. Only you see a suggestion, and only you can save it. Always within your own permissions. It can’t change anything in the workspace.`
 
-/** Update access, for access given before it covered as much as now: what it covers and what updating adds, so the person decides knowingly. */
+/**
+ * Update access, for access given before it covered as much as now: what it covers, and on what terms updating adds
+ * the kinds of suggestion named beneath these words (the row's `adds`), so the person decides knowingly.
+ */
 export function updateAccessWords(name: string, row: WorkspaceAccessRow): string {
-  const only = 'Only you see a suggestion, and only you can save it.'
-  if (row.missing?.testCases) {
-    const both = row.missing.knowledge
-    return `${name}’s access here covers reading${both ? ' only' : ' and suggesting changes to Knowledge documents'}. Update it to also let ${name} prepare private suggestions where ${row.name} allows them: Test cases${both ? ', and changes to Knowledge documents you may write' : ''}. ${only}`
-  }
-  return `${name}’s access here covers reading and Test case suggestions. Update it to also let ${name} suggest changes to Knowledge documents here${row.allowsKnowledgeSuggestions ? '' : `, once ${row.name} allows it`}. ${only}`
+  const covers = !row.missing?.testCases ? 'reading and Test case suggestions' : row.missing.knowledge ? 'reading only' : 'reading and suggesting changes to Knowledge documents'
+  const when = !row.missing?.testCases && !row.allowsKnowledgeSuggestions ? `once ${row.name} allows them` : `where ${row.name} allows them`
+  return `${name}’s access here covers ${covers}. Update it to also let ${name} prepare these private suggestions, ${when} and within your own permissions. Only you see a suggestion, and only you can save it.`
 }
 
 /** An assistant Personal assistants always lists, connected or not. */

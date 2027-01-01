@@ -6,7 +6,7 @@
     connected                  Connected, Disconnect (one confirmation) and an information toggle, and
                                beneath it Workspace access: one switch per workspace the person belongs
                                to, for whether it has access there, with what that workspace allows
-                               assistants now as quiet secondary words (never a control); and, under
+                               assistants now by place (PermissionSummary, never a control); and, under
                                access given earlier for less, a one-time Update access
     not available yet          a disabled Connect and an information toggle saying so (which assistants
                                can be connected is this deployment's configuration: `connectable`)
@@ -45,7 +45,6 @@ const loadError = computed(() => !!error.value && statusOf(error.value) !== 404)
 const rows = computed(() => catalogueRows(data.value?.connections ?? [], data.value?.connectable ?? []))
 const history = computed(() => endedConnections(data.value?.connections ?? []))
 
-const informing = ref<string | null>(null) // the row whose information is open
 const instructing = ref<CatalogueRow | null>(null) // Connect: how to connect it
 const choosing = ref<AssistantConnection | null>(null) // Disconnect: the one confirmation
 const busy = ref(false)
@@ -155,7 +154,7 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
     <template v-else>
       <ul class="-my-3 divide-y divide-slate-200/70" data-assistant-catalogue>
         <li v-for="row in rows" :key="row.key" class="py-3" :data-assistant-row="row.key" :data-assistant-state="stateOf(row)">
-          <div class="flex items-center gap-3">
+          <div class="relative flex items-center gap-3">
             <AssistantLogo :assistant="row.key" :name="row.name" />
             <div class="min-w-0 flex-1">
               <p class="flex flex-wrap items-center gap-x-2">
@@ -164,19 +163,7 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
               </p>
               <p class="text-xs text-slate-500 [overflow-wrap:anywhere] sm:truncate">{{ subline(row) }}</p>
             </div>
-            <button
-              type="button"
-              class="btn-icon btn-sm"
-              :aria-label="`About ${row.name}`"
-              :aria-expanded="informing === row.key"
-              :aria-controls="`assistant-info-${row.key}`"
-              data-assistant-info
-              @click="informing = informing === row.key ? null : row.key"
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" class="size-4" aria-hidden="true">
-                <circle cx="8" cy="8" r="5.75" /><path d="M8 7.25v3.5M8 5.25v.01" />
-              </svg>
-            </button>
+            <InfoPopover :label="`About ${row.name}`" end data-assistant-info><p data-assistant-information>{{ information(row) }}</p></InfoPopover>
             <button
               v-if="row.connection"
               type="button"
@@ -195,22 +182,16 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
               @click="instructing = row"
             >Connect</button>
           </div>
-          <p
-            v-show="informing === row.key"
-            :id="`assistant-info-${row.key}`"
-            class="mt-2 ml-13 rounded-xl bg-slate-50 px-3 py-2 text-xs text-pretty text-slate-600 ring-1 ring-slate-200/70"
-            data-assistant-information
-          >{{ information(row) }}</p>
           <!-- Workspace access: where this assistant may take part, one switch per workspace, covering what it allows -->
-          <section v-if="row.connection" class="mt-3 ml-13" :aria-labelledby="`workspace-access-${row.key}`" data-workspace-access>
+          <section v-if="row.connection" class="mt-4 sm:ml-13" :aria-labelledby="`workspace-access-${row.key}`" data-workspace-access>
             <h3 :id="`workspace-access-${row.key}`" class="text-sm font-medium text-slate-900">Workspace access</h3>
             <p class="mt-0.5 text-xs text-pretty text-slate-500" data-workspace-consent>{{ workspaceConsentWords(row.name) }}</p>
             <p v-if="!data.access.workspaces.length" class="mt-2 text-xs text-slate-500" data-workspace-access-empty>You don’t belong to any workspace yet.</p>
-            <ul v-else class="mt-2 divide-y divide-slate-200/70 rounded-2xl ring-1 ring-slate-200/70">
+            <ul v-else class="mt-3 divide-y divide-slate-200/70 border-t border-slate-200/70">
               <li
                 v-for="w in workspaceAccessRows(data.access, row.connection.id)"
                 :key="w.id"
-                class="px-3 py-2.5"
+                class="py-3 last:pb-1"
                 :data-workspace-access-row="w.id"
                 :data-workspace-access-on="w.on"
               >
@@ -218,8 +199,7 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
                   <WorkspaceAvatar :name="w.name" class="size-7 shrink-0 rounded-full text-xs" />
                   <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium text-slate-900">{{ w.name }}</p>
-                    <!-- What access here covers: wraps rather than cut, as it's what the person decides on -->
-                    <p class="text-xs text-pretty text-slate-500" data-workspace-allows>{{ w.allows }}</p>
+                    <p class="text-xs text-slate-500" data-workspace-allows>{{ w.allows.length ? 'This workspace allows' : 'Allows nothing yet' }}</p>
                   </div>
                   <ToggleSwitch
                     :checked="w.on"
@@ -230,13 +210,18 @@ async function updateAccess(connection: AssistantConnection, w: WorkspaceAccessR
                     @toggle="setWorkspace(row.connection, w)"
                   />
                 </div>
+                <!-- What the workspace allows: what access here covers, now -->
+                <PermissionSummary v-if="w.allows.length" :permissions="w.allows" class="mt-1.5 ml-10" />
                 <!-- Access given earlier for less than now: updated once, explicitly, with what that adds said first -->
                 <div
                   v-if="w.missing"
                   class="mt-2.5 ml-10 flex flex-col items-start gap-2 border-t border-slate-200/70 pt-2.5 sm:flex-row sm:items-center sm:gap-3"
                   :data-workspace-update="w.id"
                 >
-                  <p class="min-w-0 flex-1 text-xs text-pretty text-slate-600" data-workspace-update-words>{{ updateAccessWords(row.name, w) }}</p>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xs text-pretty text-slate-600" data-workspace-update-words>{{ updateAccessWords(row.name, w) }}</p>
+                    <PermissionSummary :permissions="w.adds" class="mt-1.5" data-workspace-update-adds />
+                  </div>
                   <button
                     type="button"
                     class="btn-secondary btn-sm shrink-0"
