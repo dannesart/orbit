@@ -157,16 +157,13 @@ async function retrySuite() {
             <button
               v-if="suggestions.length"
               type="button"
-              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent-200 bg-accent-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-accent-700 transition hover:bg-accent-100 focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-1 focus-visible:outline-none"
+              class="suggestion-chip"
               :aria-expanded="showingSuggestions"
               aria-controls="test-suggestions"
               data-test-suggestions-chip
               @click="showingSuggestions = !showingSuggestions"
             >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" class="size-3.5" aria-hidden="true">
-                <path d="M7 2.5c.45 2.6 1.4 3.55 4 4-2.6.45-3.55 1.4-4 4-.45-2.6-1.4-3.55-4-4 2.6-.45 3.55-1.4 4-4Z" />
-                <path d="M12.25 9.75c.2 1.1.6 1.5 1.75 1.75-1.15.25-1.55.65-1.75 1.75-.2-1.1-.6-1.5-1.75-1.75 1.15-.25 1.55-.65 1.75-1.75Z" />
-              </svg>
+              <DefinitionsIcon name="sparkle" class="size-3.5" />
               {{ suggestionChipWords(suggestions.length) }}<span class="sr-only"> for you to review, prepared by your assistant: not in the suite</span>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="-mr-0.5 size-3 opacity-70 transition" :class="{ 'rotate-180': showingSuggestions }" aria-hidden="true">
                 <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />

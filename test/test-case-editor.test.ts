@@ -371,7 +371,8 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
   it('offers them as a chip in the toolbar beside the count and status, only when any wait, opening them above the saved Test cases and apart from them', () => {
     const toolbar = suite.slice(suite.indexOf('data-test-suite-toolbar'), suite.indexOf('data-run-suite'))
     expect(toolbar).toMatch(/<button\s+v-if="suggestions\.length"[\s\S]*:aria-expanded="showingSuggestions"[\s\S]*aria-controls="test-suggestions"[\s\S]*data-test-suggestions-chip/)
-    expect(toolbar).toMatch(/border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
+    expect(toolbar).toContain('class="suggestion-chip"')
+    expect(source('app/assets/css/main.css')).toMatch(/\.suggestion-chip \{[^}]*border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
     expect(toolbar).toMatch(/v-else-if="suggestionsError"[\s\S]*Try again/) // a failure: quietly, with a way to try again
     const panel = suite.slice(suite.indexOf('id="test-suggestions"'), suite.indexOf('</section>', suite.indexOf('id="test-suggestions"')))
     expect(suite.indexOf('id="test-suggestions"')).toBeLessThan(suite.indexOf('data-test-case-list'))

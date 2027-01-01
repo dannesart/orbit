@@ -7,7 +7,8 @@
 // An earlier revision says so plainly, is read-only like every revision, and leads straight back to
 // the current one. Edit is offered to the owner and stewards, from the current revision only (the
 // server decides: `mayEdit`). Beside each other revision in the history, a quiet button compares it with the
-// one being read: ?compare=M shows what changed between the two instead (KnowledgeComparison.vue). The way
+// one being read: ?compare=M shows what changed between the two instead (KnowledgeComparison.vue). The person's own
+// suggestions waiting for the document, if any, are reached from its header as from the Library. The way
 // back is the rail's on wide screens and the top left below lg.
 import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
@@ -18,6 +19,7 @@ import {
 import { renderMarkdown } from '#shared/features/knowledgeMarkdown'
 import KnowledgeComparison from '~/knowledge/KnowledgeComparison.vue'
 import KnowledgeTile from '~/knowledge/KnowledgeTile.vue'
+import SuggestionsWaiting from '~/knowledge/SuggestionsWaiting.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
 const route = useRoute()
@@ -119,10 +121,13 @@ async function retry() {
               <p class="mt-1 text-sm [overflow-wrap:anywhere] text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author, shown.suggestedBy) }}</p>
             </div>
           </div>
-          <NuxtLink v-if="doc.mayEdit && isCurrent && !pair" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
-            <DefinitionsIcon name="pencil" class="size-4" />
-            Edit
-          </NuxtLink>
+          <div class="flex items-center gap-3 empty:hidden">
+            <SuggestionsWaiting :workspace-id="ws.id" :document-id="doc.id" class="relative max-sm:order-last" />
+            <NuxtLink v-if="doc.mayEdit && isCurrent && !pair" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
+              <DefinitionsIcon name="pencil" class="size-4" />
+              Edit
+            </NuxtLink>
+          </div>
         </header>
 
         <KnowledgeComparison v-if="pair" ref="comparison" class="scroll-mt-20" :workspace-id="ws.id" :document="doc" :reading="pair.reading" :compare="pair.compare" />

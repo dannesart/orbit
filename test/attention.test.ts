@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { answerSuggestionCalls, callSuggestions, isThisPage, type SuggestionsCall } from '../app/attention/follow'
 import { createAttention, RETURN_MERGE_MS, type AttentionEntry } from '../app/attention/store'
-import { badgeText, bellLabel, homeSummary, itemKey, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '../app/attention/words'
+import { badgeText, bellLabel, homeSummary, itemKey, itemWords, knowledgeWaiting, panelSections, unknownWaiting, unknownWords, waitingTotal } from '../app/attention/words'
 import { readAttention, type AttentionItem, type AttentionView } from '../server/utils/attention'
 import { dismissTestCaseSuggestion, getTestCaseSuggestion, listTestCaseSuggestions } from '../server/utils/testCaseSuggestions'
 import { createTestCase } from '../server/utils/testCases'
@@ -238,6 +238,16 @@ describe('Knowledge suggestions in Attention', () => {
     expect(itemWords('A', two)).toEqual({ place: 'Heart', count: '2', detail: 'From ChatGPT and Claude', to: '/w/A/knowledge/d2/suggestions/s2', label: 'Heart: 2 Knowledge suggestions, from ChatGPT and Claude' })
     expect(itemWords('A', { ...one, canSave: false }).detail).toBe('From Claude. You can no longer save it here: open it to dismiss.')
     expect(new Set([one, two, tests].map(itemKey)).size).toBe(3) // a document and a Workflow are never taken for one another
+  })
+
+  it('are found again on their own document: suggestions counted, never another document’s, nor a Workflow’s', () => {
+    const entry: AttentionEntry = { status: 'ready', view: answer(tests, one, two) }
+    expect(knowledgeWaiting(entry, 'd1')).toEqual(one) // not the Workflow with the same id
+    expect(knowledgeWaiting(entry, 'd2')).toMatchObject({ count: 2, suggestionId: 's2' })
+    expect(knowledgeWaiting(entry, 'd3')).toBeNull()
+    expect(knowledgeWaiting({ status: 'ready', view: answer() }, 'd1')).toBeNull()
+    expect(knowledgeWaiting({ status: 'loading', view: null }, 'd1')).toBeNull() // not known: nothing is claimed
+    expect(knowledgeWaiting({ status: 'failed', view: null }, 'd1')).toBeNull()
   })
 
   it('are summarised on Home on their own, and together with Test case suggestions as things waiting', () => {

@@ -67,6 +67,10 @@ const sectionTitle = (kind: AttentionItem['kind']) => {
   }
 }
 
+/** The person's own suggestions waiting for one Knowledge document, or null: none, or not known. */
+export const knowledgeWaiting = (entry: AttentionEntry, documentId: string) =>
+  entry.view?.items.find((i) => i.kind === 'knowledge_suggestions' && i.document.id === documentId) ?? null
+
 /** What a row is about, among all rows: its kind and its place. */
 export const itemKey = (item: AttentionItem) => `${item.kind}:${item.kind === 'knowledge_suggestions' ? item.document.id : item.workflow.id}`
 const listed = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)

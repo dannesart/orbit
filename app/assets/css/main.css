@@ -340,6 +340,10 @@ body {
       translate: 0 0;
     }
   }
+  /* The person's own waiting suggestions, a sparkle and how many: in a Test suite's toolbar, and on Knowledge documents. */
+  .suggestion-chip {
+    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent-200 bg-accent-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-accent-700 transition hover:bg-accent-100 focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-1 focus-visible:outline-none;
+  }
   .surface-glass {
     @apply border border-white/80 bg-white/80 shadow-float ring-1 ring-slate-900/5 backdrop-blur-md;
   }

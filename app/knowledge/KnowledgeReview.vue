@@ -189,7 +189,7 @@ const tab = 'inline-flex h-9 items-center justify-center rounded-full px-4 text-
 <template>
   <form ref="root" novalidate class="flex flex-col" data-knowledge-review @submit.prevent="save">
     <!-- Who suggests what, and why; the rest under the information button -->
-    <section class="flex items-start gap-2.5 rounded-2xl bg-slate-200/50 px-3 py-2.5 sm:px-4" aria-label="The suggestion" data-review-about>
+    <section class="flex items-start gap-2.5 rounded-2xl bg-accent-50/60 px-3 py-2.5 ring-1 ring-accent-100 sm:px-4" aria-label="The suggestion" data-review-about>
       <AssistantLogo :assistant="logo" :name="by" small class="mt-0.5" />
       <div class="min-w-0 flex-1 text-sm">
         <div ref="information" class="relative flex items-center gap-1" @keydown="onInformationKey" @focusout="onElsewhere">

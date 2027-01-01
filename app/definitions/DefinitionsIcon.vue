@@ -8,7 +8,7 @@
 <script setup lang="ts">
 export type DefinitionsIconName =
   | 'definition' | 'lock' | 'plus' | 'chevron' | 'pencil' | 'close'
-  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare' | 'undo' | 'redo' | 'info'
+  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare' | 'undo' | 'redo' | 'info' | 'sparkle'
 defineProps<{ name: DefinitionsIconName }>()
 </script>
 
@@ -61,6 +61,10 @@ defineProps<{ name: DefinitionsIconName }>()
     <template v-else-if="name === 'info'">
       <circle cx="8" cy="8" r="5.75" /><path d="M8 7.25v3.5M8 5.25v.01" />
     </template>
+    <g v-else-if="name === 'sparkle'" stroke-width="1.5">
+      <path d="M7 2.5c.45 2.6 1.4 3.55 4 4-2.6.45-3.55 1.4-4 4-.45-2.6-1.4-3.55-4-4 2.6-.45 3.55-1.4 4-4Z" />
+      <path d="M12.25 9.75c.2 1.1.6 1.5 1.75 1.75-1.15.25-1.55.65-1.75 1.75-.2-1.1-.6-1.5-1.75-1.75 1.15-.25 1.55-.65 1.75-1.75Z" />
+    </g>
     <template v-else-if="name === 'search'">
       <circle cx="7" cy="7" r="4.25" />
       <path d="m10.25 10.25 3 3" />

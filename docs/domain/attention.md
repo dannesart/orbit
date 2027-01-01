@@ -38,6 +38,7 @@ A suggestion stops waiting when it's added to the suite, saved from, dismissed o
 - **The panel**, under the bell, opened from the bell or from Home. It lists what waits by kind and place, and never reaches past the screen: when more waits than fits, its list scrolls under its title.
   - Each row leads there: a Workflow's Test suite, with its suggestions opened and read afresh. When that suite is already the page on screen, its suggestions open and are read again there. A document's row leads to its newest suggestion's review, which leads to the others for that document.
   - The suite's own suggestion chip and review stay as they are.
+- **Knowledge** shows each document's waiting suggestions on the document, in its Library and when it's read, from the same answer as the bell. While that isn't known, it shows nothing there, and the bell says so.
 - **Home** keeps its calm scene. Its two quiet lines say "It's calm in here", but only when nothing is known to be waiting. Otherwise they give a short summary and **See what's waiting**, which opens the same panel.
 
 ## Honest about what isn't known
