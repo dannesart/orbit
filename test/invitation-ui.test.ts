@@ -3,7 +3,7 @@
 import { ref, shallowRef } from 'vue'
 import { describe, expect, it } from 'vitest'
 import type { ListedInvitation } from '../server/utils/invitations'
-import { arrivalOf, arrivalTitle, copyText, createInvitationEditor, createInvitedList, invitationLink, isInvitationPath, roleMeaning, roleName } from '../app/utils/invitations'
+import { arrivalOf, arrivalTitle, copyText, createInvitationEditor, createInvitedList, invitationChoiceLabel, invitationChoices, invitationLink, isInvitationPath, roleMeaning, roleName } from '../app/utils/invitations'
 import { safeDestination, signInPath, welcomePath } from '../app/utils/returnTo'
 
 const ID = '0b6f7f5e-3c9a-4c1e-9b1a-2d6c1f8e9a01'
@@ -177,6 +177,14 @@ describe('arriving at an invitation reads as one journey', () => {
   it('explains each role in one sentence, the same before and after signing in', () => {
     expect(roleMeaning.member).toBe('You’ll belong here and take part.')
     expect(roleMeaning.admin).toBe('You’ll belong here, take part and help look after it.')
+  })
+})
+
+describe('an invitation’s menu in People', () => {
+  it('always has its link, and withdrawing it only where the server says so', () => {
+    const words = (revocable: boolean) => invitationChoices({ revocable }).map((c) => invitationChoiceLabel[c])
+    expect(words(true)).toEqual(['Copy link', 'Withdraw invitation'])
+    expect(words(false)).toEqual(['Copy link'])
   })
 })
 

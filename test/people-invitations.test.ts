@@ -4,6 +4,7 @@
 import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
+import { invitationChoices } from '../app/utils/invitations'
 import { membershipRequest, ownershipRequest } from '../app/utils/memberActions'
 import { createSession, setName, upsertAccount } from '../server/utils/accounts'
 import { createWorkspace } from '../server/utils/workspaces'
@@ -108,10 +109,9 @@ describe('the People page', () => {
     expect(text).toContain('Invite someone')
     expect(text).toContain('Create invitation')
     expect(html).toMatch(/name="invite-role"[^>]*value="admin"/) // the Steward choice is offered
-    expect(text).toContain('Invited')
-    expect(text).toContain('pending@example.com Steward')
-    expect(text).toContain('Copy link')
-    expect(text).toContain('Withdraw')
+    expect(text).toContain('Invitations 1')
+    expect(text).toContain('pending@example.com Invited as Steward') // never like someone who belongs here
+    expect(html).toContain('aria-label="Invitation options for pending@example.com"') // what it offers: invitationChoices
     expect(text).not.toMatch(/email (was|has been) sent|we('|’)ve emailed/i) // Orbit sends no email
   })
 
@@ -123,8 +123,9 @@ describe('the People page', () => {
     expect(text).toContain('Invite someone')
     expect(html).not.toMatch(/name="invite-role"/)
     expect(text).toContain('They’ll join as a Member.')
-    expect(text).toContain('owners-steward@example.com Steward')
-    expect(text).not.toContain('Withdraw') // the owner's Steward invitation isn't theirs to withdraw
+    expect(text).toContain('owners-steward@example.com Invited as Steward')
+    const [listed] = await (await api(`/api/workspaces/${ws.id}/invitations`, steward)).json()
+    expect(invitationChoices(listed)).toEqual(['copy']) // the owner's Steward invitation isn't theirs to withdraw
   })
 
   it('shows members no invitation action and no pending invitations at all', async () => {
@@ -134,7 +135,7 @@ describe('the People page', () => {
     expect(status).toBe(200)
     const text = textOf(html)
     expect(text).not.toContain('Invite someone')
-    expect(text).not.toContain('Invited')
+    expect(text).not.toMatch(/Invited|Invitations/)
     expect(html).not.toContain('hidden@example.com')
     expect(text).toContain('Everyone here belongs equally.')
   })
@@ -154,7 +155,7 @@ describe('when the invitations can’t be loaded (#120)', () => {
     }
   }
 
-  it('says so with Try again, never "No open invitations.", and keeps the people; once they load, it lists them', async () => {
+  it('says so with Try again, never leaving them out, and keeps the people; once they load, it lists them', async () => {
     const { ws, owner, steward, member } = await world()
     await invite(ws.id, owner, 'waiting@example.com', 'member')
     await withoutInvitations(async () => {
@@ -165,7 +166,6 @@ describe('when the invitations can’t be loaded (#120)', () => {
         const text = textOf(html)
         expect(text).toContain('The invitations couldn’t be loaded')
         expect(html).toMatch(/<button[^>]*data-invitations-retry[^>]*>Try again</)
-        expect(text).not.toContain('No open invitations.')
         for (const name of ['Olive', 'Sam', 'Mia']) expect(text).toContain(name)
         expect(text).toContain('Invite someone')
       }
@@ -173,14 +173,16 @@ describe('when the invitations can’t be loaded (#120)', () => {
       expect(textOf((await page(`/w/${ws.id}/people`, member)).html)).not.toContain('couldn’t be loaded')
     })
     const text = textOf((await page(`/w/${ws.id}/people`, owner)).html)
-    expect(text).toContain('waiting@example.com Member')
+    expect(text).toContain('waiting@example.com Invited as Member')
     expect(text).not.toContain('couldn’t be loaded')
   })
 
-  it('says "No open invitations." when there really are none', async () => {
+  it('leaves the section out when there really are none', async () => {
     const { ws, owner } = await world()
-    const text = textOf((await page(`/w/${ws.id}/people`, owner)).html)
-    expect(text).toContain('No open invitations.')
+    const { html } = await page(`/w/${ws.id}/people`, owner)
+    const text = textOf(html)
+    expect(text).toContain('Invite someone')
+    expect(html).not.toContain('id="invitations"')
     expect(text).not.toContain('Loading invitations')
     expect(text).not.toContain('couldn’t be loaded')
   })

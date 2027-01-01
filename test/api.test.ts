@@ -907,10 +907,10 @@ describe('people', () => {
       expect(res.text).toContain('3 people belong here.')
       // By name, never by responsibility, each with their standing beside it, and only the viewer as "you".
       // (Each row starts with its avatar's initial, which is hidden from assistive technology.)
-      // (Only the People card's own list: the page also carries the workspace navigation.)
+      // (Only the people's own list: the page also carries the workspace navigation.)
       const start = res.text.indexOf('aria-labelledby="people"')
-      const card = res.text.slice(start, res.text.indexOf('</section>', start))
-      const rows = [...card.matchAll(/<li(?:\s[^>]*)?>([\s\S]*?)<\/li>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+      const list = res.text.slice(start, res.text.indexOf('</ul>', start))
+      const rows = [...list.matchAll(/<li(?:\s[^>]*)?>([\s\S]*?)<\/li>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
       expect(rows).toEqual([
         `A Ada ${viewer === member ? '(you) ' : ''}Member`,
         `B Bea ${viewer === steward ? '(you) ' : ''}Steward`,

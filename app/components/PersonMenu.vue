@@ -9,44 +9,11 @@ import type { PersonChoice } from '~/utils/memberActions'
 
 const props = defineProps<{ name: string | null; actions: MembershipAction[]; transferable: boolean; busy: boolean }>()
 const emit = defineEmits<{ choose: [choice: PersonChoice] }>()
-const { open, root, trigger, menu, close, toggle, onKeydown } = useMenu()
-const ids = useId()
 const choices = computed(() => menuChoices(props))
-
-function choose(choice: PersonChoice) {
-  close()
-  emit('choose', choice)
-}
 </script>
 
 <template>
-  <div ref="root" class="relative shrink-0">
-    <button
-      ref="trigger"
-      type="button"
-      aria-haspopup="menu"
-      :aria-expanded="open"
-      :aria-controls="open ? `${ids}-menu` : undefined"
-      :aria-label="`Options for ${props.name ?? 'this person'}`"
-      :disabled="busy"
-      class="grid size-8 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-wait disabled:opacity-60"
-      @click="toggle"
-    >
-      <Spinner v-if="busy" class="size-4" />
-      <svg v-else viewBox="0 0 16 16" class="size-4" fill="currentColor" aria-hidden="true">
-        <circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" />
-      </svg>
-    </button>
-    <div
-      v-if="open"
-      :id="`${ids}-menu`"
-      ref="menu"
-      role="menu"
-      :aria-label="`Options for ${props.name ?? 'this person'}`"
-      class="absolute top-full right-0 z-20 mt-1 w-56 animate-rise surface-menu"
-      @keydown="onKeydown"
-    >
-      <MenuItem v-for="choice in choices" :key="choice" @click="choose(choice)">{{ choiceLabel[choice] }}</MenuItem>
-    </div>
-  </div>
+  <OptionsMenu v-slot="{ close }" :label="`Options for ${name ?? 'this person'}`" :busy="busy">
+    <MenuItem v-for="choice in choices" :key="choice" @click="close(); emit('choose', choice)">{{ choiceLabel[choice] }}</MenuItem>
+  </OptionsMenu>
 </template>
