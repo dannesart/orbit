@@ -4,7 +4,8 @@
   is named by Orbit, from the verified web address it connects from, never by a name it gives itself.
   What it may do is said plainly: connecting grants no workspace access; the person then chooses the
   workspaces it may take part in (Personal settings), and there it may use only what each allows
-  assistants (reading, and private suggestions only the person can save); it changes nothing.
+  assistants (reading, and private suggestions only the person can save); it changes nothing. What that can be at
+  most is shown by place, apart from what connecting itself gives, so neither is taken for the other.
 
   States: loading; ready (Connect / Cancel); unavailable (not an assistant Orbit connects with); expired (start
   again from the assistant); answering (on to the assistant). Each request is answered once.
@@ -12,6 +13,7 @@
 -->
 <script setup lang="ts">
 import type { ConsentDetails } from '~~/server/assistant/consent'
+import { ALL_CAPABILITIES } from '~/utils/assistantPermissions'
 
 useHead({ title: 'Connect an assistant · Orbit' })
 
@@ -22,6 +24,7 @@ const details = ref<ConsentDetails | null>(null)
 const loadError = ref(false)
 const answering = ref<'approve' | 'deny' | null>(null)
 const problem = ref('')
+const everything = ALL_CAPABILITIES.map((capability) => ({ capability }))
 
 async function load() {
   loadError.value = false
@@ -95,21 +98,25 @@ async function answer(choice: 'approve' | 'deny') {
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
-          <span>Connecting gives it no access to your workspaces. You then choose the workspaces it may take part in, in Personal settings, and there it can only use what each workspace allows assistants.</span>
+          <span>Connecting gives it no access to your workspaces.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">✕</span>
           <span>It can’t change anything in your workspaces.</span>
-        </li>
-        <li class="flex gap-3" data-connect-suggestions>
-          <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">+</span>
-          <span>In workspaces you give it access to, and that allow it, {{ details.assistant.name }} can prepare private suggestions: Test cases, and changes to Knowledge documents. Only you see them, and only you can save them.</span>
         </li>
         <li class="flex gap-3">
           <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600" aria-hidden="true">↺</span>
           <span>You can disconnect it at any time in Personal settings.</span>
         </li>
       </ul>
+
+      <!-- What it may come to do, once given access: never part of what's agreed to here -->
+      <section class="mt-6 px-4 text-sm text-slate-600" aria-labelledby="connect-later" data-connect-later>
+        <h2 id="connect-later" class="font-semibold text-slate-900">Later, in workspaces you choose</h2>
+        <p class="mt-1 text-pretty">You give it access in Personal settings. There it can only use what each workspace allows assistants, within your own permissions. At most:</p>
+        <PermissionSummary :permissions="everything" class="mt-3 flex-col" />
+        <p class="mt-3 text-pretty" data-connect-suggestions>Suggestions are private: only you see them, and only you can save them.</p>
+      </section>
 
       <button type="button" class="btn-primary btn-block mt-8" :disabled="!!answering" :aria-busy="answering === 'approve'" data-connect-approve @click="answer('approve')">
         <Spinner v-if="answering === 'approve'" />

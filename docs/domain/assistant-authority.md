@@ -22,6 +22,8 @@ How a person's assistant (such as Claude or ChatGPT) comes to be allowed to do a
 
 Capabilities are listed one by one; there is no "everything". Each is decided on its own: permitting one says nothing about another. One needs another: Suggest Knowledge changes works only while Read Knowledge is permitted too. While it isn't, it can't be turned on, and Workspace Settings says why. A choice made earlier is kept and shown as inactive, and applies again when Read Knowledge is permitted. It can still be turned off meanwhile: ending a permission never requires granting another.
 
+**Shown by place.** Wherever people see capabilities (Workspace Settings, Personal settings and connecting an assistant), they're grouped under Knowledge, Workflows, Definitions and Features. That is how they're shown, never how they're decided: there's no permission for a group, and permitting one capability still says nothing about the others beside it. Connecting names them as the most an assistant could later do, apart from what connecting itself gives.
+
 **Capability class.** Every capability belongs to exactly one class:
 - **ordinary read**: reading what's in a workspace, changing nothing (Read Definitions, Read Features, Read Knowledge, Read Workflows);
 - **sensitive read**;

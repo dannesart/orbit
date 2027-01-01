@@ -2,6 +2,8 @@
 // described to people. Pure functions: no server, no database.
 import { describe, expect, it } from 'vitest'
 import { ASSISTANT_CATALOGUE, type AssistantConnection, type GuidePart, catalogueRows, connectGuide, connectionAccess, connectionDate, connectionHistory, connectionStatus, endedConnections, sortConnections, unavailableWords, updateAccessWords, workspaceAccessRows, workspaceConsentWords } from '../app/utils/assistantConnections'
+import { ALL_CAPABILITIES, permissionGroups } from '../app/utils/assistantPermissions'
+import { ASSISTANT_CAPABILITIES } from '../server/utils/assistant-authority'
 import { LIFETIMES, assistantIdentity, parseIssuer, readAssistantSettings } from '../server/assistant/config'
 import { type EndedReason, toView } from '../server/assistant/connections'
 import { isAssistantPath } from '../server/assistant/paths'
@@ -137,8 +139,8 @@ describe('Workspace access, under a connected assistant', () => {
 
   it('lists every workspace, on only where this connection has access, with what each allows as words (suggestions too), never as controls', () => {
     expect(workspaceAccessRows(access, 'c1')).toEqual([
-      { id: 'w1', name: 'Alpha', on: false, allows: 'Allows Read Definitions, Suggest Test cases, Suggest Knowledge changes', missing: null, allowsKnowledgeSuggestions: true },
-      { id: 'w2', name: 'Beta', on: true, allows: 'Allows nothing yet', missing: { testCases: true, knowledge: true }, allowsKnowledgeSuggestions: false }, // access where nothing is allowed yet is fine
+      { id: 'w1', name: 'Alpha', on: false, allows: [{ capability: 'read_definitions', label: 'Read Definitions' }, { capability: 'suggest_test_cases' }, { capability: 'suggest_knowledge_changes' }], missing: null, adds: [], allowsKnowledgeSuggestions: true },
+      { id: 'w2', name: 'Beta', on: true, allows: [], missing: { testCases: true, knowledge: true }, adds: [{ capability: 'suggest_test_cases' }, { capability: 'suggest_knowledge_changes' }], allowsKnowledgeSuggestions: false }, // access where nothing is allowed yet is fine
     ])
     expect(workspaceAccessRows(access, 'c2').map((r) => [r.on, r.missing])).toEqual([[true, null], [false, null]]) // another connection's access is its own
     expect(workspaceAccessRows({ workspaces: [], participations: [] }, 'c1')).toEqual([])
@@ -151,20 +153,37 @@ describe('Workspace access, under a connected assistant', () => {
     }, 'c1')[0]!
     expect(row({ testCases: true, knowledge: true }).missing).toBeNull()
     // Given with Test case suggestions, before Knowledge changes were part of it: the most common today.
-    expect(updateAccessWords('Claude', row({ testCases: true, knowledge: false }))).toBe('Claude’s access here covers reading and Test case suggestions. Update it to also let Claude suggest changes to Knowledge documents here. Only you see a suggestion, and only you can save it.')
-    expect(updateAccessWords('ChatGPT', row({ testCases: true, knowledge: false }, true, false))).toContain('Update it to also let ChatGPT suggest changes to Knowledge documents here, once Alpha allows it.')
+    expect(updateAccessWords('Claude', row({ testCases: true, knowledge: false }))).toBe('Claude’s access here covers reading and Test case suggestions. Update it to also let Claude prepare these private suggestions, where Alpha allows them and within your own permissions. Only you see a suggestion, and only you can save it.')
+    expect(updateAccessWords('ChatGPT', row({ testCases: true, knowledge: false }, true, false))).toContain('Update it to also let ChatGPT prepare these private suggestions, once Alpha allows them and within your own permissions.')
+    expect(row({ testCases: true, knowledge: false }).adds).toEqual([{ capability: 'suggest_knowledge_changes' }])
     expect(row({ testCases: true, knowledge: false }, false).missing).toBeNull() // a member, who may not write Knowledge: nothing would come of it
     // Given for reading only: the update adds both, and says both.
     for (const writes of [true, false]) {
-      expect(updateAccessWords('Claude', row({ testCases: false, knowledge: false }, writes))).toBe('Claude’s access here covers reading only. Update it to also let Claude prepare private suggestions where Alpha allows them: Test cases, and changes to Knowledge documents you may write. Only you see a suggestion, and only you can save it.')
+      expect(updateAccessWords('Claude', row({ testCases: false, knowledge: false }, writes))).toBe('Claude’s access here covers reading only. Update it to also let Claude prepare these private suggestions, where Alpha allows them and within your own permissions. Only you see a suggestion, and only you can save it.')
     }
-    expect(updateAccessWords('Claude', row({ testCases: false, knowledge: true }))).toBe('Claude’s access here covers reading and suggesting changes to Knowledge documents. Update it to also let Claude prepare private suggestions where Alpha allows them: Test cases. Only you see a suggestion, and only you can save it.')
+    expect(updateAccessWords('Claude', row({ testCases: false, knowledge: true }))).toBe('Claude’s access here covers reading and suggesting changes to Knowledge documents. Update it to also let Claude prepare these private suggestions, where Alpha allows them and within your own permissions. Only you see a suggestion, and only you can save it.')
+    // The kinds themselves are named beneath, each that updating adds.
+    expect(row({ testCases: false, knowledge: true }).adds).toEqual([{ capability: 'suggest_test_cases' }])
+    for (const writes of [true, false]) expect(row({ testCases: false, knowledge: false }, writes).adds).toEqual([{ capability: 'suggest_test_cases' }, { capability: 'suggest_knowledge_changes' }])
   })
 
   it('says what giving access to a workspace means: its reads now and later, the two kinds of private suggestion where it allows them, within the person’s own, nothing else', () => {
     expect(workspaceConsentWords('Claude')).toBe('Giving Claude access to a workspace lets it read what that workspace allows assistants to read, now and later, and prepare private suggestions where the workspace allows them: Test cases, and changes to Knowledge documents. Only you see a suggestion, and only you can save it. Always within your own permissions. It can’t change anything in the workspace.')
     expect(workspaceConsentWords('ChatGPT')).toMatch(/^Giving ChatGPT access/) // the assistant's own name
     expect(workspaceConsentWords('Claude')).not.toMatch(/read-only|future (kinds of )?suggestions|any suggestion/) // the kinds are named: nothing broader
+  })
+})
+
+describe('What assistants may do, by place', () => {
+  const shown = (items: { capability: string; label?: string }[]) => permissionGroups(items).map((g) => [g.name, g.permissions.map((p) => p.name)])
+  it('groups every capability there is under the place it belongs to, in one order, and only places with something in them', () => {
+    expect(ALL_CAPABILITIES.toSorted()).toEqual(ASSISTANT_CAPABILITIES.map((c) => c.capability).toSorted())
+    expect(shown(ASSISTANT_CAPABILITIES.toReversed())).toEqual([['Knowledge', ['Read', 'Suggest changes']], ['Workflows', ['Read', 'Suggest Test cases']], ['Definitions', ['Read']], ['Features', ['Read']]])
+    expect(shown([{ capability: 'suggest_test_cases' }])).toEqual([['Workflows', ['Suggest Test cases']]])
+    expect(shown([])).toEqual([])
+  })
+  it('never leaves out a capability it doesn’t know: shown last, under its own full name', () => {
+    expect(shown([{ capability: 'run_workflows', label: 'Run Workflows' }, { capability: 'read_features' }])).toEqual([['Features', ['Read']], ['Other', ['Run Workflows']]])
   })
 })
 
