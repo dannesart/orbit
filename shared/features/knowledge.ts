@@ -42,6 +42,7 @@ export function knowledgeDescriptionProblem(description: string): string | null 
 
 export function knowledgeContentProblem(content: string): string | null {
   if (length(normaliseContent(content)) > KNOWLEDGE_CONTENT_MAX) return `Keep the content to ${KNOWLEDGE_CONTENT_MAX.toLocaleString('en-GB')} characters.`
+  if (content.includes('\u0000')) return 'The content holds a character that can’t be saved. Remove it and try again.'
   return null
 }
 

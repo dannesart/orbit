@@ -1,11 +1,12 @@
 // Authorization boundaries and the email-code sign-in over real HTTP against a built Orbit server.
 // PostgreSQL is an in-process PGlite with the real migrations (test/db.ts); Supabase Auth is a
 // local fake (test/fake-supabase.ts). No test sends email or reaches the network.
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { fetch, setup, url } from '@nuxt/test-utils/e2e'
 import { afterAll, describe, expect, it } from 'vitest'
 import { SESSION_TTL_MS, createSession, setName, upsertAccount } from '../server/utils/accounts'
+import { createKnowledgeDocument, getKnowledgeDocument } from '../server/utils/knowledge'
 import { createWorkflow } from '../server/utils/workflows'
 import { createWorkspace as createWorkspaceFor } from '../server/utils/workspaces'
 import { attentionWorld } from './attention-world'
@@ -1128,6 +1129,22 @@ describe('workspace navigation', () => {
     expect(blocked.status).toBe(404)
     expect(navs(blocked.text)).toHaveLength(0)
     expect(await page(`/w/${ws.id}/settings`)).toMatchObject({ status: 302, location: `/sign-in?next=%2Fw%2F${ws.id}%2Fsettings` })
+  })
+})
+
+describe('Knowledge suggestions over HTTP, where no assistant can connect', () => {
+  it('answers members only, and everyone alike that none waits here', async () => {
+    const w = await attentionWorld(db, 'Suggesting')
+    const made = await createKnowledgeDocument(db, w.owner.id, w.ws, { title: 'Principles', description: '', content: 'Be kind.' })
+    if (!made.ok) throw new Error(JSON.stringify(made))
+    const url = `/api/workspaces/${w.ws}/knowledge/${made.document.id}/suggestions/${randomUUID()}`
+    const ask = async (who: string | null, path = '', init: RequestInit = {}) => (await api(`${url}${path}`, who ? `orbit_session=${await createSession(db, who)}` : undefined, init)).status
+    const body = JSON.stringify({ title: 'Principles', description: '', content: 'Be bold.' })
+    for (const [path, init] of [['', {}], ['', { method: 'DELETE' }], ['/save', { method: 'POST', body }]] as const) {
+      expect(await ask(null, path, init), `${path} signed out`).toBe(401)
+      for (const who of [w.owner.id, w.member.id, w.outsider.id]) expect(await ask(who, path, init), path).toBe(404)
+    }
+    expect((await getKnowledgeDocument(db, w.owner.id, w.ws, made.document.id))!.revisions).toHaveLength(1)
   })
 })
 

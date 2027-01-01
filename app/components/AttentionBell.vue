@@ -6,13 +6,14 @@
 
   It holds the one Attention panel, opened from here or from Home ("See what's waiting"): asked again as it
   opens, it lists what waits by kind and place, each leading there (a Workflow's Test suite, its suggestions
-  opened and read afresh, even when that suite is already the page on screen). Below sm it spans the width
+  opened and read afresh, even when that suite is already the page on screen; a Knowledge document's newest
+  suggestion, to review). Below sm it spans the width
   under the header; from sm, it hangs under the bell. It never reaches past the screen: its title stays and
   its list scrolls. Escape or a click outside closes it, and focus returns to whatever opened it.
 -->
 <script setup lang="ts">
 import { callSuggestions, isThisPage } from '~/attention/follow'
-import { badgeText, bellLabel, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '~/attention/words'
+import { badgeText, bellLabel, itemKey, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '~/attention/words'
 import type { AttentionItem } from '~~/server/utils/attention'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -54,7 +55,7 @@ async function retry() {
 function follow(event: MouseEvent, item: AttentionItem) {
   panel.close(false)
   const here = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  if (here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)
+  if (item.kind === 'test_case_suggestions' && here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)
 }
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !panel.open.value) return
@@ -128,7 +129,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
         <section v-for="s in sections" :key="s.kind" class="mt-2 first:mt-0" :aria-labelledby="`${ids}-${s.kind}`" :data-attention-section="s.kind">
           <h3 :id="`${ids}-${s.kind}`" class="px-1.5 text-xs font-medium text-slate-500">{{ s.title }}</h3>
           <ul class="mt-1">
-            <li v-for="item in s.items" :key="`${item.kind}:${item.workflow.id}`">
+            <li v-for="item in s.items" :key="itemKey(item)">
               <NuxtLink
                 :to="itemWords(workspaceId, item).to"
                 class="flex items-center gap-3 rounded-xl px-1.5 py-2 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"

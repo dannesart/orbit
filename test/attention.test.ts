@@ -7,24 +7,26 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { answerSuggestionCalls, callSuggestions, isThisPage, type SuggestionsCall } from '../app/attention/follow'
 import { createAttention, RETURN_MERGE_MS, type AttentionEntry } from '../app/attention/store'
-import { badgeText, bellLabel, homeSummary, itemWords, panelSections, unknownWaiting, unknownWords, waitingTotal } from '../app/attention/words'
+import { badgeText, bellLabel, homeSummary, itemKey, itemWords, knowledgeWaiting, panelSections, unknownWaiting, unknownWords, waitingTotal } from '../app/attention/words'
 import { readAttention, type AttentionItem, type AttentionView } from '../server/utils/attention'
 import { dismissTestCaseSuggestion, getTestCaseSuggestion, listTestCaseSuggestions } from '../server/utils/testCaseSuggestions'
 import { createTestCase } from '../server/utils/testCases'
 import { saveWorkflowDraft } from '../server/utils/workflows'
-import { attentionWorld } from './attention-world'
+import { ISSUER, attentionWorld } from './attention-world'
 import { startTestDatabase } from './db'
 
 let db: Awaited<ReturnType<typeof startTestDatabase>>
 beforeAll(async () => { db = await startTestDatabase({ asApp: true }) }, 60_000)
 afterAll(async () => { await db?.close() })
 
-const kinds = (view: AttentionView | null) => view?.items.map((i) => [i.workflow.name, i.count, i.canAdd])
+/** What a row is about: its Workflow's name, or its document's title. */
+const place = (i: AttentionItem) => (i.kind === 'test_case_suggestions' ? i.workflow.name : i.document.title)
+const kinds = (view: AttentionView | null) => view?.items.map((i) => [place(i), i.count, i.kind === 'test_case_suggestions' ? i.canAdd : i.canSave])
 
 describe('Attention: what waits for the person here', () => {
   it('is their own Test case suggestions only, by Workflow, newest first, in this workspace only', async () => {
     const w = await attentionWorld(db.sql)
-    expect(await readAttention(db.sql, w.maker.id, w.ws)).toEqual({ workspaceId: w.ws, items: [], total: 0 }) // nothing yet: known, and empty
+    expect(await readAttention(db.sql, w.maker.id, w.ws, ISSUER)).toEqual({ workspaceId: w.ws, items: [], total: 0 }) // nothing yet: known, and empty
     await w.suggest(w.maker, w.welcome, 'One')
     await w.suggest(w.maker, w.welcome, 'Two')
     await w.suggest(w.steward, w.welcome, 'The steward’s') // someone else's: never counted for the maker
@@ -32,23 +34,23 @@ describe('Attention: what waits for the person here', () => {
     const elsewhere = await attentionWorld(db.sql, 'Elsewhere') // another workspace's: never counted here
     await elsewhere.suggest(elsewhere.maker, elsewhere.welcome, 'Theirs')
 
-    const maker = await readAttention(db.sql, w.maker.id, w.ws)
+    const maker = await readAttention(db.sql, w.maker.id, w.ws, ISSUER)
     expect(maker).toMatchObject({ workspaceId: w.ws, total: 2 })
     expect(maker!.items).toEqual([{ kind: 'test_case_suggestions', workflow: { id: w.welcome, name: 'Welcome' }, count: 2, latestAt: expect.any(String), canAdd: true }])
-    expect(kinds(await readAttention(db.sql, w.steward.id, w.ws))).toEqual([['Badges', 1, true], ['Welcome', 1, true]]) // newest first
-    expect(await readAttention(db.sql, w.member.id, w.ws)).toEqual({ workspaceId: w.ws, items: [], total: 0 })
+    expect(kinds(await readAttention(db.sql, w.steward.id, w.ws, ISSUER))).toEqual([['Badges', 1, true], ['Welcome', 1, true]]) // newest first
+    expect(await readAttention(db.sql, w.member.id, w.ws, ISSUER)).toEqual({ workspaceId: w.ws, items: [], total: 0 })
     expect(JSON.stringify(maker)).not.toMatch(/One|Two|Ada|firstName/) // where and how many, never what they say
   })
 
   it('is for members only: anyone else is answered as if there were no such workspace', async () => {
     const w = await attentionWorld(db.sql)
     await w.suggest(w.maker, w.welcome, 'One')
-    expect(await readAttention(db.sql, w.outsider.id, w.ws)).toBeNull()
-    expect(await readAttention(db.sql, w.maker.id, 'not-an-id')).toBeNull()
-    expect(await readAttention(db.sql, 'not-an-id', w.ws)).toBeNull()
+    expect(await readAttention(db.sql, w.outsider.id, w.ws, ISSUER)).toBeNull()
+    expect(await readAttention(db.sql, w.maker.id, 'not-an-id', ISSUER)).toBeNull()
+    expect(await readAttention(db.sql, 'not-an-id', w.ws, ISSUER)).toBeNull()
     // Leaving takes their suggestions with them, and their Attention here with it.
     await db.sql`DELETE FROM orbit.memberships WHERE user_id = ${w.maker.id} AND workspace_id = ${w.ws}`
-    expect(await readAttention(db.sql, w.maker.id, w.ws)).toBeNull()
+    expect(await readAttention(db.sql, w.maker.id, w.ws, ISSUER)).toBeNull()
   })
 
   it('stops counting a suggestion when it’s added to the suite or dismissed: never when it’s looked at', async () => {
@@ -58,25 +60,25 @@ describe('Attention: what waits for the person here', () => {
     // Looked at, as the suite and the review do: nothing changes.
     await listTestCaseSuggestions(db.sql, w.maker.id, w.ws, w.welcome)
     await getTestCaseSuggestion(db.sql, w.maker.id, w.ws, w.welcome, first)
-    await readAttention(db.sql, w.maker.id, w.ws)
-    expect((await readAttention(db.sql, w.maker.id, w.ws))!.total).toBe(2)
+    await readAttention(db.sql, w.maker.id, w.ws, ISSUER)
+    expect((await readAttention(db.sql, w.maker.id, w.ws, ISSUER))!.total).toBe(2)
     // Dismissed: one fewer.
     expect(await dismissTestCaseSuggestion(db.sql, w.maker.id, w.ws, w.welcome, first)).toEqual({ ok: true })
-    expect(kinds(await readAttention(db.sql, w.maker.id, w.ws))).toEqual([['Welcome', 1, true]])
+    expect(kinds(await readAttention(db.sql, w.maker.id, w.ws, ISSUER))).toEqual([['Welcome', 1, true]])
     // Added to the suite: nothing left waiting.
     const added = await createTestCase(db.sql, w.maker.id, w.ws, w.welcome, { name: 'Second', input: { definition: w.definition, value: { firstName: 'Ada' } }, expectation: { kind: 'succeeds' }, suggestion: second })
     expect(added).toMatchObject({ ok: true })
-    expect(await readAttention(db.sql, w.maker.id, w.ws)).toEqual({ workspaceId: w.ws, items: [], total: 0 })
+    expect(await readAttention(db.sql, w.maker.id, w.ws, ISSUER)).toEqual({ workspaceId: w.ws, items: [], total: 0 })
   })
 
   it('counts suggestions the person can no longer add, as still theirs to open and dismiss', async () => {
     const w = await attentionWorld(db.sql)
     const id = await w.suggest(w.steward, w.welcome, 'Made as a steward') // the maker's Workflow: a steward may write its Test cases
     await db.sql`UPDATE orbit.memberships SET role = 'member' WHERE user_id = ${w.steward.id} AND workspace_id = ${w.ws}`
-    expect(kinds(await readAttention(db.sql, w.steward.id, w.ws))).toEqual([['Welcome', 1, false]])
+    expect(kinds(await readAttention(db.sql, w.steward.id, w.ws, ISSUER))).toEqual([['Welcome', 1, false]])
     expect((await getTestCaseSuggestion(db.sql, w.steward.id, w.ws, w.welcome, id))!.mayAdd).toBe(false) // as its own page says
     expect(await dismissTestCaseSuggestion(db.sql, w.steward.id, w.ws, w.welcome, id)).toEqual({ ok: true })
-    expect((await readAttention(db.sql, w.steward.id, w.ws))!.total).toBe(0)
+    expect((await readAttention(db.sql, w.steward.id, w.ws, ISSUER))!.total).toBe(0)
   })
 
   it('names each Workflow as it’s called now', async () => {
@@ -84,7 +86,7 @@ describe('Attention: what waits for the person here', () => {
     await w.suggest(w.maker, w.welcome, 'One')
     const renamed = await saveWorkflowDraft(db.sql, w.maker.id, w.ws, w.welcome, { basedOn: 2, name: 'Welcome aboard', description: '', graph: { steps: [], connections: [] } })
     expect(renamed).toMatchObject({ ok: true })
-    expect(kinds(await readAttention(db.sql, w.maker.id, w.ws))).toEqual([['Welcome aboard', 1, true]])
+    expect(kinds(await readAttention(db.sql, w.maker.id, w.ws, ISSUER))).toEqual([['Welcome aboard', 1, true]])
   })
 })
 
@@ -217,10 +219,42 @@ describe('Attention’s words: the bell, the panel and Home', () => {
         { kind: 'test_case_suggestions', workflow: { id: 'w2', name: 'Badges' }, count: 1, latestAt: '2026-12-22T10:00:00.000Z', canAdd: false },
       ],
     }
-    expect(panelSections(v).map((s) => [s.title, s.items.map((i) => i.workflow.name)])).toEqual([['Test case suggestions', ['Welcome', 'Badges']]])
+    expect(panelSections(v).map((s) => [s.title, s.items.map(place)])).toEqual([['Test case suggestions', ['Welcome', 'Badges']]])
     expect(itemWords('A', v.items[0]!)).toEqual({ place: 'Welcome', count: '2', detail: null, to: '/w/A/workflows/w1/tests?suggestions=open', label: 'Welcome: 2 Test case suggestions' })
     expect(itemWords('A', v.items[1]!)).toMatchObject({ detail: 'You can no longer add it here: open it to dismiss it.', label: 'Badges: 1 Test case suggestion' })
     expect(itemWords('A', { ...v.items[1]!, count: 2 }).detail).toBe('You can no longer add these here: open them to dismiss them.')
+  })
+})
+
+describe('Knowledge suggestions in Attention', () => {
+  const one: AttentionItem = { kind: 'knowledge_suggestions', document: { id: 'd1', title: 'Principles' }, count: 1, latestAt: '2026-12-31T10:00:00.000Z', suggestionId: 's1', from: ['Claude'], canSave: true }
+  const two: AttentionItem = { ...one, document: { id: 'd2', title: 'Heart' }, count: 2, suggestionId: 's2', from: ['ChatGPT', 'Claude'] }
+  const tests: AttentionItem = { kind: 'test_case_suggestions', workflow: { id: 'd1', name: 'Welcome' }, count: 2, latestAt: '2026-12-23T10:00:00.000Z', canAdd: true }
+  const answer = (...items: AttentionItem[]): AttentionView => ({ workspaceId: 'A', items, total: items.reduce((n, i) => n + i.count, 0) })
+
+  it('have their own section, by document, each leading to its newest suggestion’s review', () => {
+    expect(panelSections(answer(one, tests, two)).map((s) => [s.title, s.items.map(place)])).toEqual([['Knowledge suggestions', ['Principles', 'Heart']], ['Test case suggestions', ['Welcome']]])
+    expect(itemWords('A', one)).toEqual({ place: 'Principles', count: '1', detail: 'From Claude', to: '/w/A/knowledge/d1/suggestions/s1', label: 'Principles: 1 Knowledge suggestion, from Claude' })
+    expect(itemWords('A', two)).toEqual({ place: 'Heart', count: '2', detail: 'From ChatGPT and Claude', to: '/w/A/knowledge/d2/suggestions/s2', label: 'Heart: 2 Knowledge suggestions, from ChatGPT and Claude' })
+    expect(itemWords('A', { ...one, canSave: false }).detail).toBe('From Claude. You can no longer save it here: open it to dismiss.')
+    expect(new Set([one, two, tests].map(itemKey)).size).toBe(3) // a document and a Workflow are never taken for one another
+  })
+
+  it('are found again on their own document: suggestions counted, never another document’s, nor a Workflow’s', () => {
+    const entry: AttentionEntry = { status: 'ready', view: answer(tests, one, two) }
+    expect(knowledgeWaiting(entry, 'd1')).toEqual(one) // not the Workflow with the same id
+    expect(knowledgeWaiting(entry, 'd2')).toMatchObject({ count: 2, suggestionId: 's2' })
+    expect(knowledgeWaiting(entry, 'd3')).toBeNull()
+    expect(knowledgeWaiting({ status: 'ready', view: answer() }, 'd1')).toBeNull()
+    expect(knowledgeWaiting({ status: 'loading', view: null }, 'd1')).toBeNull() // not known: nothing is claimed
+    expect(knowledgeWaiting({ status: 'failed', view: null }, 'd1')).toBeNull()
+  })
+
+  it('are summarised on Home on their own, and together with Test case suggestions as things waiting', () => {
+    expect(homeSummary(answer(one))).toBe('A Knowledge suggestion to review.')
+    expect(homeSummary(answer(one, two))).toBe('3 Knowledge suggestions to review.')
+    expect(homeSummary(answer(one, tests))).toBe('3 things are waiting for you.')
+    expect(unknownWaiting(answer(one, two, tests))).toBe(0)
   })
 })
 
@@ -302,7 +336,7 @@ describe('Following a row: to its suite, or, already there, its suggestions open
   it('is wired: a plain click on a row calls the suite on screen, which opens its suggestions and reads them again', () => {
     const bell = source('app/components/AttentionBell.vue')
     expect(bell).toContain('@click="follow($event, item)"')
-    expect(bell).toContain('if (here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)')
+    expect(bell).toContain('if (item.kind === \'test_case_suggestions\' && here && isThisPage(route.path, itemWords(props.workspaceId, item).to)) callSuggestions(suggestionsCall, item.workflow.id)')
     const suite = source('app/pages/w/[id]/workflows/[workflowId]/tests/index.vue').replace(/\r\n/g, '\n')
     expect(suite).toContain('answerSuggestionCalls(useSuggestionsCall(), () => id.value, () => {\n  showingSuggestions.value = true\n  void refreshSuggestions()\n})')
   })

@@ -115,7 +115,7 @@ describe('A document’s appearance', () => {
 })
 
 describe('Editing keeps appearance apart from content', () => {
-  const base = { revision: 3, title: 'Principles', description: '', content: '# Be kind', author: { you: true, name: 'Olive' }, createdAt: '2026-12-14T00:00:00.000Z' }
+  const base = { revision: 3, title: 'Principles', description: '', content: '# Be kind', author: { you: true, name: 'Olive' }, suggestedBy: null, createdAt: '2026-12-14T00:00:00.000Z' }
   const answer = { changed: true, document: {} as never }
   it('sets only the appearance when only it changed: no revision', async () => {
     const calls: string[] = []

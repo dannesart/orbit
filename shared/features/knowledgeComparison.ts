@@ -1,6 +1,6 @@
 import { diffArrays } from 'diff'
-import type { KnowledgeContent } from '#shared/features/knowledge'
-import { createKnowledgeMarkdown } from '#shared/features/knowledgeMarkdown'
+import type { KnowledgeContent } from './knowledge'
+import { createKnowledgeMarkdown } from './knowledgeMarkdown'
 
 /**
  * Comparing two revisions of a Knowledge document (docs/domain/knowledge.md, Comparing revisions): the later
@@ -15,6 +15,9 @@ import { createKnowledgeMarkdown } from '#shared/features/knowledgeMarkdown'
  * same two revisions always get the same answer. Beyond one, less is claimed, never something wrong: words go
  * unmarked, a before and after become a removal and an addition, and at worst there's no piece-by-piece
  * comparison at all, said as such ('rewritten', 'too_much').
+ *
+ * The server compares saved revisions with it. A suggestion's review compares in the browser, as the text is
+ * worked on (knowledgeReview.ts), and also needs to know where in both texts each change is: placeContent.
  */
 
 /** Text in parts: `changed` where it differs from the other revision's. */
@@ -92,6 +95,8 @@ for (const rule of ['text', 'code_inline', 'fence', 'code_block', 'image'] as co
 // ---- A document in pieces ----
 
 interface Piece {
+  /** The line it starts on. Its lines go on until the next piece starts, so every line belongs to one. */
+  line: number
   tokens: Token[]
   /** What it reads as: two pieces with the same key are the same. */
   key: string
@@ -132,20 +137,20 @@ function readWords(tokens: Token[]): Word[] {
 const readsAs = (html: string) => (html.includes('<pre') ? html : html.replace(/\s+/g, ' ').replace(/ ?(<\/?(?:li|ul|ol)\b[^>]*>) ?(?:<\/?p> ?)*/g, '$1').replace(/(?:<\/?p> ?)+(?=<\/?(?:li|ul|ol)\b)/g, '').trim())
 
 /** The document in pieces, in order: every part of it belongs to exactly one. */
-function piecesOf(source: string): Piece[] {
+function piecesOf(source: string, read = true): Piece[] {
   const env = {}
   const tokens = md.parse(source, env) // the whole document, so links defined elsewhere in it are known
   const lines = source.split('\n')
   const pieces: Piece[] = []
   const add = (from: number, to: number, list: Piece['list'], start = '') => {
     const own = tokens.slice(from, to)
-    const words = readWords(own)
+    const words = read ? readWords(own) : []
     const counts = new Map<string, number>()
     for (const w of words) if (w.token && w.text.trim()) counts.set(w.text, (counts.get(w.text) ?? 0) + 1)
     const lead = own[0]!
     const typed = lines.slice(lead.map?.[0] ?? 0, lead.map?.[1] ?? 0).join('\n').trimEnd()
     pieces.push({
-      tokens: own, words, counts, list,
+      line: lead.map?.[0] ?? 0, tokens: own, words, counts, list,
       key: `${lead.type === 'list_item_open' ? (list?.number === null ? 'bullet' : 'numbered') : ''}${start}|${readsAs(md.renderer.render(own, md.options, env))}`,
       source: list ? typed.replace(/^\s*(?:[-+*]|\d+[.)])\s*/, '') : typed,
       language: own.filter((t) => t.type === 'fence').map((t) => t.info.trim()).join(', '),
@@ -175,6 +180,9 @@ function piecesOf(source: string): Piece[] {
   }
   return pieces
 }
+
+/** What each piece of a text reads as, in order: two texts with the same keys read the same. */
+export const readingOf = (source: string): string[] => piecesOf(source, false).map((p) => p.key)
 
 /** Pieces in a row, rendered; a list's items within their list. */
 function renderPieces(pieces: Piece[], tag: 'ins' | 'del' = 'ins', marks?: Marks): string {
@@ -375,13 +383,36 @@ function compareLine(before: string, after: string, allowance: Allowance): Compa
   return { before: parts(a, changed.a), after: parts(b, changed.b) }
 }
 
-function compareContent(before: string, after: string, allowance: Allowance): ComparedContent {
+/** A run of pieces: from one, up to but not including another. */
+export type Run = readonly [from: number, to: number]
+
+/** A part of the earlier text to show apart where it reads the same in the later: `id`, and its pieces (none: a place between two). */
+export interface Kept { id: number; run: Run }
+
+export type PlacedSegment =
+  | { kind: 'same'; html: string; was: Run; now: Run }
+  | { kind: 'kept'; id: number; html: string; was: Run; now: Run }
+  | { kind: 'change'; parts: ComparedPart[]; was: Run; now: Run }
+
+/** One of the two texts: what its pieces read as, and the line each starts on. */
+export interface PlacedText { keys: string[]; lines: number[] }
+
+export type PlacedContent =
+  | { kind: 'compared'; segments: PlacedSegment[]; retyped: boolean; before: PlacedText; after: PlacedText }
+  | { kind: 'rewritten' }
+  | { kind: 'too_much' }
+
+/** Two texts compared as compareKnowledge does, with where in both each segment is, and what's `kept` shown apart. */
+export const placeContent = (before: string, after: string, kept: readonly Kept[] = []): PlacedContent =>
+  compareContent(before, after, { wordWork: COMPARISON_LIMITS.wordWork, pairWork: COMPARISON_LIMITS.pairWork }, kept)
+
+function compareContent(before: string, after: string, allowance: Allowance, apart: readonly Kept[] = []): PlacedContent {
   const a = piecesOf(before)
   const b = piecesOf(after)
   const steps = align(a.map((p) => p.key), b.map((p) => p.key), COMPARISON_LIMITS.pieces)
   if (!steps) return { kind: 'too_much' }
 
-  const segments: ComparedSegment[] = []
+  const segments: PlacedSegment[] = []
   let retyped = false
   let kept = 0 // characters that stayed, on both sides
   let i = 0
@@ -395,7 +426,21 @@ function compareContent(before: string, after: string, allowance: Allowance): Co
         if (p.source !== a[i + k]!.source) retyped = true
         kept += p.source.length + a[i + k]!.source.length
       })
-      segments.push({ kind: 'same', html: renderPieces(same) })
+      // What's shown apart: only where all of it is in this run. A place between two pieces: only where neither changed.
+      const here = apart.filter(({ run: [from, to] }) => from >= i && to <= i + same.length
+        && (to > from || ((from > i || s === 0) && (from < i + same.length || end === steps.length)))).sort((x, y) => x.run[0] - y.run[0])
+      let done = 0
+      const upTo = (n: number) => {
+        if (n > done) segments.push({ kind: 'same', html: renderPieces(same.slice(done, n)), was: [i + done, i + n], now: [j + done, j + n] })
+        done = Math.max(done, n)
+      }
+      for (const { id, run: [from, to] } of here) {
+        if (from - i < done) continue // it overlaps the one before
+        upTo(from - i)
+        segments.push({ kind: 'kept', id, html: renderPieces(same.slice(done, to - i)), was: [from, to], now: [j + done, j + to - i] })
+        done = to - i
+      }
+      upTo(same.length)
       i += end - s
       j += end - s
       s = end
@@ -430,16 +475,32 @@ function compareContent(before: string, after: string, allowance: Allowance): Co
     }
     whole('removed', removed.slice(x))
     whole('added', added.slice(y))
-    segments.push({ kind: 'change', parts: change })
+    segments.push({ kind: 'change', parts: change, was: [i - removed.length, i], now: [j - added.length, j] })
   }
+  if (!steps.length) for (const { id } of apart.slice(0, 1)) segments.push({ kind: 'kept', id, html: '', was: [0, 0], now: [0, 0] })
 
   const all = [...a, ...b].reduce((n, p) => n + p.source.length, 0)
   const differing = steps.filter(Boolean).length
   if (differing >= 24 && kept < all * 0.2) return { kind: 'rewritten' }
   // Typed differently in a way no piece shows (more space between paragraphs, say).
   if (!differing && before.trim() !== after.trim()) retyped = true
-  return { kind: 'compared', segments, retyped }
+  const placed = (pieces: Piece[]): PlacedText => ({ keys: pieces.map((p) => p.key), lines: pieces.map((p) => p.line) })
+  return { kind: 'compared', segments, retyped, before: placed(a), after: placed(b) }
 }
+
+/** A comparison as it's shown: without its places. */
+function shown(content: PlacedContent): ComparedContent {
+  if (content.kind !== 'compared') return content
+  return {
+    kind: 'compared',
+    segments: content.segments.map((s) => (s.kind === 'change' ? { kind: 'change', parts: s.parts } : { kind: 'same', html: s.html })),
+    retyped: content.retyped,
+  }
+}
+
+/** A title or description, before and after; null when it's the same. */
+export const compareText = (before: string, after: string): ComparedLine | null =>
+  compareLine(before, after, { wordWork: COMPARISON_LIMITS.wordWork, pairWork: COMPARISON_LIMITS.pairWork })
 
 /** What changed from `before` to `after`: see above. */
 export function compareKnowledge(before: KnowledgeContent, after: KnowledgeContent): KnowledgeContentComparison {
@@ -447,6 +508,6 @@ export function compareKnowledge(before: KnowledgeContent, after: KnowledgeConte
   return {
     title: compareLine(before.title, after.title, allowance),
     description: compareLine(before.description, after.description, allowance),
-    content: compareContent(before.content, after.content, allowance),
+    content: shown(compareContent(before.content, after.content, allowance)),
   }
 }

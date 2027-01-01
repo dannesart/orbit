@@ -4,7 +4,7 @@
   initial. Always decorative: the row it sits in names the assistant.
 -->
 <script setup lang="ts">
-const props = defineProps<{ assistant: string; name: string }>()
+const props = defineProps<{ assistant: string; name: string; small?: boolean }>()
 
 const MARKS: Record<string, { path: string; color: string }> = {
   claude: {
@@ -20,8 +20,8 @@ const mark = computed(() => MARKS[props.assistant])
 </script>
 
 <template>
-  <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white ring-1 ring-slate-200/80" aria-hidden="true" :data-assistant-logo="assistant">
-    <svg v-if="mark" viewBox="0 0 24 24" class="size-5" :fill="mark.color"><path :d="mark.path" /></svg>
-    <span v-else class="text-sm font-semibold text-slate-500">{{ name.charAt(0).toUpperCase() }}</span>
+  <span class="grid shrink-0 place-items-center bg-white ring-1 ring-slate-200/80" :class="small ? 'size-6 rounded-md' : 'size-10 rounded-xl'" aria-hidden="true" :data-assistant-logo="assistant">
+    <svg v-if="mark" viewBox="0 0 24 24" :class="small ? 'size-3.5' : 'size-5'" :fill="mark.color"><path :d="mark.path" /></svg>
+    <span v-else class="font-semibold text-slate-500" :class="small ? 'text-xs' : 'text-sm'">{{ name.charAt(0).toUpperCase() }}</span>
   </span>
 </template>

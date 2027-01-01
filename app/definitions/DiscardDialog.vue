@@ -5,10 +5,11 @@
   editing too. Discard is the explicit way to lose it.
 -->
 <script setup lang="ts">
-const props = withDefaults(defineProps<{ open: boolean; title?: string; text?: string; confirm?: string }>(), {
+const props = withDefaults(defineProps<{ open: boolean; title?: string; text?: string; confirm?: string; stay?: string }>(), {
   title: 'Discard this new Definition?',
   text: 'It hasn’t been saved. Discarding it loses its name and properties.',
   confirm: 'Discard',
+  stay: 'Keep editing',
 })
 const emit = defineEmits<{ stay: []; discard: [] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
@@ -44,7 +45,7 @@ function onCancel(event: Event) {
       <p id="discard-what" class="mt-2 text-sm text-pretty text-slate-600">{{ text }}</p>
       <div class="mt-6 flex flex-wrap items-center justify-end gap-3">
         <button type="button" class="btn-danger" data-discard @click="emit('discard')">{{ confirm }}</button>
-        <button ref="stayButton" type="button" class="btn-primary" data-keep-editing @click="emit('stay')">Keep editing</button>
+        <button ref="stayButton" type="button" class="btn-primary" data-keep-editing @click="emit('stay')">{{ stay }}</button>
       </div>
     </div>
   </dialog>

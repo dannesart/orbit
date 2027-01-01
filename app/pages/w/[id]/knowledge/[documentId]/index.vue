@@ -7,17 +7,19 @@
 // An earlier revision says so plainly, is read-only like every revision, and leads straight back to
 // the current one. Edit is offered to the owner and stewards, from the current revision only (the
 // server decides: `mayEdit`). Beside each other revision in the history, a quiet button compares it with the
-// one being read: ?compare=M shows what changed between the two instead (KnowledgeComparison.vue). The way
+// one being read: ?compare=M shows what changed between the two instead (KnowledgeComparison.vue). The person's own
+// suggestions waiting for the document, if any, are reached from its header as from the Library. The way
 // back is the rail's on wide screens and the top left below lg.
 import type { KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
 import {
-  askedRevision, authorWords, compareWords, comparisonPath, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath,
+  askedRevision, compareWords, comparisonPath, documentKey, documentPath, editDocumentPath, momentOf, revisionLine, revisionPath, savedByWords,
 } from '~/knowledge/library'
 import { renderMarkdown } from '#shared/features/knowledgeMarkdown'
 import KnowledgeComparison from '~/knowledge/KnowledgeComparison.vue'
 import KnowledgeTile from '~/knowledge/KnowledgeTile.vue'
+import SuggestionsWaiting from '~/knowledge/SuggestionsWaiting.vue'
 
 const { workspace: ws } = useCurrentWorkspace()
 const route = useRoute()
@@ -116,13 +118,16 @@ async function retry() {
             <div class="min-w-0">
               <h1 id="document-title" class="page-title text-balance [overflow-wrap:anywhere]">{{ shown.title }}</h1>
               <p v-if="shown.description" class="mt-1 text-pretty text-slate-600" data-document-description>{{ shown.description }}</p>
-              <p class="mt-1 text-sm [overflow-wrap:anywhere] text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author) }}</p>
+              <p class="mt-1 text-sm [overflow-wrap:anywhere] text-slate-500" data-document-revision>{{ revisionLine(shown.revision, shown.createdAt, shown.author, shown.suggestedBy) }}</p>
             </div>
           </div>
-          <NuxtLink v-if="doc.mayEdit && isCurrent && !pair" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
-            <DefinitionsIcon name="pencil" class="size-4" />
-            Edit
-          </NuxtLink>
+          <div class="flex items-center gap-3 empty:hidden">
+            <SuggestionsWaiting :workspace-id="ws.id" :document-id="doc.id" class="relative max-sm:order-last" />
+            <NuxtLink v-if="doc.mayEdit && isCurrent && !pair" :to="editDocumentPath(ws.id, doc.id)" class="btn-secondary" data-edit-document>
+              <DefinitionsIcon name="pencil" class="size-4" />
+              Edit
+            </NuxtLink>
+          </div>
         </header>
 
         <KnowledgeComparison v-if="pair" ref="comparison" class="scroll-mt-20" :workspace-id="ws.id" :document="doc" :reading="pair.reading" :compare="pair.compare" />
@@ -149,7 +154,7 @@ async function retry() {
                 <span :class="r.revision === own ? 'font-semibold text-accent-800' : 'font-medium text-slate-800'">Revision {{ r.revision }}</span>
                 <span v-if="r.revision === doc.current.revision" class="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-semibold text-accent-700" data-revision-current>Current</span>
               </span>
-              <span class="mt-0.5 block text-xs [overflow-wrap:anywhere] text-slate-500">{{ momentOf(r.createdAt) }} · {{ authorWords(r.author) }}</span>
+              <span class="mt-0.5 block text-xs [overflow-wrap:anywhere] text-slate-500">{{ momentOf(r.createdAt) }} · {{ savedByWords(r.author, r.suggestedBy) }}</span>
             </NuxtLink>
             <NuxtLink
               v-if="r.revision !== own"

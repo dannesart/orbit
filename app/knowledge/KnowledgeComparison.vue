@@ -7,18 +7,19 @@
   piece is shown before and after. What rendering would hide (where a link goes) is said beneath it. A
   changed title or description comes first. Text that didn't change looks as it always does.
 
-  The server compares (server/utils/knowledgeComparison.ts), always from the earlier revision to the later.
+  The server compares (shared/features/knowledgeComparison.ts), always from the earlier revision to the later.
   When it can't usefully show change by change, this says so and leads to both revisions, complete.
 
   Previous and Next bring each change into view. Focus stays on them, so they can be pressed again; where
   they lead is announced. They go from where the person is reading once they've scrolled away.
 -->
 <script setup lang="ts">
-import type { ComparedPart } from '~~/server/utils/knowledgeComparison'
 import type { KnowledgeComparison, KnowledgeDocumentDetail } from '~~/server/utils/knowledge'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
-import { changeCount, changeToShow, comparisonKey, comparisonPath, dayOf, documentPath, revisionPath } from './library'
+import KnowledgeParts from './KnowledgeParts.vue'
+import { useChangeSteps } from './changeSteps'
+import { changeCount, comparisonKey, comparisonPath, dayOf, documentPath, revisionPath } from './library'
 
 /** `reading`: the revision being read; `compare`: the one it's compared with, earlier or later. Both exist. */
 const props = defineProps<{ workspaceId: string; document: KnowledgeDocumentDetail; reading: number; compare: number }>()
@@ -60,46 +61,13 @@ const segments = computed(() => {
 })
 const count = computed(() => lines.value.length + segments.value.filter((s) => s.kind === 'change').length)
 
-const SAID: Record<ComparedPart['kind'], string> = { removed: 'Removed', added: 'Added', before: 'Before', after: 'After' }
-const gone = (kind: ComparedPart['kind']) => kind === 'removed' || kind === 'before'
-/** "Title before", "Title after"; or, with nothing on the other side, "Description added". */
-const lineSaid = (name: string, kind: 'before' | 'after', alone: boolean) => `${name} ${alone ? (kind === 'before' ? 'removed' : 'added') : kind}`
-
 // --- Previous and Next ---
 const root = useTemplateRef<HTMLElement>('root')
-/** The change last shown, while it's still in view. */
-const at = ref<number | null>(null)
-const announced = ref('')
-let watching: IntersectionObserver | null = null
-function forget() {
-  watching?.disconnect()
-  watching = null
-  at.value = null
-}
-function show(direction: 'next' | 'previous') {
-  const all = [...(root.value?.querySelectorAll<HTMLElement>('[data-change]') ?? [])]
-  const to = changeToShow(all.map((el) => el.getBoundingClientRect()), direction, at.value, 80) // the header's height, about
-  if (to === null) return
-  forget()
-  at.value = to
-  const el = all[to]!
-  const { top, height } = el.getBoundingClientRect()
-  const near = Math.abs(top) < window.innerHeight * 1.5 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  el.scrollIntoView({ block: height > window.innerHeight / 2 ? 'start' : 'center', behavior: near ? 'smooth' : 'auto' })
-  announced.value = `Change ${to + 1} of ${all.length}. ${(el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)}`
-  // Once they scroll away from it, they aren't at it any more.
-  let seen = false
-  watching = new IntersectionObserver(([entry]) => {
-    if (entry!.isIntersecting) seen = true
-    else if (seen) forget()
-  })
-  watching.observe(el)
-}
+const { at, announced, show, forget } = useChangeSteps(root)
 watch(() => [props.reading, props.compare], () => {
   forget()
   announced.value = ''
 })
-onBeforeUnmount(forget)
 </script>
 
 <template>
@@ -141,14 +109,7 @@ onBeforeUnmount(forget)
         :data-current="at === i || undefined"
         :data-change="i"
       >
-        <template v-for="kind in (['before', 'after'] as const)" :key="kind">
-          <div v-if="line[kind].length" class="knowledge-part" :data-part="kind" :data-gone="gone(kind) || undefined">
-            <p class="knowledge-part-label">{{ lineSaid(line.name, kind, !line[kind === 'before' ? 'after' : 'before'].length) }}</p>
-            <p class="[overflow-wrap:anywhere] text-slate-800" :class="line.name === 'Title' ? 'font-semibold' : ''">
-              <template v-for="(t, k) in line[kind]" :key="k"><component :is="kind === 'before' ? 'del' : 'ins'" v-if="t.changed">{{ t.text }}</component><template v-else>{{ t.text }}</template></template>
-            </p>
-          </div>
-        </template>
+        <KnowledgeParts :line="line" />
       </div>
 
       <div v-if="!content" class="max-w-xl" data-comparison-fallback>
@@ -172,14 +133,7 @@ onBeforeUnmount(forget)
             <!-- eslint-disable-next-line vue/no-v-html -- rendered by the server with Orbit's safe renderer (knowledgeMarkdown.ts) -->
             <div v-if="s.kind === 'same'" class="knowledge-prose" v-html="s.html" />
             <div v-else class="knowledge-change" role="group" :aria-label="`Change ${s.n + 1} of ${count}`" :data-current="at === s.n || undefined" :data-change="s.n">
-              <div v-for="(p, k) in s.parts" :key="k" class="knowledge-part" :data-part="p.kind" :data-gone="gone(p.kind) || undefined">
-                <p class="knowledge-part-label">{{ SAID[p.kind] }}</p>
-                <!-- eslint-disable-next-line vue/no-v-html -- as above -->
-                <div class="knowledge-prose" v-html="p.html" />
-                <ul v-if="p.notes.length" class="mt-2 space-y-1 text-sm [overflow-wrap:anywhere] text-slate-600" data-change-notes>
-                  <li v-for="(note, m) in p.notes" :key="m">{{ note }}</li>
-                </ul>
-              </div>
+              <KnowledgeParts :parts="s.parts" />
             </div>
           </template>
           <p v-if="!segments.length" class="text-sm text-slate-500">Both revisions have a title and description only.</p>

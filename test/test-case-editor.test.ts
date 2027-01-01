@@ -371,7 +371,8 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
   it('offers them as a chip in the toolbar beside the count and status, only when any wait, opening them above the saved Test cases and apart from them', () => {
     const toolbar = suite.slice(suite.indexOf('data-test-suite-toolbar'), suite.indexOf('data-run-suite'))
     expect(toolbar).toMatch(/<button\s+v-if="suggestions\.length"[\s\S]*:aria-expanded="showingSuggestions"[\s\S]*aria-controls="test-suggestions"[\s\S]*data-test-suggestions-chip/)
-    expect(toolbar).toMatch(/border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
+    expect(toolbar).toContain('class="suggestion-chip"')
+    expect(source('app/assets/css/main.css')).toMatch(/\.suggestion-chip \{[^}]*border-accent-200 bg-accent-50/) // the accent: never a verdict's colour
     expect(toolbar).toMatch(/v-else-if="suggestionsError"[\s\S]*Try again/) // a failure: quietly, with a way to try again
     const panel = suite.slice(suite.indexOf('id="test-suggestions"'), suite.indexOf('</section>', suite.indexOf('id="test-suggestions"')))
     expect(suite.indexOf('id="test-suggestions"')).toBeLessThan(suite.indexOf('data-test-case-list'))
@@ -391,6 +392,6 @@ describe('Suggestions on the Test suite and in the editor, as built', () => {
     const consent = source('app/pages/connect/[uid].vue')
     expect(consent).toContain('<span>It can’t change anything in your workspaces.</span>')
     expect(consent).not.toMatch(/it can only read what each workspace allows/) // never contradicting it
-    expect(consent).toContain('In workspaces you give it access to, and that allow it, {{ details.assistant.name }} can prepare private Test case suggestions. Only you can add them to a Test suite.')
+    expect(consent).toContain('In workspaces you give it access to, and that allow it, {{ details.assistant.name }} can prepare private suggestions: Test cases, and changes to Knowledge documents. Only you see them, and only you can save them.')
   })
 })

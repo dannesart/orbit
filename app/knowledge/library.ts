@@ -12,6 +12,8 @@ export const revisionPath = (workspaceId: string, documentId: string, revision: 
 /** Two revisions compared, on the document's own page: both named, so the address always means the same two. */
 export const comparisonPath = (workspaceId: string, documentId: string, revision: number, compare: number) =>
   `${documentPath(workspaceId, documentId)}?revision=${revision}&compare=${compare}`
+/** One of the person's own suggestions for a document, to review: the address their assistant gives them too. */
+export const suggestionPath = (workspaceId: string, documentId: string, suggestionId: string) => `${documentPath(workspaceId, documentId)}/suggestions/${suggestionId}`
 /** The key the Library's list is fetched (and refreshed) under. */
 export const knowledgeKey = (workspaceId: string) => `knowledge:${workspaceId}`
 /** The key one document is fetched under (its current revision, or the one asked for). */
@@ -57,9 +59,13 @@ export const dayOf = (iso: string) => DAY.format(new Date(iso))
 /** "11 Dec 2026, 21:30 UTC". */
 export const momentOf = (iso: string) => `${DAY.format(new Date(iso))}, ${TIME.format(new Date(iso))} UTC`
 
-/** "Revision 3 · Updated 11 Dec 2026 by Alex". */
-export function revisionLine(revision: number, at: string, by: KnowledgeAuthor): string {
-  return `Revision ${revision} · ${revision === 1 ? 'Written' : 'Updated'} ${dayOf(at)} by ${authorWords(by)}`
+/** Who saved a revision, and whose suggestion it came from, if any: "Alex", "Alex, from a suggestion by Claude". */
+export const savedByWords = (by: KnowledgeAuthor, suggestedBy: string | null | undefined) =>
+  `${authorWords(by)}${suggestedBy ? `, from a suggestion by ${suggestedBy}` : ''}`
+
+/** "Revision 3 · Updated 11 Dec 2026 by Alex, from a suggestion by Claude". */
+export function revisionLine(revision: number, at: string, by: KnowledgeAuthor, suggestedBy: string | null = null): string {
+  return `Revision ${revision} · ${revision === 1 ? 'Written' : 'Updated'} ${dayOf(at)} by ${savedByWords(by, suggestedBy)}`
 }
 
 /** "Compare revision 2 with revision 4": earlier first, as the comparison shows them, whichever is being read. */

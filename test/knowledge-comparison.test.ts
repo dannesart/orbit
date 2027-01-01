@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { changeCount, changeToShow, compareWords, comparisonKey, comparisonPath } from '../app/knowledge/library'
 import { compareKnowledgeRevisions, createKnowledgeDocument, saveKnowledgeRevision } from '../server/utils/knowledge'
-import { COMPARISON_LIMITS, type ComparedPart, compareKnowledge } from '../server/utils/knowledgeComparison'
+import { COMPARISON_LIMITS, type ComparedPart, compareKnowledge } from '../shared/features/knowledgeComparison'
 import { renderMarkdown } from '../shared/features/knowledgeMarkdown'
 import { attentionWorld } from './attention-world'
 import { startTestDatabase } from './db'

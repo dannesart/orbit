@@ -2,12 +2,13 @@
   The Definitions place's small icons: outlines in the style of Orbit's navigation icons (16×16
   grid, round caps). The Definition icon is the one the navigation uses for Definitions, so a card
   and the place it lives in look alike. The three property types: text (a T), number (a hash) and
-  yes or no (a toggle). Compare is Lucide's GitCompareArrows (ISC), scaled from its 24×24 grid. Always decorative: the control they sit in is named.
+  yes or no (a toggle). Compare, undo and redo are Lucide's GitCompareArrows,
+  Undo2 and Redo2 (ISC), scaled from its 24×24 grid. Always decorative: the control they sit in is named.
 -->
 <script setup lang="ts">
 export type DefinitionsIconName =
   | 'definition' | 'lock' | 'plus' | 'chevron' | 'pencil' | 'close'
-  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare'
+  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare' | 'undo' | 'redo' | 'info' | 'sparkle'
 defineProps<{ name: DefinitionsIconName }>()
 </script>
 
@@ -54,6 +55,15 @@ defineProps<{ name: DefinitionsIconName }>()
     <g v-else-if="name === 'compare'" transform="scale(.6667)" stroke-width="2">
       <circle cx="5" cy="6" r="3" /><path d="M12 6h5a2 2 0 0 1 2 2v7M15 9l-3-3 3-3" />
       <circle cx="19" cy="18" r="3" /><path d="M12 18H7a2 2 0 0 1-2-2V9M9 15l3 3-3 3" />
+    </g>
+    <g v-else-if="name === 'undo'" transform="scale(.6667)" stroke-width="2"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></g>
+    <g v-else-if="name === 'redo'" transform="scale(.6667)" stroke-width="2"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></g>
+    <template v-else-if="name === 'info'">
+      <circle cx="8" cy="8" r="5.75" /><path d="M8 7.25v3.5M8 5.25v.01" />
+    </template>
+    <g v-else-if="name === 'sparkle'" stroke-width="1.5">
+      <path d="M7 2.5c.45 2.6 1.4 3.55 4 4-2.6.45-3.55 1.4-4 4-.45-2.6-1.4-3.55-4-4 2.6-.45 3.55-1.4 4-4Z" />
+      <path d="M12.25 9.75c.2 1.1.6 1.5 1.75 1.75-1.15.25-1.55.65-1.75 1.75-.2-1.1-.6-1.5-1.75-1.75 1.15-.25 1.55-.65 1.75-1.75Z" />
     </g>
     <template v-else-if="name === 'search'">
       <circle cx="7" cy="7" r="4.25" />
