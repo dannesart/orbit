@@ -4,6 +4,7 @@
   choice appears only when the server offers it. Orbit sends no email: the link is shared by hand.
 -->
 <script setup lang="ts">
+import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import type { Role } from '~~/server/utils/workspaces'
 
 const props = defineProps<{ workspaceId: string; roles: Role[] }>()
@@ -66,6 +67,7 @@ function onClick(event: MouseEvent) {
 <template>
   <div>
     <button ref="opener" type="button" aria-haspopup="dialog" class="btn-primary" @click="editor.start()">
+      <DefinitionsIcon name="plus" class="size-4" />
       Invite someone
     </button>
 

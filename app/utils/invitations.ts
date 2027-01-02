@@ -29,12 +29,18 @@ export async function copyText(text: string, clipboard: Pick<Clipboard, 'writeTe
   }
 }
 
+/** What can be chosen for a listed invitation: its link, and withdrawing it only where the server says so. */
+export type InvitationChoice = 'copy' | 'withdraw'
+export const invitationChoiceLabel: Record<InvitationChoice, string> = { copy: 'Copy link', withdraw: 'Withdraw invitation' }
+export const invitationChoices = (invitation: Pick<ListedInvitation, 'revocable'>): InvitationChoice[] =>
+  invitation.revocable ? ['copy', 'withdraw'] : ['copy']
+
 /**
- * What People's Invited section shows, from how asking for the invitations stands (Nuxt's request status):
+ * What People's Invitations section shows, from how asking for the invitations stands (Nuxt's request status):
  *   idle     nobody has asked yet: neither a failure nor "none"
  *   loading  asked, and there's nothing to show meanwhile
  *   failed   the last answer was a failure (and stays so while it's asked again)
- *   empty    the latest answer, with nothing asked since, has none waiting
+ *   empty    the latest answer, with nothing asked since, has none waiting (the section is left out)
  *   listed   some are waiting; they stay while they're asked for again, said to be updating
  * "None" is a claim about now, so an earlier empty answer never stands in for one still on its way
  * (right after inviting someone, say).

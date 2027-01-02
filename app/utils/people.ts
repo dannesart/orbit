@@ -11,7 +11,7 @@ export function standingOf(member: Pick<Member, 'role' | 'owner'>): Standing {
 
 /**
  * Everyone, by name, with unnamed people last: belonging comes first, so nobody is ranked by
- * responsibility. Roles are shown beside each name, quietly and alike.
+ * responsibility. Roles are shown under each name, quietly and alike.
  */
 export function sortPeople<T extends Pick<Member, 'name'>>(members: readonly T[]): T[] {
   return [...members].sort((a, b) =>
