@@ -3,7 +3,7 @@
 A Workflow has a home of its own and places beside it: its **Overview**, its **Test suite** and its **Executions** (Missions 9.3.1 and 9.3.2, #104 and #108). Its **Designer** is a place a person enters to build or change the composition.
 
 Every one of its places carries the same Workflow header at the top. The header belongs to the Workflow, not to the place, so it reads the same on all three:
-- its name and description, and its draft as saved;
+- its name and description, its draft as saved, and a clock beside that opening its [Save history](#save-history);
 - for its maker, the owner and stewards, a pencil beside Run to edit its name and description;
 - Run and Open Designer;
 - the way between its places.
@@ -32,7 +32,7 @@ When someone is working on something, it has their full attention (#97). Editing
 Opening a Workflow, from the Library or anywhere else that names it, opens its Overview. It's for understanding the journey at a glance:
 
 - **What it is:** its name and description, in the header.
-- **Its draft as saved:** "Draft revision N, saved …". A saved draft revision is never presented as a published version. Published Workflow versions are established in the Domain but not yet available.
+- **Its draft as saved:** "Draft, saved …", with the day and time. A saved draft is never presented as a published version, and its internal revision number is never shown. Published Workflow versions are established in the Domain but not yet available.
 - **Its journey, told as a story:** "This Workflow takes a Candidate, transforms it into an Employee and displays the result."
   - Three things stay apart. The description says why the Workflow exists, the journey says what it's configured to do, and its Executions establish what happened.
   - The story is made from the saved configuration each time (`app/workflows/story.ts`). Nobody writes it, and it's stored nowhere.
@@ -56,8 +56,8 @@ Nothing on the Overview saves, applies or runs by itself.
 
 The header's pencil opens the Workflow's name and description by themselves, on one white surface, from whichever place it was pressed in. Save and Cancel return there.
 - Its maker, the owner and stewards may edit them, as in the Designer.
-- Saving makes the next draft revision. Only the name and description change: the composition is sent back exactly as saved.
-- A save from an older revision is refused and keeps every edit, with the way to load the latest instead. Leaving with unsaved changes asks first.
+- Saving is a save of the Workflow, kept in its Save history. Only the name and description change: the composition is sent back exactly as saved.
+- If the Workflow was saved meanwhile, the save is refused and keeps every edit, with the way to load the latest instead. Leaving with unsaved changes asks first.
 
 ## The Test suite
 
@@ -65,7 +65,53 @@ The Workflow's Test cases, each with what it's given and what should happen (doc
 
 ## Executions
 
-The Workflow's runs, newest first, each with the draft revision that ran. It's the same list as the workspace's Executions, filtered to this Workflow by the server (`app/executions/ExecutionsList.vue`): one implementation of runs, wherever they're listed.
+The Workflow's runs, newest first, each with the save that ran. It's the same list as the workspace's Executions, filtered to this Workflow by the server (`app/executions/ExecutionsList.vue`): one implementation of runs, wherever they're listed.
+
+## Save history
+
+A Workflow's **Draft** is work in progress. **Saving** keeps a checkpoint in it. A published **Version** will be something else, and doesn't exist yet: a save is never one, and has no number people see.
+
+**The Draft has an identity of its own** (`workflow_drafts.id`), from its creation and for good. Its saves belong to it, not only to its Workflow.
+
+**What makes a save:**
+
+| What happens | In Save history |
+|---|---|
+| The Workflow is made | its first save |
+| Its name, description, steps, places or connections are saved, or what its Input expects | a save, with a comment if one was written |
+| A step applies another Mapping version | a save, in the same transaction |
+| Only the Input's sample is saved | nothing: the working copy is updated |
+| A Mapping's draft is saved | nothing: it changes nothing the Workflow does |
+| Something is saved, or applied, exactly as it was | nothing |
+
+**What a save holds,** for good: the name, description and graph, and the exact Mapping version each Transform step had applied. Feature and Definition versions are named exactly in the graph. All of those are immutable, so the save refers to them and copies nothing. It never holds a sample's Values.
+
+**Who writes it.** The database writes a save from the Draft itself (migration 028): its content, its author and its time. Code says only which Draft, and the comment. At commit, the database refuses any change to a Draft's design or its applied Mappings that wasn't kept, so the two can't come apart. Nobody can change or delete a save.
+
+**What people see** (`app/workflows/SaveHistory.vue`): newest first, when and by whom. What changed is Orbit's account, worked out from the save before it and stored nowhere (`shared/features/workflowSaves.ts`). A comment is its author's words, and is set apart from that. The list shows the newest 50, and says when there are earlier ones. Every member may read it. It can't be compared, opened or restored yet.
+
+**Comments** are optional and short (280 characters), written in the Designer with Save with comment, beside Save draft. Ordinary saving stays one click. A comment needs a save that history keeps: there's none for a change to only the sample.
+
+**History starts here.** Workflows from before this have one first save: their Draft as it was then, with the Mappings applied then. Nobody made that save, so nobody is named, and nothing earlier is reconstructed.
+
+### Which save a run ran
+
+Every run and Test run names its save (`save_id`), recorded with it. Nothing is ever worked out from times.
+
+- The Draft keeps an internal counter, its `revision`. It advances with every change, sample changes included, so some of its numbers have no save.
+- A run reads the counter in its own snapshot. The database gives the run the Draft's latest save at or before that number.
+- Only a sample change can advance the counter without a save, and a sample never runs. So that save is exactly what ran. The database checks that too: a run whose Mapping versions aren't the save's is refused.
+- Code can't say which save a run ran: the column isn't its to write.
+- Runs from before Save history name none. One number could then have run as several compositions, so assigning one would be a guess. What each ran stays in its own frozen composition.
+
+### When two people work at once
+
+- **The design was saved meanwhile:** the later save is refused. Nothing is merged, and the edits stay.
+- **Only Mappings were applied meanwhile:** they aren't part of what the Designer sends, so the save goes through and keeps them. What someone else applied is said quietly afterwards.
+- **The save would remove or replace a step someone else just applied a Mapping to:** refused, and it says who. Their work is never silently discarded. Once the latest is loaded, removing the step is a decision like any other.
+- **One's own Apply,** in Mapping Studio, never stands in the way.
+
+The server tells these apart by `design_revision`: the counter's value when the design, its sample included, last changed.
 
 ## Where things are
 

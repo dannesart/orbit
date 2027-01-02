@@ -8,8 +8,11 @@
 //
 //   - Save is ready only when something differs from what's saved and it's sound (the same words the
 //     server uses). A draft exactly as saved has nothing to save.
-//   - Each save says which revision it started from. If someone else saved meanwhile, it's refused:
-//     the edits stay here, nothing is merged, and the person chooses to load the latest instead.
+//   - Each save says which revision it started from (internal: never shown). If the draft was saved
+//     meanwhile, it's refused: the edits stay here, nothing is merged, and the person chooses to load
+//     the latest instead. Mappings applied meanwhile aren't part of what's edited here: they're kept.
+//   - A save may carry a comment for the Workflow's Save history, when it's one history keeps
+//     (`commentable`: anything but the Input's sample changed).
 //   - A failed save keeps every edit exactly as made, and says why.
 //   - Once saved, what the server answered is what's saved. Edits made while it was answering were
 //     made on top of exactly what it saved (nobody else saved in between, or it would have refused),
@@ -17,13 +20,16 @@
 import { computed, ref } from 'vue'
 import { type WorkflowDraftContent, sameDraft, workflowDescriptionProblem, workflowNameProblem } from '#shared/features/workflows'
 import { type WorkflowGraph, canonicalGraph, parseGraph, withInput } from '#shared/features/workflowGraph'
+import { onlySampleDiffers } from '#shared/features/workflowSaves'
 import type { WorkflowDetail } from '~~/server/utils/workflows'
+import type { AppliedMeanwhile } from '~~/server/utils/workflowSaves'
 import { statusOf } from '../definitions/library'
 import { failureWords } from './failure'
 
 /** Exactly what the server is sent. */
-export type DraftRequest = WorkflowDraftContent & { basedOn: number }
-export interface DraftSaved { changed: boolean; workflow: WorkflowDetail }
+export type DraftRequest = WorkflowDraftContent & { basedOn: number; comment?: string }
+/** `appliedMeanwhile`: Mapping versions others applied since this draft was opened, all kept with it. */
+export interface DraftSaved { changed: boolean; workflow: WorkflowDetail; appliedMeanwhile?: AppliedMeanwhile[] }
 
 /** A plain copy (never a reactive proxy, which structuredClone can't take). */
 const copy = (graph: WorkflowGraph): WorkflowGraph => JSON.parse(JSON.stringify(graph))
@@ -46,12 +52,14 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
   const saving = ref(false)
   /** The server's refusal, as it said it; cleared by any change. */
   const refused = ref<string[]>([])
-  /** Someone else saved a later revision (this one): saving these edits is refused until the latest is loaded. */
+  /** The draft was saved meanwhile (to this internal revision): saving these edits is refused until the latest is loaded. */
   const stale = ref<number | null>(null)
 
   const current = computed<WorkflowDraftContent>(() => ({ name: name.value, description: description.value, graph: graph.value }))
   /** Something to lose: anything different from the draft as saved. */
   const dirty = computed(() => !sameDraft(current.value, saved.value.draft))
+  /** This save is one Save history keeps, so a comment has something to be about. */
+  const commentable = computed(() => !onlySampleDiffers(current.value, saved.value.draft))
   /** Problems, in the server's words: the name's, the description's, and the graph's (checked as the server checks it). */
   const problems = computed(() => {
     const graphCheck = parseGraph(graph.value)
@@ -81,21 +89,22 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     refused.value = []
     stale.value = null
   }
-  const request = (): DraftRequest => ({
+  const request = (comment?: string): DraftRequest => ({
     basedOn: saved.value.draft.revision,
     name: name.value.trim(),
     description: description.value.trim(),
     graph: copy(graph.value),
+    ...(comment ? { comment } : {}),
   })
 
   /** Saves the draft: what the server answered, or null (with why, in `shown`; edits kept). */
-  async function submit(): Promise<DraftSaved | null> {
+  async function submit(comment?: string): Promise<DraftSaved | null> {
     if (!ready.value) return null
     saving.value = true
     refused.value = []
     const sent = { name: name.value, description: description.value, graph: canonicalGraph(graph.value) }
     try {
-      const answer = await options.save(request())
+      const answer = await options.save(request(comment))
       const editedMeanwhile = name.value !== sent.name || description.value !== sent.description || canonicalGraph(graph.value) !== sent.graph
       if (!editedMeanwhile) reset(answer.workflow)
       else {
@@ -113,6 +122,6 @@ export function createDraftEditor(options: { saved: WorkflowDetail; save: (reque
     }
   }
 
-  return { saved, name, description, graph, saving, refused, stale, dirty, problems, shown, ready, status, edit, revert, reset, request, submit }
+  return { saved, name, description, graph, saving, refused, stale, dirty, commentable, problems, shown, ready, status, edit, revert, reset, request, submit }
 }
 export type DraftEditor = ReturnType<typeof createDraftEditor>

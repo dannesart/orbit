@@ -1,7 +1,7 @@
 <!--
   A Workflow's name and description, edited by themselves (details.vue): the same draft, saved the same way as
   in its Designer (draftEditor.ts). Only the name and description change here; its steps and
-  connections are sent back exactly as saved, so the save makes the next draft revision and nothing
+  connections are sent back exactly as saved, so the save changes nothing
   else. Who may, and the server's checks, are unchanged: its maker, the owner and stewards.
 
   If someone saved the draft meanwhile (in the Designer, or here), nothing is written over: the save is
@@ -115,10 +115,9 @@ const holding = computed(() => saving.value || loadingLatest.value)
     <PageActions>
       <template v-if="stale !== null" #notice>
         <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="alert" data-workflow-details-stale>
-          <p class="font-medium">Revision {{ stale }} was saved while you were editing</p>
-          <p class="mt-1">Nothing of yours was saved, and your changes are still here.</p>
+          <p v-for="p in shown" :key="p">{{ p }}</p>
           <button type="button" class="link mt-2" :disabled="loadingLatest" data-workflow-details-latest @click="confirmingLatest = true">
-            {{ loadingLatest ? 'Loading…' : 'Replace my changes with it' }}
+            {{ loadingLatest ? 'Loading…' : 'Replace my changes with the latest' }}
           </button>
           <p v-if="latestProblem" class="mt-2" role="status">{{ latestProblem }}</p>
         </div>
@@ -130,7 +129,6 @@ const holding = computed(() => saving.value || loadingLatest.value)
       </template>
       <template #status>
         <p v-if="held && saving" role="status">Still saving. You can leave once Orbit has answered.</p>
-        <p v-else class="hidden sm:block">Saving makes draft revision {{ saved.draft.revision + 1 }}</p>
       </template>
       <button type="button" class="link text-sm" :disabled="holding" data-workflow-details-cancel @click="emit('done')">Cancel</button>
       <button type="submit" class="btn-primary" :disabled="!ready" :aria-busy="saving" data-workflow-details-save>
@@ -148,7 +146,7 @@ const holding = computed(() => saving.value || loadingLatest.value)
     />
     <DiscardDialog
       :open="confirmingLatest"
-      :title="`Replace your changes with revision ${stale}?`"
+      title="Replace your changes with the latest?"
       text="Your unsaved name and description here are replaced by the latest."
       confirm="Replace"
       @stay="confirmingLatest = false"

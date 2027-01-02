@@ -8,7 +8,7 @@
 <script setup lang="ts">
 export type DefinitionsIconName =
   | 'definition' | 'lock' | 'plus' | 'chevron' | 'pencil' | 'close'
-  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare' | 'undo' | 'redo' | 'info' | 'sparkle' | 'envelope'
+  | 'string' | 'number' | 'boolean' | 'grip' | 'up' | 'down' | 'reset' | 'flask' | 'search' | 'object' | 'reference' | 'open' | 'grid' | 'list' | 'compare' | 'undo' | 'redo' | 'info' | 'sparkle' | 'envelope' | 'history' | 'comment'
 defineProps<{ name: DefinitionsIconName }>()
 </script>
 
@@ -65,6 +65,11 @@ defineProps<{ name: DefinitionsIconName }>()
       <path d="M7 2.5c.45 2.6 1.4 3.55 4 4-2.6.45-3.55 1.4-4 4-.45-2.6-1.4-3.55-4-4 2.6-.45 3.55-1.4 4-4Z" />
       <path d="M12.25 9.75c.2 1.1.6 1.5 1.75 1.75-1.15.25-1.55.65-1.75 1.75-.2-1.1-.6-1.5-1.75-1.75 1.15-.25 1.55-.65 1.75-1.75Z" />
     </g>
+    <template v-else-if="name === 'history'">
+      <path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.77L2.75 5.75" />
+      <path d="M2.75 2.75v3h3M8 5.25V8l2 1.25" />
+    </template>
+    <path v-else-if="name === 'comment'" d="M4.5 3.25h7a1.5 1.5 0 0 1 1.5 1.5v4.5a1.5 1.5 0 0 1-1.5 1.5H8l-2.75 2.25v-2.25H4.5A1.5 1.5 0 0 1 3 9.25v-4.5a1.5 1.5 0 0 1 1.5-1.5Z" />
     <template v-else-if="name === 'envelope'">
       <rect x="2" y="3.5" width="12" height="9" rx="1.75" />
       <path d="m2.5 5 5.5 4 5.5-4" />

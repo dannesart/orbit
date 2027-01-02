@@ -13,6 +13,7 @@ import { applyMapping, saveMappingDraft } from '../server/utils/mappings'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import { type WorkflowGraph, withInput } from '../shared/features/workflowGraph'
+import { standInForSaveHistory } from './before-save-history'
 import { startTestDatabase } from './db'
 
 describe('Migration 022: Example data becomes the Input', () => {
@@ -20,6 +21,7 @@ describe('Migration 022: Example data becomes the Input', () => {
     const old = await startTestDatabase({ upTo: '021_knowledge_appearance.sql' })
     try {
       const db = old.sql
+      await standInForSaveHistory(db)
       const account = await upsertAccount(db, 'auth-olive', 'olive@example.com')
       await setName(db, account.id, 'Olive')
       const ws = (await createWorkspace(db, account.id, 'Place')).id
@@ -95,7 +97,7 @@ describe('Migration 022: Example data becomes the Input', () => {
 
       // A save from before the change is stale: refused, never written over it.
       const stale = await saveWorkflowDraft(db, account.id, ws, saved.values!.id, { basedOn: saved.values!.revision, name: 'values', description: '', graph: saved.values!.graph })
-      expect(stale).toMatchObject({ ok: false, reason: 'stale', latest: saved.values!.revision + 1 })
+      expect(stale).toMatchObject({ ok: false, reason: 'stale', latest: saved.values!.revision + 2 }) // (Applying its Mapping was one; the migration, the other.)
 
       // Applied once: again, nothing happens.
       expect(await migrate(db, { upTo: '022_workflow_input.sql' })).toEqual([])

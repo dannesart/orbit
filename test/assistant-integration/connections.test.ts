@@ -1236,7 +1236,8 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         }
 
         // 3. Its Workflows, and exactly what one runs: the journey in order, exact versions, the applied Mapping (not its draft).
-        expect(await read('list_workflows', {})).toMatchObject({ total: 1, workflows: [{ workflowId: wf, name: 'Store Candidate', description: 'Keeps a candidate', draftRevision: 2, steps: 4 }], nextCursor: null })
+        // (Its internal counter: created, drawn, and its Mapping applied.)
+        expect(await read('list_workflows', {})).toMatchObject({ total: 1, workflows: [{ workflowId: wf, name: 'Store Candidate', description: 'Keeps a candidate', draftRevision: 3, steps: 4 }], nextCursor: null })
         const journey = await read('get_workflow', { workflowId: wf })
         expect(journey.runsNow).toEqual({ runnable: true, problems: [] })
         expect(journey.journey.map((s: { stepId: string; kind: string }) => [s.stepId, s.kind])).toEqual([[start, 'input'], [tr, 'feature'], [co, 'feature']])
@@ -1260,7 +1261,7 @@ for (const runtime of ['node', 'netlify'] as Runtime[]) {
         expect(runs.executions.map((e: { inputGivenBy: string }) => e.inputGivenBy).sort()).toEqual(['a Test case', 'a Test case', 'a person'])
         expect(runs.truncated).toBe(false)
         const one = await read('get_execution', { executionId: byHand.execution.id })
-        expect(one).toMatchObject({ executionId: byHand.execution.id, outcome: 'succeeded', inputGivenBy: 'a person', draftRevision: 2, stoppedAt: null })
+        expect(one).toMatchObject({ executionId: byHand.execution.id, outcome: 'succeeded', inputGivenBy: 'a person', draftRevision: 3, stoppedAt: null })
         expect(one.run.map((s: { stepId: string; outcome: { kind: string } }) => [s.stepId, s.outcome.kind])).toEqual([[start, 'succeeded'], [tr, 'succeeded'], [co, 'succeeded']])
         expect(one.run[1].mapping).toMatchObject({ version: 1 })
         expect(one.run[1].handedOn).toEqual({ definitionId: badge1.id, version: 1, label: 'Badge · v1' })

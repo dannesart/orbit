@@ -1057,7 +1057,7 @@ describe('workspace navigation', () => {
     expect(navs(res.text).length).toBeGreaterThan(0) // a place in the workspace, not immersive
     expect(navs(res.text)[0]!.find((l) => l.current)?.href).toBe(`/w/${ws.id}/workflows`)
     expect(res.text).toMatch(/<h1[^>]*data-overview-name[^>]*>Greet a newcomer<\/h1>/)
-    expect(res.text).toMatch(/data-overview-saved[^>]*>\s*Draft revision 1, saved /)
+    expect(res.text).toMatch(/data-overview-saved[^>]*>\s*Draft, saved /)
     expect(res.text).toMatch(new RegExp(`<a[^>]+href="${overview}/designer"[^>]*data-overview-designer`))
     expect(res.text).not.toMatch(/data-overview-run(?![\w-])/) // Run is its Executions' (its latest run, data-overview-runs, stays)
     // Its Executions: the toolbar, with how many runs (none yet) and Run, opening New execution with it chosen.

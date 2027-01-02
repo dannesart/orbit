@@ -77,8 +77,10 @@ export interface TestRunView {
   id: string
   workflowId: string
   scope: 'suite' | 'case'
-  /** The saved draft revision challenged, and the Workflow's name then. */
+  /** The saved draft's (internal) revision challenged, and the Workflow's name then. */
   workflow: { revision: number; name: string }
+  /** The exact save challenged, recorded with the run; null for a run from before Save history. */
+  save: { id: string; savedAt: string } | null
   /** The frozen composition challenged (references only). */
   composition: FrozenStep[]
   startedAt: string
@@ -212,12 +214,14 @@ async function challenge(tx: Queryable, userId: string, workspaceId: string, wor
 
 interface RunRow {
   id: string; workflowId: string; scope: 'suite' | 'case'; revision: number; workflowName: string; composition: FrozenStep[]
-  intended: number; startedAt: Date; startedBy: string; byMember: boolean; byName: string | null
+  intended: number; startedAt: Date; startedBy: string; byMember: boolean; byName: string | null; saveId: string | null; savedAt: Date | null
 }
 const SELECT_RUN = (db: Queryable) => db`
   SELECT r.id, r.workflow_id AS "workflowId", r.scope, r.workflow_revision AS revision, r.workflow_name AS "workflowName", r.composition,
-    r.intended, r.started_at AS "startedAt", r.started_by AS "startedBy", (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName"
+    r.intended, r.started_at AS "startedAt", r.started_by AS "startedBy", (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName",
+    r.save_id AS "saveId", s.saved_at AS "savedAt"
   FROM orbit.test_runs r
+  LEFT JOIN orbit.workflow_saves s ON s.id = r.save_id
   JOIN orbit.users u ON u.id = r.started_by
   LEFT JOIN orbit.memberships m ON m.user_id = r.started_by AND m.workspace_id = r.workspace_id`
 
@@ -259,6 +263,7 @@ async function readRun(db: Queryable, workspaceId: string, workflowId: string, r
   const count = (v: Verdict) => results.filter((r) => r.verdict === v).length
   return {
     id: run.id, workflowId: run.workflowId, scope: run.scope, workflow: { revision: run.revision, name: run.workflowName }, composition: run.composition,
+    save: run.saveId && run.savedAt ? { id: run.saveId, savedAt: run.savedAt.toISOString() } : null,
     startedAt: run.startedAt.toISOString(), startedBy: { you: run.startedBy === viewerId, name: run.byMember ? run.byName : null },
     intended: run.intended, outcome: runOutcome(results.map((r) => r.verdict)),
     counts: { passed: count('passed'), failed: count('failed'), notRun: count('not_run') }, results,

@@ -49,6 +49,7 @@ The specification is the one authority on what each operation is. The operations
 
   Nothing a client says about readiness is trusted.
 - **Applied versions are immutable.** Apply makes a new version only when the properties differ from the Mapping's latest, ignoring the order of properties. Applying something unchanged makes nothing. Changing the draft never changes an applied version.
+- **Applying is a save of the Workflow.** What the Workflow does changes, so its [Save history](workflows.md#save-history) keeps the exact version, in the same transaction: both, or neither. Saving a Mapping's draft isn't one.
 - **Nothing upgrades by itself.** A version records the exact Transform version it was applied for. Neither Definition nor Feature versions are ever upgraded silently.
 
 ## Assessment

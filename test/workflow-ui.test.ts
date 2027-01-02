@@ -22,7 +22,7 @@ const DETAIL: WorkflowDetail = {
   id: 'wf1',
   createdAt: at,
   createdBy: { you: true, name: 'Alex' },
-  draft: { revision: 3, name: 'Welcome a new employee', description: 'From offer to first day.', graph: emptyGraph(), updatedAt: at },
+  draft: { id: 'd1', revision: 3, name: 'Welcome a new employee', description: 'From offer to first day.', graph: emptyGraph(), updatedAt: at },
   mayEdit: true,
 }
 const refusal = (status: number, data: Record<string, unknown> = {}) => Object.assign(new Error(String(status)), { statusCode: status, data: { data } })
@@ -183,6 +183,23 @@ describe('The Designer’s draft', () => {
     // What the server answered is what's saved now; nothing left unsaved.
     expect([editor.saved.value.draft.revision, editor.status.value, editor.ready.value]).toEqual([4, 'saved', false])
     expect(editor.request().basedOn).toBe(4)
+  })
+
+  it('sends a comment only with Save with comment, which there’s something to say about unless only the sample changed', async () => {
+    const sent: unknown[] = []
+    const PERSON = { id: '6f1d2c3b-4a59-4687-9a0b-1c2d3e4f5061', version: 1 }
+    const input = (sample?: { name: string }) => ({ steps: [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', kind: 'input' as const, position: { x: 0, y: 0 }, definition: PERSON, ...(sample ? { sample } : {}) }], connections: [] })
+    const editor = createDraftEditor({ saved: withDraft({ graph: input() }), save: async (r) => { sent.push(r); return { changed: true, workflow: withDraft({ revision: 4, name: r.name, graph: r.graph }) } } })
+    expect(editor.commentable.value).toBe(false) // nothing changed
+    editor.edit({ graph: input({ name: 'Ada' }) })
+    expect([editor.ready.value, editor.commentable.value]).toEqual([true, false])
+    editor.edit({ name: 'Welcome someone' })
+    expect(editor.commentable.value).toBe(true)
+    await editor.submit('Shorter')
+    expect(sent[0]).toMatchObject({ basedOn: 3, comment: 'Shorter' })
+    editor.edit({ name: 'Again' })
+    await editor.submit()
+    expect(sent[1]).not.toHaveProperty('comment')
   })
 
   it('keeps edits made while a save is with the server, as unsaved changes to the revision it made', async () => {
@@ -510,7 +527,7 @@ describe('What the Designer offers, and doesn’t', () => {
   it('offers only what works: adding and arranging steps, Details and Save draft; no running or publishing', () => {
     const designer = source('app/workflows/WorkflowDesigner.vue')
     const template = designer.slice(designer.indexOf('<template>'))
-    expect(template).toContain('data-save-draft')
+    expect(template).toContain('<SaveDraftButton v-if="mayEdit"')
     expect(template).toContain('data-open-details')
     expect(template).toContain('data-back-to-overview') // the way back leads to the Workflow's overview, its home
     expect(template).toContain('data-empty-add-step')

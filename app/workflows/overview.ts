@@ -6,6 +6,7 @@
 // step receives is the contract established for it, never anything that has been received.
 import { type DefinitionRef, sameDefinition } from '#shared/features/definitions'
 import { type WorkflowGraph, pathFrom, withInput } from '#shared/features/workflowGraph'
+import { momentOf } from '../executions/words'
 import { incomingContract } from './exampleEditor'
 import { type StepCardView, type StepLook, configuredByMapping, specOf, stepCard } from './steps'
 
@@ -57,9 +58,6 @@ export function journeyOf(saved: WorkflowGraph, look?: StepLook, applied?: (step
   }
 }
 
-/** The draft as saved, said truthfully: a draft revision, never a published version. */
-export function savedWords(revision: number, updatedAt: string): string {
-  const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(updatedAt))
-  return `Draft revision ${revision}, saved ${when}`
-}
+/** The draft as saved, said truthfully: a draft, and when it was saved; never a version, and never a number that could be taken for one. */
+export const savedWords = (updatedAt: string) => `Draft, saved ${momentOf(updatedAt)}`
 

@@ -1,19 +1,23 @@
 import {
-  type WorkflowDraftContent, type WorkflowGraph, parseDraftContent, parseWorkflowDescription, parseWorkflowName, sameDraft, staleDraftWords,
+  type WorkflowDraftContent, type WorkflowGraph, parseDraftContent, parseWorkflowDescription, parseWorkflowName, sameDraft, STALE_DRAFT_WORDS, appliedMeanwhileWords,
 } from '#shared/features/workflows'
+import { onlySampleDiffers, parseSaveComment } from '#shared/features/workflowSaves'
 import { authoredProblems } from '#shared/features/exampleData'
 import { randomUUID } from 'node:crypto'
 import { FIRST_INPUT_POSITION, startDefinitions, withInput } from '#shared/features/workflowGraph'
 import { SQL_MAY, type Standing, mayCreateWorkflows, mayEditWorkflowDraft } from './authority'
 import { workspaceVersions } from './definitions'
 import type { Db, Queryable } from './db'
+import { type AppliedMeanwhile, appliedByOthersSince, keepSave } from './workflowSaves'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
  * Workflows made in a workspace (migration 012), as Orbit's model has them (shared/features/workflows.ts):
  * a permanent identity, and one draft, made together. A draft is saved by revision: each save says
  * which revision it started from, and only a save from the latest one that changes something makes
- * the next. Nothing here publishes or runs anything.
+ * the next. Each of those is kept in the draft's Save history (migration 028, workflowSaves.ts), in the
+ * same transaction, unless only its Input's sample changed. The revision is internal: it finds
+ * conflicts, and is never shown to people as a version of anything. Nothing here publishes or runs anything.
  *
  * Who may: every member may look at every Workflow and make new ones; a Workflow's draft may be
  * changed by its maker (while they belong here), the owner and stewards. Checked here before writing,
@@ -22,8 +26,9 @@ import { type Role, isOrbitId, lockStanding } from './workspaces'
  * revisions in sequence, identities and times its own).
  */
 
-/** A Workflow's draft, as saved: its revision, what it holds, and when that revision was saved. */
+/** A Workflow's draft, as saved: its own identity, its (internal) revision, what it holds, and when that was saved. */
 export interface WorkflowDraftView extends WorkflowDraftContent {
+  id: string
   revision: number
   updatedAt: string
 }
@@ -96,17 +101,21 @@ export async function createWorkflow(
       INSERT INTO orbit.workflow_drafts (workflow_id, workspace_id, name, description, graph, updated_by)
       VALUES (${made.id}, ${workspaceId}, ${name.name}, ${description.description}, ${tx.json(stored(graph))}, ${actorId})
     `
+    await keepSave(tx, workspaceId, made.id)
     return { ok: true, workflow: (await readWorkflow(tx, actor, workspaceId, made.id))! }
   })
 }
 
 export type SaveDraftResult =
-  /** Saved (`changed`: a new revision), or exactly what's saved already (no new revision). */
-  | { ok: true; changed: boolean; workflow: WorkflowDetail }
+  /**
+   * Saved (`changed`: a new revision), or exactly what's saved already (no new revision).
+   * `appliedMeanwhile`: Mapping versions others applied since this draft was opened, all of them kept.
+   */
+  | { ok: true; changed: boolean; workflow: WorkflowDetail; appliedMeanwhile: AppliedMeanwhile[] }
   | { ok: false; reason: 'not_found' | 'forbidden' }
   | ({ ok: false } & WorkflowProblem)
   | { ok: false; reason: 'invalid_base'; problems: string[] }
-  /** Started from an earlier revision than the latest (`latest`): refused, never merged or moved onto it. */
+  /** Its design was saved since (`latest`), or it would undo a Mapping someone else applied since: refused, never merged. */
   | { ok: false; reason: 'stale'; latest: number; problems: string[] }
 
 /** The revision a save started from: a whole revision number. */
@@ -119,34 +128,42 @@ export function parseRevision(input: unknown): { revision: number } | { error: s
  * Saves a Workflow's draft, from revision `basedOn`: all of it (name, description and graph), as
  * sent. Within one transaction, with the actor's standing locked and the draft locked (so saves of
  * one draft take turns), the server decides:
- *   - started from an earlier revision than the latest: 'stale', with the latest. Nothing is saved,
+ *   - the name, description or graph was saved since: 'stale', with the latest. Nothing is saved,
  *     merged or moved onto the newer revision: the person decides what to do with their work.
+ *   - only Mappings were applied since: those aren't in what's sent, and stay as they are, so it's
+ *     saved, and what others applied is told. Except where it would remove or replace a step someone
+ *     else just applied a Mapping to: that would silently discard their work, so it's 'stale' too.
  *   - exactly what's saved already: saved, unchanged. No new revision is made for nothing.
- *   - otherwise: revision latest + 1, recorded as theirs, at the database's time.
+ *   - otherwise: revision latest + 1, recorded as theirs, at the database's time, and kept in its Save
+ *     history with their `comment`, if any. When only its Input's sample changed, history has nothing to
+ *     keep: there's no entry, and a comment would be about nothing, so one is refused.
  * Outsiders, other workspaces' Workflows and unknown ids are 'not_found'; members who may not change
  * this one, 'forbidden'.
  */
 export async function saveWorkflowDraft(
   db: Db, actorId: string, workspaceId: string, workflowId: string,
-  input: { basedOn: unknown; name: unknown; description: unknown; graph: unknown },
+  input: { basedOn: unknown; name: unknown; description: unknown; graph: unknown; comment?: unknown },
 ): Promise<SaveDraftResult> {
   const base = parseRevision(input.basedOn)
   if ('error' in base) return { ok: false, reason: 'invalid_base', problems: [base.error] }
   const content = parseDraftContent(input)
   if (!content.ok) return { ok: false, reason: 'invalid_workflow', problems: content.problems }
+  const said = parseSaveComment(input.comment)
+  if ('error' in said) return { ok: false, reason: 'invalid_workflow', problems: [said.error] }
+  const comment = said.comment
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
   const basedOn = base.revision
   // A graph from an older client may still start with Example data: accepted for now, and kept as the
   // Input it is (withInput, exactly as migration 022 turns it), so Example data is never written again.
   // Identities, places, connections and what's authored are kept; Mappings belong to Transform steps.
   const { name, description } = content.value
-  const graph = withInput(content.value.graph)
+  let graph = withInput(content.value.graph)
 
   return db.begin(async (tx): Promise<SaveDraftResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
-    const [current] = await tx<{ createdBy: string; revision: number; name: string; description: string; graph: WorkflowGraph }[]>`
-      SELECT wf.created_by AS "createdBy", d.revision, d.name, d.description, d.graph
+    const [current] = await tx<{ createdBy: string; revision: number; designRevision: number; name: string; description: string; graph: WorkflowGraph }[]>`
+      SELECT wf.created_by AS "createdBy", d.revision, d.design_revision AS "designRevision", d.name, d.description, d.graph
       FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
       WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}
       FOR UPDATE OF d
@@ -154,12 +171,24 @@ export async function saveWorkflowDraft(
     if (!current) return { ok: false, reason: 'not_found' }
     if (!mayEditWorkflowDraft(actor, current.createdBy)) return { ok: false, reason: 'forbidden' }
     if (basedOn > current.revision) return { ok: false, reason: 'invalid_base', problems: [`This draft has no revision ${basedOn} to start from.`] }
-    if (basedOn < current.revision) return { ok: false, reason: 'stale', latest: current.revision, problems: [staleDraftWords(basedOn, current.revision)] }
+    if (basedOn < current.designRevision) return { ok: false, reason: 'stale', latest: current.revision, problems: [STALE_DRAFT_WORDS] }
+    const appliedMeanwhile = basedOn < current.revision ? await appliedByOthersSince(tx, actorId, workspaceId, workflowId, basedOn) : []
+    const keepsStep = (id: string) => {
+      const [was, is] = [current.graph, graph].map((g) => g.steps.find((s) => s.id === id))
+      return was?.kind === 'feature' && is?.kind === 'feature' && was.feature.id === is.feature.id && was.feature.version === is.feature.version
+    }
+    const undone = appliedMeanwhile.find((a) => !keepsStep(a.stepId))
+    if (undone) return { ok: false, reason: 'stale', latest: current.revision, problems: [appliedMeanwhileWords(undone.by.name)] }
     // An Input (or Example data) names this workspace's own Definition versions, exactly, and a sample fits
     // them (unfinished is fine; something the contract doesn't have isn't). Another workspace's is never found.
     const examples = await startProblems(tx, workspaceId, graph)
     if (examples.length) return { ok: false, reason: 'invalid_workflow', problems: examples }
-    if (sameDraft(current, { name, description, graph })) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
+    const next = { name, description, graph }
+    const unkept = onlySampleDiffers(current, next)
+    if (comment !== null && unkept) return { ok: false, reason: 'invalid_workflow', problems: ['There’s nothing new in its Save history for a comment to be about.'] }
+    if (sameDraft(current, next)) return { ok: true, changed: false, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))!, appliedMeanwhile }
+    // Only the sample changed: everything else stays exactly as saved, in the order it's saved in.
+    if (unkept) graph = { ...current.graph, steps: current.graph.steps.map((s) => (s.kind === 'input' ? graph.steps.find((x) => x.id === s.id)! : s)) }
 
     const [saved] = await tx<{ revision: number }[]>`
       UPDATE orbit.workflow_drafts d
@@ -168,11 +197,12 @@ export async function saveWorkflowDraft(
       JOIN orbit.workspaces w ON w.id = wf.workspace_id
       JOIN orbit.memberships m ON m.workspace_id = w.id
       WHERE d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id AND wf.id = ${workflowId} AND w.id = ${workspaceId}
-        AND d.revision = ${basedOn} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editWorkflowDraft)}
+        AND d.revision = ${current.revision} AND m.user_id = ${actorId} AND ${tx.unsafe(SQL_MAY.editWorkflowDraft)}
       RETURNING d.revision
     `
     if (!saved) return { ok: false, reason: 'forbidden' }
-    return { ok: true, changed: true, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))! }
+    if (!unkept) await keepSave(tx, workspaceId, workflowId, comment)
+    return { ok: true, changed: true, workflow: (await readWorkflow(tx, actor, workspaceId, workflowId))!, appliedMeanwhile }
   })
 }
 
@@ -241,11 +271,11 @@ export async function getWorkflow(db: Queryable, userId: string, workspaceId: st
 async function readWorkflow(db: Queryable, actor: Standing, workspaceId: string, workflowId: string): Promise<WorkflowDetail | null> {
   const [row] = await db<{
     id: string; createdAt: Date; createdBy: string; creatorName: string | null
-    revision: number; name: string; description: string; graph: WorkflowGraph; updatedAt: Date
+    draftId: string; revision: number; name: string; description: string; graph: WorkflowGraph; updatedAt: Date
   }[]>`
     SELECT wf.id, wf.created_at AS "createdAt", wf.created_by AS "createdBy",
       CASE WHEN cm.user_id IS NOT NULL THEN cu.display_name END AS "creatorName",
-      d.revision, d.name, d.description, d.graph, d.updated_at AS "updatedAt"
+      d.id AS "draftId", d.revision, d.name, d.description, d.graph, d.updated_at AS "updatedAt"
     FROM orbit.workflows wf
     JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
     JOIN orbit.users cu ON cu.id = wf.created_by
@@ -257,7 +287,7 @@ async function readWorkflow(db: Queryable, actor: Standing, workspaceId: string,
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     createdBy: { you: row.createdBy === actor.userId, name: row.creatorName },
-    draft: { revision: row.revision, name: row.name, description: row.description, graph: row.graph, updatedAt: row.updatedAt.toISOString() },
+    draft: { id: row.draftId, revision: row.revision, name: row.name, description: row.description, graph: row.graph, updatedAt: row.updatedAt.toISOString() },
     mayEdit: mayEditWorkflowDraft(actor, row.createdBy),
   }
 }

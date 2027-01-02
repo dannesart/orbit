@@ -10,9 +10,11 @@
 //              per Workflow, made with it. A draft may be incomplete and needn't be able to run: an
 //              empty one is a legitimate Workflow. Each save that changes something makes its next
 //              revision (1, 2, 3, ...), and only from the latest one: a save from an earlier
-//              revision is refused, never merged or moved onto the newer one.
-//   (later)    Published versions, immutable, and the evidence of what ran. Neither exists yet, and
-//              saving a draft is never publishing.
+//              revision is refused, never merged or moved onto the newer one. That number is internal:
+//              people are told when it was saved and by whom, never a number.
+//   saves      The draft's Save history: an immutable checkpoint for each save, and for each Mapping
+//              version applied (workflowSaves.ts). Never published versions.
+//   (later)    Published versions, immutable. None exist yet, and saving a draft is never publishing.
 //
 // The name is for people and is never identity: two Workflows may share one.
 //
@@ -99,6 +101,8 @@ export function sameDraft(a: WorkflowDraftContent, b: WorkflowDraftContent): boo
 /** "No steps", "1 step", "3 steps". */
 export const stepCount = (n: number) => (n === 0 ? 'No steps' : n === 1 ? '1 step' : `${n} steps`)
 
-/** What a save from an earlier revision is told. */
-export const staleDraftWords = (basedOn: number, latest: number) =>
-  `This draft was saved by someone else while you worked (revision ${latest}; yours started from ${basedOn}). Nothing of yours was saved, and your changes are still here.`
+/** What a save is told when the draft was saved after it was opened. */
+export const STALE_DRAFT_WORDS = 'This Workflow was saved after you opened it. Nothing of yours was saved, and your changes are still here.'
+/** What a save is told when it would remove or replace a step someone else applied a Mapping to meanwhile. */
+export const appliedMeanwhileWords = (name: string | null) =>
+  `${name ?? 'Someone'} applied a Mapping to a step you removed or replaced. Nothing of yours was saved, and your changes are still here.`

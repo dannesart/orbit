@@ -2,7 +2,7 @@
 // A Workflow's overview: its home (Mission 9.3.1), one of its places beside its Test suite and its
 // Executions (WorkflowPlaceHeader). What it is (name and description; edited by themselves, at their own
 // address, by those who may: details.vue), its
-// draft as saved (a draft revision, never a published version), and its journey: a story made from the
+// draft as saved (and when, never as a published version), and its journey: a story made from the
 // saved configuration (story.ts), with every step, exact version and Mapping behind Show steps (the
 // Designer's own derivations: overview.ts). Three things stay apart: the description says why the Workflow
 // exists, the journey what it's configured to do, and its runs what happened. Beneath, two cards, each
@@ -238,7 +238,7 @@ const { data: testStatus, error: testStatusError } = useFetch<TestStatus>(() => 
                 <ExecutionMark :outcome="latestRun.outcome" />
                 <p class="min-w-0">
                   <span class="block font-medium" :class="latestRun.outcome === 'succeeded' ? 'text-slate-700' : 'text-red-700'">{{ outcomeWords(latestRun) }}</span>
-                  <span class="block text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }} · draft revision {{ latestRun.revision }}<template v-if="latestRun.inputSource === 'test_case'"> · given by a Test case</template></span>
+                  <span class="block text-xs text-slate-500">{{ momentOf(latestRun.startedAt) }} · by {{ personWords(latestRun.startedBy) }}<template v-if="latestRun.inputSource === 'test_case'"> · given by a Test case</template></span>
                 </p>
               </div>
             </div>

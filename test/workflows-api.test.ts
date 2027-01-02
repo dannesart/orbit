@@ -72,7 +72,7 @@ describe('making a Workflow', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       createdAt: expect.any(String),
       createdBy: { you: true, name: 'Alex' },
-      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
+      draft: { id: expect.stringMatching(/^[0-9a-f-]{36}$/), revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
       mayEdit: true,
     })
   })
@@ -154,8 +154,19 @@ describe('saving a draft', () => {
     const workflow = await made(w, w.member)
     expect((await save(w.ws, workflow.id, w.steward, draft({ name: 'Theirs' }))).status).toBe(200)
     const res = await save(w.ws, workflow.id, w.member, draft({ name: 'Mine' }))
-    expect(await failure(res)).toEqual({ http: 409, reason: 'stale', latest: 2, problems: [expect.stringContaining('revision 2')] })
+    expect(await failure(res)).toEqual({ http: 409, reason: 'stale', latest: 2, problems: [expect.stringContaining('was saved after you opened it')] })
     expect((await (await read(w.ws, workflow.id, w.member)).json()).draft).toMatchObject({ revision: 2, name: 'Theirs' })
+  })
+
+  it('keeps its Save history, with a comment when one is sent: for any member, and no one else', async () => {
+    const w = await world()
+    const workflow = await made(w, w.member)
+    expect(await (await save(w.ws, workflow.id, w.member, { ...draft({ name: 'Renamed', graph: workflow.draft.graph, description: workflow.draft.description }), comment: 'Shorter' })).json()).toMatchObject({ changed: true, appliedMeanwhile: [] })
+    const res = await read(w.ws, `${workflow.id}/saves`, w.other)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ more: false, saves: [{ activity: 'Renamed the Workflow', comment: 'Shorter', savedBy: { you: false, name: expect.any(String) } }, { activity: 'Created the Workflow', comment: null }] })
+    expect((await read(w.ws, `${workflow.id}/saves`, w.outsider)).status).toBe(404)
+    expect(await failure(await save(w.ws, workflow.id, w.member, { ...draft({ basedOn: 2, name: 'Renamed', graph: workflow.draft.graph, description: workflow.draft.description }), comment: 'About nothing' }))).toMatchObject({ http: 422, reason: 'invalid_workflow' })
   })
 
   it('takes exactly its revision, name, description and graph; refuses a graph that isn’t Orbit’s model', async () => {

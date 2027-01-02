@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One Test run, at its own address (Mission 9.3.3): its record, as it was made and as it stays. What it set
-// out to run, when and by whom, the saved draft revision it challenged, its outcome, and each Test case's
+// out to run, when and by whom, the save it challenged, its outcome, and each Test case's
 // result in order: the verdict and why at a glance, and what was expected beside what happened on demand
 // (a result that didn't pass shows it from the start). A record of then: whether a Test case or the
 // Workflow has changed since is said where they're current (the Test suite, each Test case).
@@ -62,7 +62,7 @@ async function retryRun() {
           <div class="min-w-0 flex-1">
             <p class="font-medium text-slate-900" data-test-run-counts>{{ countsWords(run.counts) }}</p>
             <p class="mt-0.5 text-sm text-slate-500">
-              {{ momentOf(run.startedAt) }} · by {{ personWords(run.startedBy) }} · challenged draft revision {{ run.workflow.revision }}<template v-if="run.workflow.name !== workflow!.draft.name">, when it was called {{ run.workflow.name }}</template>
+              {{ momentOf(run.startedAt) }} · by {{ personWords(run.startedBy) }}<template v-if="run.save"> · challenged the Workflow as saved {{ momentOf(run.save.savedAt) }}</template><template v-if="run.workflow.name !== workflow!.draft.name">, when it was called {{ run.workflow.name }}</template>
             </p>
           </div>
         </section>
