@@ -100,7 +100,7 @@ Every run and Test run names its save (`save_id`), recorded with it. Nothing is 
 
 - The Draft keeps an internal counter, its `revision`. It advances with every change, sample changes included, so some of its numbers have no save.
 - A run reads the counter in its own snapshot. The database gives the run the Draft's latest save at or before that number.
-- Only a sample change can advance the counter without a save, and a sample never runs. So that save is exactly what ran. The database checks that too: a run whose Mapping versions aren't the save's is refused.
+- Only a sample change can advance the counter without a save, and a sample never runs. So that save is exactly what ran. The database checks that too: a run is refused when it names a Mapping version that isn't the save's, or leaves out one the save applies to a connected step.
 - Code can't say which save a run ran: the column isn't its to write.
 - Runs from before Save history name none. One number could then have run as several compositions, so assigning one would be a guess. What each ran stays in its own frozen composition.
 

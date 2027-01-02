@@ -35,8 +35,9 @@
 --     checkpoint land together or not at all. A change to only the sample needs none (and may have none).
 --   * Each checkpoint differs from the one before it, and none is ever changed or deleted.
 --   * A run names the Draft's latest checkpoint at or before the revision it ran. Only sample changes advance a
---     Draft without a checkpoint, and a sample never runs, so that checkpoint is exactly what ran; and every
---     Mapping version the run's composition names must be the checkpoint's.
+--     Draft without a checkpoint, and a sample never runs, so that checkpoint is exactly what ran. The run's
+--     composition must agree: every Mapping version it names is the checkpoint's, and none is left out that the
+--     checkpoint has applied to a step connected from its Input.
 --
 -- Code deployed before this can read and run Workflows as before, but its saves and Applies are refused at
 -- commit (it keeps no checkpoint), changing nothing. Apply this together with the application that does.
@@ -224,6 +225,20 @@ BEGIN
       AND NOT s.mappings @> jsonb_build_array(jsonb_build_object('stepId', c -> 'id', 'mappingId', c -> 'mapping' -> 'mappingId', 'version', c -> 'mapping' -> 'version'))
   ) THEN
     RAISE EXCEPTION 'What ran isn''t what save % of Workflow % holds', s.id, NEW.workflow_id
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  -- And none is left out: each Mapping version the checkpoint applied to a step that runs, following its own
+  -- connections from its Input, is in the composition. (A step that isn't connected doesn't run, so isn't asked for.)
+  IF jsonb_typeof(NEW.composition) = 'array' AND EXISTS (
+    WITH RECURSIVE reached(id) AS (
+      SELECT step ->> 'id' FROM jsonb_array_elements(s.graph -> 'steps') step WHERE step ->> 'kind' IN ('input', 'example')
+      UNION
+      SELECT c ->> 'target' FROM reached JOIN jsonb_array_elements(s.graph -> 'connections') c ON c ->> 'source' = reached.id
+    )
+    SELECT 1 FROM jsonb_array_elements(s.mappings) m JOIN reached ON reached.id = m ->> 'stepId'
+    WHERE NOT NEW.composition @> jsonb_build_array(jsonb_build_object('id', m -> 'stepId', 'mapping', jsonb_build_object('mappingId', m -> 'mappingId', 'version', m -> 'version')))
+  ) THEN
+    RAISE EXCEPTION 'What ran leaves out a Mapping that save % of Workflow % applies', s.id, NEW.workflow_id
       USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   NEW.save_id := s.id;

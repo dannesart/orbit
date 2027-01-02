@@ -259,6 +259,43 @@ describe('Which save a run ran', () => {
     const other = c!.composition.map((s) => (s.mapping ? { ...s, mapping: { ...s.mapping, version: 2 } } : s))
     await expect(insert(other)).rejects.toThrow(/isn't what save .* holds/)
   })
+
+  it('refuses a run, or a Test run, that leaves out a Mapping its save applies to a connected step', async () => {
+    const w = await world()
+    await w.save(w.olive)
+    await w.apply(w.mia, 'firstName')
+    const ran = await w.run()
+    type Step = { id: string; kind: string; source?: string; mapping?: unknown }
+    const [c] = await w.db<{ composition: Step[]; steps: unknown[] }[]>`SELECT composition, steps FROM orbit.executions WHERE id = ${ran.id}`
+    const run = (composition: Step[]) => w.db`
+      INSERT INTO orbit.executions ${w.db({ workspace_id: w.ws, workflow_id: w.workflow, workflow_revision: ran.revision, workflow_name: 'Badges', started_by: w.mia.id, outcome: 'succeeded', composition: w.db.json(composition as never), steps: w.db.json(c!.steps.slice(0, composition.length) as never) } as never)}`
+    const testRun = (composition: Step[]) => w.db`
+      INSERT INTO orbit.test_runs ${w.db({ workspace_id: w.ws, workflow_id: w.workflow, scope: 'suite', workflow_revision: ran.revision, workflow_name: 'Badges', composition: w.db.json(composition.map((s) => (s.kind === 'input' ? { ...s, source: 'test_case' } : s)) as never), intended: 1, started_by: w.mia.id } as never)}`
+    const isTransform = (s: Step) => s.id === w.transform
+    for (const [how, without] of [
+      ['said to have none', c!.composition.map((s) => (isTransform(s) ? { ...s, mapping: null } : s))],
+      ['not said', c!.composition.map((s) => { const { mapping, ...rest } = s; return isTransform(s) ? rest : s })],
+      ['its whole step left out', c!.composition.filter((s) => !isTransform(s))],
+    ] as const) {
+      await expect(run(without), how).rejects.toThrow(/leaves out a Mapping that save .* applies/)
+      await expect(testRun(without), how).rejects.toThrow(/leaves out a Mapping that save .* applies/)
+    }
+    await run(c!.composition) // whole: recorded
+  })
+
+  it('asks for no Mapping of a step that isn’t connected, nor one a connected step doesn’t have yet', async () => {
+    const w = await world()
+    await w.save(w.olive)
+    const unfinished = await w.run() // its Transform has no Mapping: that run stops there, and is recorded
+    expect(unfinished).toMatchObject({ outcome: 'failed', save: { id: (await w.history())[0]!.id } })
+    await w.apply(w.mia, 'firstName')
+    const whole = w.graph()
+    const aside = await w.save(w.olive, { graph: { ...whole, connections: [{ source: w.start, target: w.console }] } })
+    expect(aside).toMatchObject({ ok: true })
+    expect((await w.rows()).at(-1)!.mappings).toHaveLength(1) // still the save's
+    const ran = await w.run()
+    expect(ran.save!.id).toBe((await w.history())[0]!.id)
+  })
 })
 
 describe('What the database holds, whatever code writes', () => {
