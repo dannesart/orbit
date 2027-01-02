@@ -5,7 +5,7 @@ A **Test run** challenges a Workflow with its Test cases through Orbit's real ex
 ## What a run challenges
 
 - **The whole Test suite, or one Test case.** A single-case run is a run of its own with exactly one result.
-- **The Workflow as saved,** frozen exactly as a run freezes it: its path from its Input, each Feature version, and each Transform step's applied Mapping version. A draft never runs.
+- **The Workflow as saved,** frozen exactly as a run freezes it: its path from its Input, each Feature version, and each Transform step's applied Mapping version. A draft never runs. The run records exactly which save that was, as the Executions it makes do ([workflows.md](workflows.md#which-save-a-run-ran)).
 - **Each Test case at its current revision.** Everything is read in one snapshot: the saved draft, the frozen composition, and the current revision of every Test case the run sets out to run. A Test case or the Workflow saved while a run is under way never changes what it ran.
 
 ## Through the real boundary

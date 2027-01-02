@@ -9,6 +9,7 @@ import type { WorkflowGraph } from '#shared/features/workflowGraph'
 import { SQL_MAY, type Standing, mayEditWorkflowDraft } from './authority'
 import type { Db, Queryable } from './db'
 import { workspaceVersions } from './definitions'
+import { keepSave } from './workflowSaves'
 import { type Role, isOrbitId, lockStanding } from './workspaces'
 
 /**
@@ -102,16 +103,17 @@ interface StepFound { createdBy: string; feature: FeatureRef; implementation: Ma
 
 /**
  * The step, from its Workflow's current draft: a Feature step whose exact version is configured by a
- * Mapping. `lock`: the draft is held (FOR SHARE) until commit, so the step can't change meanwhile.
+ * Mapping. `lock`: the draft is held until commit, so the step can't change meanwhile: 'share' to read it
+ * (saving a Mapping's draft), 'update' to change it too (Apply, which is a save of the Workflow).
  */
-async function readStep(db: Queryable, workspaceId: string, workflowId: string, stepId: string, lock: boolean): Promise<StepFound | StepProblem> {
+async function readStep(db: Queryable, workspaceId: string, workflowId: string, stepId: string, lock: 'share' | 'update' | null): Promise<StepFound | StepProblem> {
   if (!isOrbitId(workflowId)) return { ok: false, reason: 'not_found' }
   const [row] = lock
     ? await db<{ createdBy: string; graph: WorkflowGraph }[]>`
         SELECT wf.created_by AS "createdBy", d.graph
         FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
         WHERE wf.id = ${workflowId} AND wf.workspace_id = ${workspaceId}
-        FOR SHARE OF d`
+        ${lock === 'update' ? db`FOR UPDATE OF d` : db`FOR SHARE OF d`}`
     : await db<{ createdBy: string; graph: WorkflowGraph }[]>`
         SELECT wf.created_by AS "createdBy", d.graph
         FROM orbit.workflows wf JOIN orbit.workflow_drafts d ON d.workflow_id = wf.id AND d.workspace_id = wf.workspace_id
@@ -238,7 +240,7 @@ export async function getTransformConfiguration(
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const actor = await standing(tx, userId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' } as const
-    const step = await readStep(tx, workspaceId, workflowId, stepId, false)
+    const step = await readStep(tx, workspaceId, workflowId, stepId, null)
     if ('ok' in step) return step
     return { ok: true, configuration: await readView(tx, actor, workspaceId, workflowId, stepId, step) } as const
   })
@@ -345,7 +347,7 @@ export async function saveMappingDraft(
   return db.begin(async (tx): Promise<SaveMappingDraftResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
-    const step = await readStep(tx, workspaceId, workflowId, stepId, true)
+    const step = await readStep(tx, workspaceId, workflowId, stepId, 'share')
     if ('ok' in step) return step
     if (!mayEditWorkflowDraft(actor, step.createdBy)) return { ok: false, reason: 'forbidden' }
     // The contracts it names: this workspace's own exact versions, never another's (the database holds that too).
@@ -396,6 +398,9 @@ export async function saveMappingDraft(
  * first version when it's new), a new version only when its properties differ from its latest (order is
  * presentation), and the step pointed at that exact version. Earlier versions stay exactly as they
  * were. Nothing to apply (it's exactly what's applied) changes nothing and succeeds.
+ *
+ * What a Workflow does changes with it, so it's a save of the Workflow: the draft's revision advances
+ * and its Save history keeps exactly what's applied now, in the same transaction (migration 028).
  */
 export async function applyMapping(
   db: Db, actorId: string, workspaceId: string, workflowId: string, stepId: string, input: { basedOn?: unknown },
@@ -407,7 +412,7 @@ export async function applyMapping(
   return db.begin(async (tx): Promise<ApplyMappingResult> => {
     const actor = await lockStanding(tx, actorId, workspaceId)
     if (!actor) return { ok: false, reason: 'not_found' }
-    const step = await readStep(tx, workspaceId, workflowId, stepId, true)
+    const step = await readStep(tx, workspaceId, workflowId, stepId, 'update')
     if ('ok' in step) return step
     if (!mayEditWorkflowDraft(actor, step.createdBy)) return { ok: false, reason: 'forbidden' }
     const current = await readConfiguration(tx, workspaceId, workflowId, stepId, true)
@@ -462,6 +467,15 @@ export async function applyMapping(
         AND w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${may}
       RETURNING c.id`
     if (!pointed) return { ok: false, reason: 'forbidden' }
+    const [advanced] = await tx<{ revision: number }[]>`
+      UPDATE orbit.workflow_drafts d SET revision = d.revision + 1, updated_by = m.user_id
+      FROM orbit.workflows wf JOIN orbit.workspaces w ON w.id = wf.workspace_id JOIN orbit.memberships m ON m.workspace_id = w.id
+      WHERE d.workflow_id = ${workflowId} AND wf.id = d.workflow_id AND wf.workspace_id = d.workspace_id
+        AND w.id = ${workspaceId} AND m.user_id = ${actorId} AND ${may}
+      RETURNING d.revision`
+    // (Everything above is already written: only undoing it all would do, and it was allowed a statement ago.)
+    if (!advanced) throw new Error('Apply couldn’t be kept in the Workflow’s Save history')
+    await keepSave(tx, workspaceId, workflowId)
     return { ok: true, changed: true, configuration: await readView(tx, actor, workspaceId, workflowId, stepId, step) }
   })
 }

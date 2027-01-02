@@ -1,7 +1,7 @@
 <!--
   A Workflow's identity, above each of its own places, the same in each: it belongs to the Workflow,
-  not to the place. What it is (name, description), its draft as saved (a draft revision, never a
-  published version), editing its details (for those who may: a pencil, beside Open Designer, opening
+  not to the place. What it is (name, description), its draft as saved (and when, never as a
+  published version) with its Save history beside that, editing its details (for those who may: a pencil, beside Open Designer, opening
   the details by themselves and returning here), its way onward (Open Designer, where it's built,
   primary), and the way between its places: Overview, Test suite, Executions. Its actions stay put from
   place to place: the same ones, in the same order, styled alike; only the current place changes. An
@@ -16,6 +16,7 @@ import type { WorkflowDetail } from '~~/server/utils/workflows'
 import { designerPath, testSuitePath, workflowDetailsPath, workflowPath, workflowRunsPath } from './library'
 import { savedWords } from './overview'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
+import SaveHistory from './SaveHistory.vue'
 import WorkflowTile from './WorkflowTile.vue'
 
 const props = defineProps<{
@@ -48,9 +49,13 @@ const tab = 'inline-flex h-9 shrink-0 items-center justify-center rounded-full p
       <div class="min-w-0">
         <h1 class="page-title [overflow-wrap:anywhere]" data-overview-name>{{ workflow.draft.name }}</h1>
         <p v-if="workflow.draft.description" class="mt-1 max-w-2xl text-pretty text-slate-600 [overflow-wrap:anywhere]" data-overview-description>{{ workflow.draft.description }}</p>
-        <p class="mt-1.5 text-sm text-slate-500" data-overview-saved>
-          {{ savedWords(workflow.draft.revision, workflow.draft.updatedAt) }} · made by {{ madeBy }}
-        </p>
+        <!-- The clock stays with the words before it, wherever they wrap -->
+        <div class="mt-1 text-sm text-slate-500">
+          <p class="inline" data-overview-saved>{{ savedWords(workflow.draft.updatedAt) }} ·</p>{{ ' ' }}<span class="inline-block">
+            made by {{ madeBy }}
+            <SaveHistory class="align-middle" :workspace-id="workspaceId" :workflow-id="workflow.id" :name="workflow.draft.name" />
+          </span>
+        </div>
       </div>
     </div>
     <nav

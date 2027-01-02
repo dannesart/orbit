@@ -63,7 +63,7 @@ describe('two saves of one draft at once', () => {
     const won = results.filter((r) => r.ok)
     const lost = results.filter((r) => !r.ok)
     expect(won).toHaveLength(1)
-    expect(lost).toEqual([{ ok: false, reason: 'stale', latest: 2, problems: [expect.stringContaining('revision 2')] }])
+    expect(lost).toEqual([{ ok: false, reason: 'stale', latest: 2, problems: [expect.stringContaining('was saved after you opened it')] }])
     // Exactly one revision was made, and it's entirely the winner's: nothing merged.
     const saved = await w.draft()
     expect(saved.revision).toBe(2)

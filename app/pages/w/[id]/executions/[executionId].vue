@@ -56,7 +56,8 @@ const passThrough = (s: ExecutionStep) => !!s.feature && resolveFeature(s.featur
 const label = (r: { id: string; version: number } | undefined | null) => (r ? e.value?.labels[`${r.id}@${r.version}`] ?? `v${r.version}` : '')
 /** What it had, by name: the top-level properties of what it handed on (names only: no values are kept). */
 const had = (s: ExecutionStep) => (s.present ?? []).filter((p) => p.length === 1).map((p) => p[0])
-const changed = computed(() => !!e.value && (!e.value.now || e.value.now.revision !== e.value.revision))
+/** Saved since, or gone. A run from before Save history is tied to no save, so that can't be said of it, and isn't. */
+const changed = computed(() => !!e.value && (!e.value.now || (!!e.value.save && e.value.now.saveId !== e.value.save.id)))
 
 const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: 'text-amber-800', not_reached: 'text-slate-400' } as const
 </script>
@@ -84,9 +85,10 @@ const tone = { succeeded: 'text-emerald-700', failed: 'text-red-700', refused: '
           <NuxtLink v-if="e.now" :to="newExecutionPath(ws.id, e.workflow.id)" class="btn-primary btn-compact" aria-describedby="run-again-means" data-run-again>Run again</NuxtLink>
         </div>
       </header>
-      <p v-if="changed && e.now" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow has been saved since this run. This is what ran then (revision {{ e.revision }}).</p>
-      <p v-else-if="changed" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow this ran is no longer here.</p>
-      <p v-if="e.now" id="run-again-means" class="mt-1 text-sm text-slate-500" :class="{ 'mt-4': !changed }" data-run-again-means>Run again starts a new execution of the Workflow as it’s saved now, with what you give it then. This one stays as it ran.</p>
+      <p v-if="changed && !e.now" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow this ran is no longer here.</p>
+      <p v-else-if="!e.save" class="mt-4 text-sm text-slate-500" data-execution-before-history>This ran before Save history began, so Orbit can’t say which save it was. What ran is exactly as recorded here.</p>
+      <p v-else-if="changed" class="mt-4 text-sm text-slate-500" data-execution-changed>The Workflow has been saved since this run. This is what ran then, as saved {{ momentOf(e.save.savedAt) }}.</p>
+      <p v-if="e.now" id="run-again-means" class="mt-1 text-sm text-slate-500" :class="{ 'mt-4': !changed && e.save }" data-run-again-means>Run again starts a new execution of the Workflow as it’s saved now, with what you give it then. This one stays as it ran.</p>
 
       <!-- What entered the Workflow, and what came out of it -->
       <div v-if="ends" class="mt-6 flex flex-col gap-2" data-execution-values>

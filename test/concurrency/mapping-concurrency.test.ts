@@ -114,3 +114,71 @@ describe('applying while the step is removed from its Workflow', () => {
     expect(await w.versions()).toEqual([])
   })
 })
+
+describe('applying and saving the Workflow’s design at once (Save history, migration 028)', () => {
+  const graphOf = (step: string, x = 0) => ({ steps: [{ id: step, kind: 'feature', feature: { id: 'orbit.transform', version: 1 }, position: { x, y: 0 } }], connections: [] })
+  const kept = async (workflow: string) => (await pg.admin<{ revision: number; x: number; version: number | null; by: string }[]>`
+    SELECT draft_revision AS revision, (graph #>> '{steps,0,position,x}')::int AS x, (mappings #>> '{0,version}')::int AS version, saved_by AS by
+    FROM orbit.workflow_saves WHERE workflow_id = ${workflow} ORDER BY draft_revision`).map((r) => ({ ...r }))
+
+  it('the Apply first: the save waits, then keeps both, in two saves, and is told what was applied', async () => {
+    const w = await world()
+    await w.save(A, w.S, null)
+    await X.sql`BEGIN`
+    await X.sql`SELECT 1 FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow} FOR UPDATE`
+    const apply = w.apply(A, w.S, 1)
+    await pg.waitsFor(A, X)
+    const design = saveWorkflowDraft(B.sql, w.O.id, w.ws, w.workflow, { basedOn: 2, name: 'Badges', description: '', graph: graphOf(w.step, 40) })
+    await pg.waitsFor(B, A)
+    await X.sql`ROLLBACK`
+    expect(await apply).toMatchObject({ ok: true, changed: true })
+    expect(await design).toMatchObject({ ok: true, changed: true, appliedMeanwhile: [{ stepId: w.step, version: 1, by: { you: false, name: 'steward' } }] })
+    expect((await kept(w.workflow)).slice(1)).toEqual([
+      { revision: 2, x: 0, version: null, by: w.O.id }, { revision: 3, x: 0, version: 1, by: w.S.id }, { revision: 4, x: 40, version: 1, by: w.O.id },
+    ])
+  })
+
+  it('the save first: the Apply waits, then applies to the design as saved', async () => {
+    const w = await world()
+    await w.save(A, w.S, null)
+    await X.sql`BEGIN`
+    await X.sql`SELECT 1 FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow} FOR UPDATE`
+    const design = saveWorkflowDraft(B.sql, w.O.id, w.ws, w.workflow, { basedOn: 2, name: 'Badges', description: '', graph: graphOf(w.step, 40) })
+    await pg.waitsFor(B, X)
+    const apply = w.apply(A, w.S, 1)
+    await pg.waitsFor(A, B)
+    await X.sql`ROLLBACK`
+    expect(await design).toMatchObject({ ok: true, appliedMeanwhile: [] })
+    expect(await apply).toMatchObject({ ok: true, changed: true })
+    expect((await kept(w.workflow)).slice(2)).toEqual([{ revision: 3, x: 40, version: null, by: w.O.id }, { revision: 4, x: 40, version: 1, by: w.S.id }])
+  })
+
+  it('the Apply first, and the save removes its step: refused, and the applied Mapping stays', async () => {
+    const w = await world()
+    await w.save(A, w.S, null)
+    await X.sql`BEGIN`
+    await X.sql`SELECT 1 FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow} FOR UPDATE`
+    const apply = w.apply(A, w.S, 1)
+    await pg.waitsFor(A, X)
+    const removal = saveWorkflowDraft(B.sql, w.O.id, w.ws, w.workflow, { basedOn: 2, name: 'Badges', description: '', graph: { steps: [], connections: [] } })
+    await pg.waitsFor(B, A)
+    await X.sql`ROLLBACK`
+    expect(await apply).toMatchObject({ ok: true })
+    expect(await removal).toMatchObject({ ok: false, reason: 'stale' })
+    expect((await kept(w.workflow)).at(-1)).toMatchObject({ version: 1 })
+  })
+
+  it('saves of designs and Mapping drafts, and Applies, all at once: no deadlock, and nothing that changed goes unkept', async () => {
+    const w = await world()
+    await w.save(A, w.S, null)
+    const [C, D] = [await pg.session('five'), await pg.session('six')]
+    const mix = async (round: number) => Promise.all([
+      saveWorkflowDraft(A.sql, w.O.id, w.ws, w.workflow, { basedOn: 2, name: 'Badges', description: '', graph: graphOf(w.step, round + 1) }),
+      w.apply(B, w.S, 1), w.save(C, w.O, 1, `r${round}`), w.apply(D, w.O, 1),
+    ])
+    for (let i = 0; i < 5; i++) await mix(i) // (any of them may be told it's stale: none may fail)
+    const [d] = await pg.admin<{ revision: number }[]>`SELECT revision FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow}`
+    const all = await kept(w.workflow)
+    expect(all.map((s) => s.revision)).toEqual(Array.from({ length: d!.revision }, (_, i) => i + 1))
+  })
+})

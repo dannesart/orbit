@@ -22,6 +22,7 @@ import type { Issue } from '../shared/features/definitions'
 import type { Expectation } from '../shared/features/testCases'
 import { OBSERVED_ISSUES_BYTES, type Seen, judge } from '../shared/features/testResults'
 import { utf8Bytes } from '../shared/features/exactJson'
+import { standInForSaveHistory } from './before-save-history'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>> // as orbit_app, as the server runs
@@ -111,7 +112,7 @@ async function world(db = sql()) {
         (SELECT count(*)::int FROM orbit.executions WHERE workspace_id = ${ws}) AS executions`
     return c!
   }
-  return { db, ws, owner, maker, member, outsider, person1, person2, badge1, workflow, start, transform, graph, saveWorkflow, applyProperties, write, run, counts, revision: () => revision }
+  return { db, ws, owner, maker, member, outsider, person1, person2, badge1, workflow, start, transform, graph, saveWorkflow, applyProperties, write, run, counts, latest: async () => (await db<{ revision: number }[]>`SELECT revision FROM orbit.workflow_drafts WHERE workflow_id = ${workflow}`)[0]!.revision }
 }
 
 /** The suite most tests challenge: one of each kind of outcome. */
@@ -136,7 +137,7 @@ describe('Running a Workflow’s Test suite', () => {
     const run = r.run
     expect(run.scope).toBe('suite')
     expect(run.intended).toBe(6)
-    expect(run.workflow).toEqual({ revision: w.revision(), name: 'Badges' })
+    expect(run.workflow).toEqual({ revision: await w.latest(), name: 'Badges' })
     expect(run.results.map((x) => [x.testCase.id, x.testCase.revision, x.verdict, x.observed.kind])).toEqual([
       [c.ada, 1, 'passed', 'executed'],
       [c.nameless, 1, 'passed', 'refused'],
@@ -269,7 +270,7 @@ describe('Results stay as recorded, and say whether they’re still current', ()
     const recorded = await getTestRun(w.db, w.member.id, w.ws, w.workflow, first.run.id)
     const status = async () => (await testStatus(w.db, w.member.id, w.ws, w.workflow))!
     let s = await status()
-    expect(s.now).toEqual({ runnable: true, revision: w.revision() })
+    expect(s.now).toEqual({ runnable: true, revision: await w.latest() })
     expect(s.testCases.every((t) => t.latest?.runId === first.run.id && t.latest.current.testCase && t.latest.current.composition)).toBe(true)
     expect(s.suite).toEqual({ runId: first.run.id, startedAt: first.run.startedAt, outcome: 'failed', intended: 6, counts: first.run.counts, covers: { composition: true, missing: [], changed: [], whole: true } })
     expect(s.suite!.counts).toEqual({ passed: 3, failed: 2, notRun: 1 }) // how its results came out, as the run itself says
@@ -277,7 +278,7 @@ describe('Results stay as recorded, and say whether they’re still current', ()
     // Moving a step and renaming the Workflow make a new draft revision, and change nothing that runs.
     await w.saveWorkflow(w.graph({ x: 120 }), 'Badges for everyone')
     s = await status()
-    expect(s.now).toEqual({ runnable: true, revision: w.revision() })
+    expect(s.now).toEqual({ runnable: true, revision: await w.latest() })
     expect(s.testCases.every((t) => t.latest!.current.composition && t.latest!.workflowRevision === first.run.workflow.revision)).toBe(true)
     expect(s.suite!.covers.whole).toBe(true)
 
@@ -484,7 +485,7 @@ describe('What the database holds, whatever code writes', () => {
         .toMatch(/test_results_test_case|has no revision 1 here/)
     }
     expect(await message(root.sql`INSERT INTO orbit.test_runs (workspace_id, workflow_id, scope, workflow_revision, workflow_name, composition, intended, started_by)
-      VALUES (${r.ws}, ${other.workflow}, 'suite', 1, 'x', ${root.sql.json(r.run.composition as never)}, 1, ${r.member.id})`)).toMatch(/test_runs_workflow/)
+      VALUES (${r.ws}, ${other.workflow}, 'suite', 1, 'x', ${root.sql.json(r.run.composition as never)}, 1, ${r.member.id})`)).toMatch(/has no save that a run of its revision 1 could have run/)
   })
 
   it('says false, never unknown, for every malformed shape: no NULL lets one through, and none raises', async () => {
@@ -624,6 +625,7 @@ describe('What the database holds, whatever code writes', () => {
     const old = await startTestDatabase({ upTo: '023_test_cases.sql' })
     try {
       const db = old.sql
+      await standInForSaveHistory(db)
       const w = await world(db)
       await suite(w)
       const manual = await startExecution(db, w.member.id, w.ws, w.workflow, { definition: w.person1, value: ADA, source: 'manual' })
@@ -647,6 +649,7 @@ describe('What the database holds, whatever code writes', () => {
       expect(await migrate(db, { upTo: '024_test_runs.sql' })).toEqual(['024_test_runs.sql'])
       expect(await migrate(db, { upTo: '024_test_runs.sql' })).toEqual([])
       expect(await facts()).toEqual(before)
+      await standInForSaveHistory(db)
       // And exactly what it adds to the two existing tables.
       expect(await db`SELECT k.conname, pg_get_constraintdef(k.oid) AS def FROM pg_constraint k WHERE k.conname = ANY(${ADDED_CONSTRAINTS}) ORDER BY 1`).toEqual([
         { conname: 'executions_from_tests_are_results', def: 'TRIGGER DEFERRABLE INITIALLY DEFERRED' },

@@ -17,8 +17,9 @@
   which you're looking at. Unsaved edits are protected like any unsaved work (definitions/leaving.ts):
   leaving, reloading, closing the tab and signing out ask first; a save that's with the server holds
   them; a failed or refused save keeps every edit, and edits made while a save is with the server stay
-  (as unsaved changes to the revision it makes). If someone else saved meanwhile, nothing is merged:
-  you choose to load the latest, and the Designer holds still until it's here.
+  (as unsaved changes to what it saved). If someone else saved meanwhile, nothing is merged: you choose
+  to load the latest, and the Designer holds still until it's here. If they only applied a Mapping, it's
+  kept, your save goes through, and that's said quietly.
 
   How each step stands is said only once it's known: while the Definitions or the Mappings' summaries
   are on their way, the cards say they're loading; if they couldn't be loaded, they say that.
@@ -27,6 +28,7 @@
 import type { WorkflowDetail } from '~~/server/utils/workflows'
 import DiscardDialog from '~/definitions/DiscardDialog.vue'
 import { createLeaveGuard } from '~/definitions/leaving'
+import { momentOf } from '~/executions/words'
 import { type DraftSaved, createDraftEditor } from './draftEditor'
 import { workflowPath, workflowsKey } from './library'
 import {
@@ -39,6 +41,7 @@ import { definitionCatalogue } from '~/definitions/catalogue'
 import { catalogueKey } from '~/definitions/library'
 import CanvasToolbar from './CanvasToolbar.vue'
 import SamplePanel from './SamplePanel.vue'
+import SaveDraftButton from './SaveDraftButton.vue'
 import StepCatalogue from './StepCatalogue.vue'
 import StepIcon from './StepIcon.vue'
 import StepInspector from './StepInspector.vue'
@@ -58,18 +61,17 @@ const editor = createDraftEditor({
   // (A plain string: the typed router would otherwise narrow this path to its GET.)
   save: (request) => $fetch<DraftSaved>(`${url}/draft` as string, { method: 'PUT', body: request }),
 })
-const { saved, name, description, graph, saving, stale, dirty, shown, ready, status } = editor
+const { saved, name, description, graph, saving, stale, dirty, commentable, shown, ready, status } = editor
 const mayEdit = computed(() => saved.value.mayEdit)
 /** Whether the draft can be changed right now: not while the latest is on its way (see loadLatest). */
 const editable = computed(() => mayEdit.value && !loadingLatest.value)
 const title = computed(() => name.value.trim() || saved.value.draft.name)
 useHead({ title: () => `${saved.value.draft.name} · ${props.workspace.name} · Orbit` })
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const standing = computed(() => {
   if (status.value === 'saving') return 'Saving…'
   if (status.value === 'unsaved') return 'Unsaved changes'
-  return mayEdit.value ? `Draft, revision ${saved.value.draft.revision}` : 'Draft · view only'
+  return mayEdit.value ? `Draft, saved ${momentOf(saved.value.draft.updatedAt)}` : 'Draft · view only'
 })
 const madeBy = computed(() => (saved.value.createdBy.you ? 'you' : saved.value.createdBy.name ?? 'someone in this workspace'))
 
@@ -104,10 +106,26 @@ onBeforeUnmount(() => {
 watch(saving, (now) => { if (!now) held.value = false })
 watch(dirty, (now) => { if (now) guard.rearm() })
 
-async function save() {
-  const answer = await editor.submit()
-  if (answer) clearNuxtData(workflowsKey(props.workspace.id)) // the Library asks again next time
+async function save(comment?: string): Promise<boolean> {
+  meanwhile.value = null
+  const answer = await editor.submit(comment)
+  if (!answer) return false
+  clearNuxtData(workflowsKey(props.workspace.id)) // the Library asks again next time
+  if (answer.appliedMeanwhile?.length) {
+    void refreshMappings()
+    acknowledge(answer.appliedMeanwhile.map((a) => `${a.by.name ?? 'Someone'} applied Mapping v${a.version} to ${stepLabel(graph.value, a.stepId)}`).join('. '))
+  }
+  return true
 }
+/** What others applied while this was being edited, kept with the save: said quietly, then it goes. */
+const meanwhile = ref<string | null>(null)
+let meanwhileTimer: ReturnType<typeof setTimeout> | undefined
+function acknowledge(what: string) {
+  meanwhile.value = `${what} while you were editing. It’s kept.`
+  clearTimeout(meanwhileTimer)
+  meanwhileTimer = setTimeout(() => { meanwhile.value = null }, 12_000)
+}
+onBeforeUnmount(() => clearTimeout(meanwhileTimer))
 
 // --- The graph: every change is one of Orbit's graph edits, kept here until Save draft ---
 const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
@@ -381,8 +399,8 @@ async function loadLatest() {
         >
           <WorkspaceNavIcon name="back" class="size-5" />
         </NuxtLink>
-        <span class="mx-1 h-6 w-px shrink-0 bg-slate-900/10" aria-hidden="true" />
-        <div class="min-w-0 px-2">
+        <span class="mx-1 h-6 w-px shrink-0 bg-slate-900/10 max-[22.5rem]:hidden" aria-hidden="true" />
+        <div class="min-w-0 px-2 max-[22.5rem]:px-0">
           <h1 class="truncate text-sm font-semibold text-slate-900" data-workflow-name>{{ title }}</h1>
           <p class="truncate text-xs text-slate-500" aria-live="polite" data-draft-status="status">
             <span class="hidden sm:inline">{{ workspace.name }} · </span>
@@ -408,11 +426,7 @@ async function loadLatest() {
         <button v-if="mayEdit && dirty" type="button" class="btn-icon btn-compact rounded-full" aria-label="Revert to the saved draft" title="Revert to the saved draft" :disabled="loadingLatest" data-revert-all @click="revertAll">
           <StepIcon name="undo" class="size-4" />
         </button>
-        <button v-if="mayEdit" type="button" class="btn-primary btn-compact ml-1 rounded-full" :disabled="!ready" data-save-draft @click="save" :aria-busy="saving">
-          <Spinner v-if="saving" />
-          <template v-if="saving">Saving…</template>
-          <template v-else><span class="sm:hidden">Save</span><span class="hidden sm:inline">Save draft</span></template>
-        </button>
+        <SaveDraftButton v-if="mayEdit" :ready="ready" :saving="saving" :commentable="commentable" :save="save" />
       </div>
     </header>
 
@@ -444,7 +458,7 @@ async function loadLatest() {
             <ul class="flex flex-col gap-1"><li v-for="p in shown" :key="p">{{ p }}</li></ul>
             <p v-if="latestFailed">The latest draft couldn’t be loaded. Your changes are still here.</p>
             <button v-if="stale !== null" type="button" class="link mt-2 text-sm" :disabled="loadingLatest" data-load-latest @click="dirty ? (confirmingLatest = true) : loadLatest()">
-              {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
+              {{ loadingLatest ? 'Loading…' : 'Load the latest' }}
             </button>
           </div>
           <p v-if="held && saving" class="mt-3 text-sm text-slate-600 sm:hidden">Still saving. You can leave once Orbit has answered.</p>
@@ -464,8 +478,8 @@ async function loadLatest() {
           <p class="text-xs text-slate-500">Only its maker, the owner and stewards can change it.</p>
         </dl>
         <dl class="mt-5 grid gap-1 border-t border-slate-100 pt-4 text-xs text-slate-500" data-workflow-facts>
-          <div class="flex gap-1"><dt>Draft:</dt><dd>revision {{ saved.draft.revision }}, saved {{ when(saved.draft.updatedAt) }}</dd></div>
-          <div class="flex gap-1"><dt>Made by</dt><dd>{{ madeBy }}, {{ when(saved.createdAt) }}</dd></div>
+          <div class="flex gap-1"><dt>Draft saved</dt><dd>{{ momentOf(saved.draft.updatedAt) }}</dd></div>
+          <div class="flex gap-1"><dt>Made by</dt><dd>{{ madeBy }}, {{ momentOf(saved.createdAt) }}</dd></div>
         </dl>
       </div>
     </aside>
@@ -479,6 +493,11 @@ async function loadLatest() {
         <span class="min-w-0 flex-1">{{ refusal }}</span>
         <button type="button" class="btn-icon btn-sm rounded-full" aria-label="Dismiss" @click="refusal = null"><StepIcon name="close" class="size-3.5" /></button>
       </p>
+      <!-- What others applied meanwhile, kept with this save -->
+      <p v-if="meanwhile" class="pointer-events-auto flex max-w-[min(34rem,100%)] animate-rise items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/95 py-1.5 pr-1.5 pl-4 text-xs text-slate-600 shadow-float backdrop-blur-md" role="status" data-applied-meanwhile>
+        <span class="min-w-0 flex-1">{{ meanwhile }}</span>
+        <button type="button" class="btn-icon btn-sm rounded-full" aria-label="Dismiss" @click="meanwhile = null"><StepIcon name="close" class="size-3.5" /></button>
+      </p>
       <div
         v-if="shown.length || held || latestFailed"
         id="workflow-problems"
@@ -491,7 +510,7 @@ async function loadLatest() {
         <p v-if="latestFailed">The latest draft couldn’t be loaded. Your changes are still here.</p>
         <p v-if="held && saving" class="text-slate-600" data-still-saving>Still saving. You can leave once Orbit has answered.</p>
         <button v-if="stale !== null" type="button" class="link mt-2 text-sm" :disabled="loadingLatest" data-load-latest @click="dirty ? (confirmingLatest = true) : loadLatest()">
-          {{ loadingLatest ? 'Loading…' : `Load the latest (revision ${stale})` }}
+          {{ loadingLatest ? 'Loading…' : 'Load the latest' }}
         </button>
       </div>
       <CanvasToolbar
@@ -536,7 +555,7 @@ async function loadLatest() {
     <DiscardDialog
       :open="confirmingLatest"
       title="Load the latest draft?"
-      :text="`It replaces your unsaved changes here with revision ${stale}.`"
+      text="It replaces your unsaved changes here."
       confirm="Load the latest"
       @stay="confirmingLatest = false"
       @discard="loadLatest"

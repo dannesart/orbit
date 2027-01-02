@@ -4,7 +4,7 @@ An **Execution** is one run of a Workflow, from start to outcome, and the record
 
 ## What runs
 
-- **The Workflow as saved.** Its saved draft runs, never unsaved work in someone's Designer. The run records which draft revision it was.
+- **The Workflow as saved.** Its saved draft runs, never unsaved work in someone's Designer. The run records exactly which save it was ([workflows.md](workflows.md#which-save-a-run-ran)).
 - **From its Input, with a Value it's given, along its connections.** The path starts at the Workflow's Input and follows each connection. Steps not on that path aren't part of the run. The run starts with a Value supplied when it starts (today, given by hand), for exactly the Definition version the Input expects ([workflow-input.md](workflow-input.md)). A Workflow with no Input, an Input that doesn't say what it starts with, or nothing connected after it has nothing to run: Orbit says so and records nothing. So does a Value for another version than the Input expects now, or one the boundary refuses.
 - **Exact versions, frozen.** Each step runs its exact Feature version. Each Transform step runs exactly the Mapping version it has **applied**: a Mapping draft never runs, and a step with nothing applied doesn't run. The run's record freezes all of this as references:
   - the step order;
@@ -73,7 +73,7 @@ A "running" state, waiting, retrying, resuming and recovery from interruption ar
 
 When the app gets no clear answer to running (no response, or a server error), it doesn't say nothing ran: the run may have been recorded. It sends the person to Executions before they try again.
 
-**A Workflow's runs.** A Workflow has its own Executions place (`/w/:id/workflows/:workflowId/executions`): its own runs, newest first, each with the saved draft revision that ran. Its Overview shows only its latest run, with the way there. The workspace's Executions can still be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. One list everywhere (`app/executions/ExecutionsList.vue`), filtered by the server: never counted or kept apart. Its toolbar, as the Test suite's: how many runs the list holds to the left, once it has answered ("Latest 50 Executions" when it holds as many as a list shows: never a total), and Run to the right, the manual start with this Workflow chosen. Run is there before it has run, and while its runs load or if they couldn't be loaded.
+**A Workflow's runs.** A Workflow has its own Executions place (`/w/:id/workflows/:workflowId/executions`): its own runs, newest first, each with the save that ran, or that it's from before Save history. Its Overview shows only its latest run, with the way there. The workspace's Executions can still be narrowed to one Workflow's runs (`?workflow=<id>`), with the way back to every run. One list everywhere (`app/executions/ExecutionsList.vue`), filtered by the server: never counted or kept apart. Its toolbar, as the Test suite's: how many runs the list holds to the left, once it has answered ("Latest 50 Executions" when it holds as many as a list shows: never a total), and Run to the right, the manual start with this Workflow chosen. Run is there before it has run, and while its runs load or if they couldn't be loaded.
 
 ## Who may
 

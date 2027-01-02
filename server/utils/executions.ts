@@ -42,8 +42,10 @@ export interface ExecutionPerson { you: boolean; name: string | null }
 export interface ExecutionSummary {
   id: string
   workflow: { id: string; name: string }
-  /** The saved draft's revision that ran (a draft revision, never a published version). */
+  /** The saved draft's (internal) revision that ran: never a published version, and not for people. */
   revision: number
+  /** The exact save that ran, recorded with the run; null for a run from before Save history. */
+  save: { id: string; savedAt: string } | null
   outcome: 'succeeded' | 'failed'
   startedAt: string
   finishedAt: string
@@ -60,8 +62,8 @@ export interface ExecutionSummary {
 export type ExecutionStep = FrozenStep & Omit<StepEvidence, 'stepId'>
 
 export interface ExecutionView extends ExecutionSummary {
-  /** The Workflow as it is now: its revision (it has changed since when they differ), or null if it's gone. */
-  now: { revision: number; name: string } | null
+  /** The Workflow as it is now, and its latest save (it has been saved since when that isn't the one that ran); null if it's gone. */
+  now: { revision: number; name: string; saveId: string } | null
   steps: ExecutionSummary['steps']
   run: ExecutionStep[]
   /** Every Definition version the record names, in words ("Person · v1"). */
@@ -113,14 +115,16 @@ function refsIn(run: readonly ExecutionStep[]): DefinitionRef[] {
 interface ExecutionRow {
   id: string; workflowId: string; workflowName: string; revision: number; outcome: 'succeeded' | 'failed'
   startedAt: Date; finishedAt: Date; startedBy: string; byMember: boolean; byName: string | null
-  composition: FrozenStep[]; steps: StepEvidence[]
+  composition: FrozenStep[]; steps: StepEvidence[]; saveId: string | null; savedAt: Date | null
 }
 
 const SELECT_EXECUTION = (db: Queryable) => db`
   SELECT e.id, e.workflow_id AS "workflowId", e.workflow_name AS "workflowName", e.workflow_revision AS revision, e.outcome,
     e.started_at AS "startedAt", e.finished_at AS "finishedAt", e.started_by AS "startedBy",
-    (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName", e.composition, e.steps
+    (m.user_id IS NOT NULL) AS "byMember", u.display_name AS "byName", e.composition, e.steps,
+    e.save_id AS "saveId", s.saved_at AS "savedAt"
   FROM orbit.executions e
+  LEFT JOIN orbit.workflow_saves s ON s.id = e.save_id
   JOIN orbit.users u ON u.id = e.started_by
   LEFT JOIN orbit.memberships m ON m.user_id = e.started_by AND m.workspace_id = e.workspace_id`
 
@@ -130,6 +134,7 @@ function summaryOf(row: ExecutionRow, viewerId: string): ExecutionSummary {
     id: row.id,
     workflow: { id: row.workflowId, name: row.workflowName },
     revision: row.revision,
+    save: row.saveId && row.savedAt ? { id: row.saveId, savedAt: row.savedAt.toISOString() } : null,
     outcome: row.outcome,
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt.toISOString(),
@@ -147,8 +152,9 @@ async function viewOf(db: Queryable, workspaceId: string, row: ExecutionRow, vie
   })
   const { label } = await workspaceVersions(db, workspaceId, refsIn(run))
   const labels = Object.fromEntries(refsIn(run).map((r) => [refKey(r), label(r)]))
-  const [now] = await db<{ revision: number; name: string }[]>`
-    SELECT revision, name FROM orbit.workflow_drafts WHERE workflow_id = ${row.workflowId} AND workspace_id = ${workspaceId}`
+  const [now] = await db<{ revision: number; name: string; saveId: string }[]>`
+    SELECT d.revision, d.name, (SELECT s.id FROM orbit.workflow_saves s WHERE s.draft_id = d.id ORDER BY s.draft_revision DESC LIMIT 1) AS "saveId"
+    FROM orbit.workflow_drafts d WHERE d.workflow_id = ${row.workflowId} AND d.workspace_id = ${workspaceId}`
   return { ...summaryOf(row, viewerId), now: now ?? null, run, labels }
 }
 

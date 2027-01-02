@@ -3,6 +3,7 @@
 // make and change one, workspace isolation, revisions (stale and unchanged saves included), and what
 // the database itself holds whatever code writes: identities and times its own, the draft made with
 // its Workflow and never removed, revisions in sequence and never for nothing.
+import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { migrate } from '../server/db/migrate'
 import { setName, upsertAccount } from '../server/utils/accounts'
@@ -87,7 +88,7 @@ describe('Making a Workflow', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       createdAt: expect.any(String),
       createdBy: { you: true, name: 'Member' },
-      draft: { revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
+      draft: { id: expect.stringMatching(/^[0-9a-f-]{36}$/), revision: 1, name: 'Welcome a new employee', description: 'From offer to first day.', graph: { steps: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'input', position: { x: 0, y: 0 } }], connections: [] }, updatedAt: expect.any(String) },
       mayEdit: true,
     })
     expect(await count(w.ws)).toEqual({ workflows: 1, drafts: 1 })
@@ -207,7 +208,7 @@ describe('Saving a draft', () => {
     expect((await w.save(w.steward, made.id, { basedOn: 1, name: 'Theirs' })).ok).toBe(true)
     const before = await draftRow(made.id)
     const late = await w.save(w.member, made.id, { basedOn: 1, name: 'Mine' })
-    expect(late).toEqual({ ok: false, reason: 'stale', latest: 2, problems: [expect.stringContaining('revision 2')] })
+    expect(late).toEqual({ ok: false, reason: 'stale', latest: 2, problems: ['This Workflow was saved after you opened it. Nothing of yours was saved, and your changes are still here.'] })
     expect(await draftRow(made.id)).toEqual(before)
     // Even when what it says happens to be what's saved now: never decided for them.
     expect(await w.save(w.member, made.id, { basedOn: 1, name: 'Theirs' })).toMatchObject({ ok: false, reason: 'stale', latest: 2 })
@@ -428,6 +429,12 @@ describe('What the database holds, whatever code writes', () => {
     await expect(work).rejects.toMatchObject({ code })
   }
 
+  /** A change to a draft, and its checkpoint, together: the only way one is accepted (migration 028). */
+  const keeping = (db: postgres.Sql, workflowId: string, change: (tx: postgres.TransactionSql) => Promise<unknown>) => db.begin(async (tx) => {
+    await change(tx)
+    await tx`INSERT INTO orbit.workflow_saves (draft_id) SELECT id FROM orbit.workflow_drafts WHERE workflow_id = ${workflowId}`
+  })
+
   it('a Workflow exists only with its draft: both land together, or neither', async () => {
     const { u, ws } = await seeded()
     await failsWith(root.sql.begin(async (tx) => {
@@ -463,7 +470,7 @@ describe('What the database holds, whatever code writes', () => {
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 1, name = 'Same number' WHERE workflow_id = ${id}`, '23000')
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2 WHERE workflow_id = ${id}`, '23000') // changes nothing
     await failsWith(root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Moved', workspace_id = workspace_id, workflow_id = gen_random_uuid() WHERE workflow_id = ${id}`, '23000')
-    await root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Next' WHERE workflow_id = ${id}`
+    await keeping(root.sql, id, (tx) => tx`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Next' WHERE workflow_id = ${id}`)
     expect((await draftRow(id, root.sql))!.revision).toBe(2)
   })
 
@@ -503,7 +510,7 @@ describe('What the database holds, whatever code writes', () => {
       }), '23514')
     }
     // A valid empty graph, in either key order, is accepted.
-    await root.sql`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Changed', graph = '{"connections":[],"steps":[]}' WHERE workflow_id = ${id}`
+    await keeping(root.sql, id, (tx) => tx`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Changed', graph = '{"connections":[],"steps":[]}' WHERE workflow_id = ${id}`)
     expect((await draftRow(id, root.sql))!.graph).toEqual({ steps: [], connections: [] })
   })
 
@@ -524,8 +531,10 @@ describe('What the database holds, whatever code writes', () => {
     await failsWith(sql()`UPDATE orbit.workflow_drafts SET workspace_id = workspace_id WHERE workflow_id = ${made.id}`, denied)
     await failsWith(sql()`UPDATE orbit.workflow_drafts SET workflow_id = workflow_id WHERE workflow_id = ${made.id}`, denied)
     await failsWith(sql()`DELETE FROM orbit.workflow_drafts WHERE workflow_id = ${made.id}`, denied)
-    // What it may do: change a draft's content by the next revision.
-    await sql()`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Renamed', updated_by = ${w.steward.id} WHERE workflow_id = ${made.id}`
+    await failsWith(sql()`UPDATE orbit.workflow_drafts SET id = gen_random_uuid() WHERE workflow_id = ${made.id}`, denied)
+    await failsWith(sql()`UPDATE orbit.workflow_drafts SET design_revision = 1 WHERE workflow_id = ${made.id}`, denied)
+    // What it may do: change a draft's content by the next revision, and keep it.
+    await keeping(sql(), made.id, (tx) => tx`UPDATE orbit.workflow_drafts SET revision = 2, name = 'Renamed', updated_by = ${w.steward.id} WHERE workflow_id = ${made.id}`)
     expect(await draftRow(made.id)).toMatchObject({ revision: 2, name: 'Renamed', updated_by: w.steward.id })
   })
 
@@ -547,7 +556,7 @@ describe('What the database holds, whatever code writes', () => {
         versions: await db`SELECT * FROM orbit.definition_versions ORDER BY definition_id, version`,
       })
       const before = await facts()
-      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql', '022_workflow_input.sql', '023_test_cases.sql', '024_test_runs.sql', '025_read_workflows_capability.sql', '026_test_case_suggestions.sql', '027_knowledge_suggestions.sql'])
+      expect(await migrate(db)).toEqual(['012_workflows.sql', '013_assistant_connections.sql', '014_workspace_assistant_authority.sql', '015_workspace_participation.sql', '016_read_features_capability.sql', '017_knowledge.sql', '018_read_knowledge_capability.sql', '019_mappings.sql', '020_executions.sql', '021_knowledge_appearance.sql', '022_workflow_input.sql', '023_test_cases.sql', '024_test_runs.sql', '025_read_workflows_capability.sql', '026_test_case_suggestions.sql', '027_knowledge_suggestions.sql', '028_workflow_saves.sql'])
       expect(await facts()).toEqual(before)
       expect(await count(ws, db)).toEqual({ workflows: 0, drafts: 0 })
     } finally {

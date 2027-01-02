@@ -70,9 +70,17 @@ describe('the journey, as saved', () => {
     expect(journeyOf({ steps: [], connections: [] }, look)).toEqual({ path: [], apart: [] })
   })
 
-  it('says the draft as a draft revision, never a version', () => {
-    expect(savedWords(8, '2026-12-14T22:11:57.082Z')).toBe('Draft revision 8, saved 14 Dec 2026')
-    expect(savedWords(8, '2026-12-14T22:11:57.082Z')).not.toMatch(/version|publish/i)
+  it('says the draft as a draft, and when it was saved: never a version, nor a number that could be one', () => {
+    expect(savedWords('2026-12-14T22:11:57.082Z')).toBe('Draft, saved 14 Dec 2026, 22:11 UTC')
+  })
+
+  it('never shows people a Workflow’s internal revision, anywhere it’s said', () => {
+    for (const file of ['app/workflows/WorkflowDesigner.vue', 'app/workflows/WorkflowDetailsForm.vue', 'app/workflows/WorkflowPlaceHeader.vue', 'app/workflows/SaveHistory.vue', 'app/executions/ExecutionsList.vue',
+      'app/pages/w/[id]/workflows/[workflowId]/index.vue', 'app/pages/w/[id]/executions/[executionId].vue']) {
+      const template = source(file).slice(source(file).indexOf('<template>'))
+      expect(template, file).not.toMatch(/revision/i)
+    }
+    expect(source('app/pages/w/[id]/workflows/[workflowId]/tests/runs/[runId].vue')).not.toContain('workflow.revision')
   })
 })
 
@@ -127,7 +135,6 @@ describe('the overview, as built', () => {
     expect(details).toContain('const done = () => navigateTo(back.value)')
     expect(form).toContain('createDraftEditor({')
     expect(form).not.toMatch(/editor\.edit\(\{ graph/)
-    expect(form).toContain('Saving makes draft revision {{ saved.draft.revision + 1 }}')
     expect(form).toContain('<PageActions>')
   })
 
@@ -172,7 +179,6 @@ describe('the overview, as built', () => {
     const cards = page.slice(page.indexOf('data-overview-cards'))
     expect(cards.match(/<NuxtLink/g)).toHaveLength(2)
     expect(cards).toMatch(/<SuiteStatus\s+v-if="testStatus"\s+plain/) // only says it: a link can't hold another
-    expect(page).toContain('draft revision {{ latestRun.revision }}')
     expect(page).not.toMatch(/executions\.length/) // the list holds the newest few: no total is ever said
     expect(page).toContain('testCasesWords(suite.testCases.length)')
     expect(page).toMatch(/:to="testSuitePath\(ws\.id, workflow\.id\)"[^>]*data-overview-open-tests/)

@@ -149,4 +149,7 @@ const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digi
 /** "11 Dec 2026, 21:30 UTC". */
 export const momentOf = (iso: string) => `${DAY.format(new Date(iso))}, ${TIME.format(new Date(iso))} UTC`
 
+/** Which save a run ran: the Workflow as it was saved then. A run from before Save history isn't tied to one. */
+export const ranWords = (e: Pick<ExecutionSummary, 'save'>) => (e.save ? `As saved ${momentOf(e.save.savedAt)}` : 'From before Save history')
+
 export const personWords = (p: { you: boolean; name: string | null }) => (p.you ? 'you' : p.name ?? 'someone no longer here')

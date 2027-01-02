@@ -13,6 +13,7 @@ import { applyMapping, saveMappingDraft } from '../server/utils/mappings'
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import type { MappingProperty } from '../shared/features/mappings'
+import { standInForSaveHistory } from './before-save-history'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>>
@@ -102,8 +103,9 @@ describe('Running a Workflow', () => {
       steps: { total: 3, succeeded: 3 },
       stoppedAt: null,
       inputSource: 'manual',
-      revision: 2,
-      now: { revision: 2, name: 'Badges' },
+      // (Saved, then a Mapping applied: each a save of its own.)
+      revision: 3,
+      now: { revision: 3, name: 'Badges' },
     })
     expect(r.execution.run.map((s) => [s.kind, s.title, s.outcome.kind])).toEqual([['input', 'Input', 'succeeded'], ['feature', 'Transform', 'succeeded'], ['feature', 'Console', 'succeeded']])
     // How it started is evidence (given by hand, for exactly what the Input expects); the Value isn't.
@@ -189,8 +191,11 @@ describe('Running a Workflow', () => {
     await w.applyProperties([w.INITIALS, P('age', prop('age'))])
     const g = w.graph()
     const example = { id: w.start, kind: 'example', position: { x: 0, y: 0 }, example: { definition: w.person1, values: { firstName: 'Grace', lastName: 'Hopper', age: '85' } } }
-    // As the previous release saved it (this release's save would keep it as an Input).
-    await app.sql`UPDATE orbit.workflow_drafts SET graph = ${app.sql.json({ ...g, steps: [example, ...g.steps.slice(1)] } as never)}, revision = revision + 1 WHERE workflow_id = ${w.workflow}`
+    // As an earlier release saved it (this release's save would keep it as an Input).
+    await app.sql.begin(async (tx) => {
+      await tx`UPDATE orbit.workflow_drafts SET graph = ${tx.json({ ...g, steps: [example, ...g.steps.slice(1)] } as never)}, revision = revision + 1 WHERE workflow_id = ${w.workflow}`
+      await tx`INSERT INTO orbit.workflow_saves (draft_id) SELECT id FROM orbit.workflow_drafts WHERE workflow_id = ${w.workflow}`
+    })
     const r = await w.run(w.maker)
     if (!r.ok) throw new Error(JSON.stringify(r))
     expect(r.execution.run[0]).toMatchObject({ id: w.start, kind: 'input', title: 'Input', expects: w.person1, source: 'manual' })
@@ -249,7 +254,7 @@ describe('Running a Workflow', () => {
     const r = await w.run(w.maker)
     if (!r.ok) throw new Error('no run')
     await w.saveWorkflow(w.graph({ firstName: 'Grace' }))
-    expect(await getExecution(w.db, w.maker.id, w.ws, r.execution.id)).toMatchObject({ revision: 2, now: { revision: 3 }, outcome: 'succeeded' })
+    expect(await getExecution(w.db, w.maker.id, w.ws, r.execution.id)).toMatchObject({ revision: 3, now: { revision: 4 }, outcome: 'succeeded' })
   })
 
   it('lists one Workflow’s runs for its overview, each with the draft revision that ran; another workspace’s Workflow has none here', async () => {
@@ -262,7 +267,7 @@ describe('Running a Workflow', () => {
     const later = await w.run(w.other)
     if (!first.ok || !later.ok) throw new Error('no run')
     const mine = (await listExecutions(w.db, w.other.id, w.ws, w.workflow))!.executions
-    expect(mine.map((e) => [e.id, e.revision])).toEqual([[later.execution.id, 3], [first.execution.id, 2]])
+    expect(mine.map((e) => [e.id, e.revision])).toEqual([[later.execution.id, 4], [first.execution.id, 3]])
     expect((await listExecutions(w.db, w.other.id, w.ws, second.workflow.id))!.executions).toEqual([])
     const elsewhere = await world()
     expect((await listExecutions(w.db, w.other.id, w.ws, elsewhere.workflow))!.executions).toEqual([])
@@ -320,6 +325,7 @@ describe('What the database holds, whatever code writes', () => {
     const old = await startTestDatabase({ upTo: '019_mappings.sql' })
     try {
       const db = old.sql
+      await standInForSaveHistory(db)
       const w = await world(db)
       await w.applyProperties([w.INITIALS, P('age', prop('age'))])
       const NEW = ['executions']

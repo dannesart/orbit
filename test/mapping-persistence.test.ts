@@ -12,6 +12,7 @@ import { applyMapping, getTransformConfiguration, getWorkflowMappingSummaries, s
 import { createWorkflow, saveWorkflowDraft } from '../server/utils/workflows'
 import { createWorkspace } from '../server/utils/workspaces'
 import type { MappingProperty } from '../shared/features/mappings'
+import { standInForSaveHistory } from './before-save-history'
 import { startTestDatabase } from './db'
 
 let app: Awaited<ReturnType<typeof startTestDatabase>>
@@ -348,6 +349,7 @@ describe('What the database holds, whatever code writes', () => {
     const old = await startTestDatabase({ upTo: '018_read_knowledge_capability.sql' })
     try {
       const db = old.sql
+      await standInForSaveHistory(db)
       const w = await world(db)
       const NEW = ['transform_configurations', 'mappings', 'mapping_versions']
       const facts = async () => {

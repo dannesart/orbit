@@ -11,13 +11,13 @@ import type { ExecutionSummary } from '~~/server/utils/executions'
 import DefinitionsIcon from '~/definitions/DefinitionsIcon.vue'
 import { statusOf } from '~/definitions/library'
 import ExecutionMark from '~/executions/ExecutionMark.vue'
-import { executionPath, executionsKey, momentOf, newExecutionPath, outcomeWords, personWords } from '~/executions/words'
+import { executionPath, executionsKey, momentOf, newExecutionPath, outcomeWords, personWords, ranWords } from '~/executions/words'
 
 const props = defineProps<{
   workspaceId: string
   /** One Workflow's runs only. */
   workflowId?: string | null
-  /** Shown inside the Workflow's own place: rows say what happened and which draft revision ran, not its name again. */
+  /** Shown inside the Workflow's own place: rows say what happened and which save ran, not its name again. */
   withinWorkflow?: boolean
 }>()
 
@@ -87,7 +87,7 @@ defineExpose({ state })
           <ExecutionMark :outcome="e.outcome" />
           <span v-if="withinWorkflow" class="min-w-0 flex-1">
             <span class="block truncate font-medium" :class="e.outcome === 'succeeded' ? 'text-emerald-700' : 'text-red-700'">{{ outcomeWords(e) }}</span>
-            <span class="block truncate text-sm text-slate-500">Draft revision {{ e.revision }}<template v-if="e.inputSource === 'test_case'"> · given by a Test case</template></span>
+            <span class="block truncate text-sm text-slate-500">{{ ranWords(e) }}<template v-if="e.inputSource === 'test_case'"> · given by a Test case</template></span>
           </span>
           <span v-else class="min-w-0 flex-1">
             <span class="block truncate font-semibold text-slate-900">{{ e.workflow.name }}</span>
